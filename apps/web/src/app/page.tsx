@@ -1,6 +1,8 @@
 "use client";
 
+import { NeonVaultMark } from "@/components/BrandLogo";
 import { useCasino } from "@/components/CasinoProvider";
+import { GameIcon } from "@/components/GameIcon";
 import { LiveBetsTable } from "@/components/LiveBetsTable";
 import { CASINO_CATALOG } from "@/lib/catalog";
 import type { GameCategory } from "@casino/game-sdk";
@@ -48,6 +50,7 @@ export default function CasinoLobbyPage() {
         <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
           <div className="max-w-2xl space-y-4">
             <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-emerald-300">
+              <NeonVaultMark className="h-4 w-4" />
               <span>{CASINO_CATALOG.length} Exclusive Casino Games</span>
               <span>•</span>
               <span>Instant Play</span>
@@ -59,8 +62,9 @@ export default function CasinoLobbyPage() {
               </span>
             </h1>
             <p className="text-sm leading-relaxed text-slate-300 sm:text-base">
-              Spin 20-line Neon Vault Slots, ride the Crash rocket, drop Plinko balls, or hit the
-              Blackjack and European Roulette tables with smooth 60fps gameplay and real-time wins.
+              Spin 20-line Neon Vault Slots, tumble 6×5 Gem Cascade, ride the Crash rocket, or hit
+              the Baccarat, Blackjack, Sic Bo, and European Roulette tables with smooth 60fps
+              gameplay.
             </p>
             <div className="flex flex-wrap gap-3 pt-1">
               {user ? (
@@ -82,15 +86,17 @@ export default function CasinoLobbyPage() {
               )}
               <Link
                 href="/games/crash"
-                className="rounded-xl border border-slate-700 bg-slate-900/90 px-5 py-3 text-sm font-bold text-white transition hover:border-amber-500/50 hover:bg-slate-800"
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900/90 px-5 py-3 text-sm font-bold text-white transition hover:border-amber-500/50 hover:bg-slate-800"
               >
-                Launch Crash 🚀
+                <GameIcon slug="crash" className="h-5 w-5" />
+                <span>Launch Crash</span>
               </Link>
               <Link
-                href="/games/slots"
-                className="rounded-xl border border-slate-800 bg-slate-950/60 px-5 py-3 text-sm font-semibold text-slate-300 transition hover:text-white"
+                href="/games/triple-777"
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-5 py-3 text-sm font-semibold text-slate-300 transition hover:text-white"
               >
-                Play Slots 🎰
+                <GameIcon slug="triple-777" className="h-5 w-5" />
+                <span>Play Triple 777</span>
               </Link>
             </div>
           </div>
@@ -169,8 +175,11 @@ export default function CasinoLobbyPage() {
                 <span className="absolute right-2.5 top-2.5 rounded-md bg-slate-950/75 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300 backdrop-blur">
                   {(game.rtp * 100).toFixed(1)}% RTP
                 </span>
-                <span className="text-5xl transition duration-200 group-hover:scale-110">
-                  {game.glyph}
+                <span className="transition duration-200 group-hover:scale-110">
+                  <GameIcon
+                    slug={game.slug}
+                    className="h-16 w-16 drop-shadow-[0_6px_18px_rgba(0,0,0,0.55)]"
+                  />
                 </span>
               </div>
 

@@ -3,6 +3,7 @@
 import { formatMoney } from "@casino/game-sdk";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { NeonVaultLogo } from "./BrandLogo";
 import { useCasino } from "./CasinoProvider";
 
 export function Navbar() {
@@ -31,16 +32,8 @@ export function Navbar() {
     <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#0b1120]/90 backdrop-blur-md">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
         <div className="flex items-center gap-6">
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 via-teal-400 to-cyan-500 text-sm font-black text-slate-950 shadow-lg shadow-emerald-500/25">
-              NV
-            </div>
-            <div className="leading-tight">
-              <div className="text-sm font-black tracking-wider text-white">NEON VAULT</div>
-              <div className="text-[10px] font-semibold tracking-widest text-emerald-400/90">
-                ONLINE CASINO
-              </div>
-            </div>
+          <Link href="/" className="group flex items-center transition hover:opacity-95">
+            <NeonVaultLogo size="md" />
           </Link>
 
           <nav className="hidden items-center gap-1.5 md:flex">

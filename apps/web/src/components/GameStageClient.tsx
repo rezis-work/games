@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import { useCasino } from "./CasinoProvider";
+import { GameIcon } from "./GameIcon";
 import { LiveBetsTable } from "./LiveBetsTable";
 
 const LoadingStage = () => (
@@ -214,7 +215,7 @@ export function GameStageClient({ game }: { game: CatalogGame }) {
                 }`}
               >
                 <span className="flex items-center gap-2 truncate">
-                  <span>{item.glyph}</span>
+                  <GameIcon slug={item.slug} className="h-5 w-5 shrink-0" />
                   <span className="truncate">{item.name}</span>
                 </span>
                 <span className="font-mono text-[10px] text-slate-400">
@@ -230,8 +231,8 @@ export function GameStageClient({ game }: { game: CatalogGame }) {
           {/* Game Header Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800/80 bg-[#0d1424] px-5 py-3.5">
             <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-800/90 text-xl">
-                {game.glyph}
+              <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-700/70 bg-slate-900/90 p-1.5">
+                <GameIcon slug={game.slug} className="h-8 w-8" />
               </span>
               <div>
                 <div className="flex items-center gap-2">

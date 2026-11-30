@@ -2,6 +2,7 @@
 
 import { casinoApi } from "@/lib/apiTransport";
 import { type FormEvent, useState } from "react";
+import { NeonVaultMark } from "./BrandLogo";
 import { useCasino } from "./CasinoProvider";
 
 export function AuthModal() {
@@ -51,9 +52,14 @@ export function AuthModal() {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
       <div className="w-full max-w-md rounded-2xl border border-slate-700/80 bg-[#0f172a] p-6 shadow-2xl">
         <div className="mb-5 flex items-center justify-between">
-          <div>
-            <h2 className="text-lg font-black text-white">Welcome to Neon Vault</h2>
-            <p className="text-xs text-slate-400">Play-money casino with $1,000 starting credits</p>
+          <div className="flex items-center gap-3">
+            <NeonVaultMark className="h-10 w-10 shrink-0 drop-shadow-[0_0_12px_rgba(16,185,129,0.4)]" />
+            <div>
+              <h2 className="text-lg font-black text-white">Welcome to Neon Vault</h2>
+              <p className="text-xs text-slate-400">
+                Play-money casino with $1,000 starting credits
+              </p>
+            </div>
           </div>
           <button
             type="button"

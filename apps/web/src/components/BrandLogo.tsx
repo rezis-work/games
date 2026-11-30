@@ -12,12 +12,7 @@ export function NeonVaultMark({ className = "h-10 w-10" }: BrandMarkProps) {
   const goldId = `nv-gold-${uid}`;
 
   return (
-    <svg
-      viewBox="0 0 64 64"
-      fill="none"
-      aria-hidden="true"
-      className={className}
-    >
+    <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>
       <defs>
         <linearGradient id={bgId} x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#0f1c36" />
@@ -51,10 +46,42 @@ export function NeonVaultMark({ className = "h-10 w-10" }: BrandMarkProps) {
         stroke="#1e293b"
         strokeWidth="1.2"
       />
-      <line x1="32" y1="8" x2="32" y2="14" stroke="#34d399" strokeWidth="1.6" strokeLinecap="round" />
-      <line x1="32" y1="50" x2="32" y2="56" stroke="#f59e0b" strokeWidth="1.6" strokeLinecap="round" />
-      <line x1="8" y1="32" x2="14" y2="32" stroke="#22d3ee" strokeWidth="1.6" strokeLinecap="round" />
-      <line x1="50" y1="32" x2="56" y2="32" stroke="#22d3ee" strokeWidth="1.6" strokeLinecap="round" />
+      <line
+        x1="32"
+        y1="8"
+        x2="32"
+        y2="14"
+        stroke="#34d399"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+      <line
+        x1="32"
+        y1="50"
+        x2="32"
+        y2="56"
+        stroke="#f59e0b"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+      <line
+        x1="8"
+        y1="32"
+        x2="14"
+        y2="32"
+        stroke="#22d3ee"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+      <line
+        x1="50"
+        y1="32"
+        x2="56"
+        y2="32"
+        stroke="#22d3ee"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
       <polygon points="32,16 46,32 32,48 18,32" fill={`url(#${gemId})`} />
       <polygon points="32,16 46,32 32,32" fill="#a7f3d0" fillOpacity="0.45" />
       <polygon points="32,23 39,32 32,41 25,32" fill={`url(#${goldId})`} />
