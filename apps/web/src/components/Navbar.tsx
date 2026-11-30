@@ -1,0 +1,127 @@
+"use client";
+
+import { formatMoney } from "@casino/game-sdk";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useCasino } from "./CasinoProvider";
+
+export function Navbar() {
+  const pathname = usePathname();
+  const {
+    user,
+    balance,
+    loadingAuth,
+    muted,
+    toggleMuted,
+    setAuthModalOpen,
+    loginAsGuest,
+    logout,
+    claimFaucet,
+    faucetMessage,
+  } = useCasino();
+
+  const navLinkClass = (active: boolean) =>
+    `rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+      active
+        ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30"
+        : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
+    }`;
+
+  return (
+    <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#0b1120]/90 backdrop-blur-md">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+        <div className="flex items-center gap-6">
+          <Link href="/" className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 via-teal-400 to-cyan-500 text-sm font-black text-slate-950 shadow-lg shadow-emerald-500/25">
+              NV
+            </div>
+            <div className="leading-tight">
+              <div className="text-sm font-black tracking-wider text-white">NEON VAULT</div>
+              <div className="text-[10px] font-semibold tracking-widest text-emerald-400/90">
+                ONLINE CASINO
+              </div>
+            </div>
+          </Link>
+
+          <nav className="hidden items-center gap-1.5 md:flex">
+            <Link href="/" className={navLinkClass(pathname === "/")}>
+              Lobby
+            </Link>
+            <Link href="/account" className={navLinkClass(pathname === "/account")}>
+              Wallet & History
+            </Link>
+          </nav>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          {faucetMessage && (
+            <span className="hidden rounded-lg border border-emerald-500/40 bg-emerald-950/60 px-2.5 py-1 text-xs font-semibold text-emerald-300 sm:inline">
+              {faucetMessage}
+            </span>
+          )}
+
+          {loadingAuth ? (
+            <div className="h-9 w-36 animate-pulse rounded-xl bg-slate-800/80" />
+          ) : user ? (
+            <>
+              <div className="flex items-center overflow-hidden rounded-xl border border-slate-700/80 bg-slate-900/95">
+                <div className="px-3 py-1.5 font-mono text-sm font-bold text-emerald-400">
+                  {formatMoney(balance)}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void claimFaucet()}
+                  className="cursor-pointer bg-emerald-500 px-3 py-1.5 text-xs font-black text-slate-950 transition hover:bg-emerald-400"
+                >
+                  +$1K
+                </button>
+              </div>
+
+              <Link
+                href="/account"
+                className="hidden items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 sm:inline-flex"
+              >
+                <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                {user.username}
+              </Link>
+
+              <button
+                type="button"
+                onClick={() => void logout()}
+                className="cursor-pointer rounded-xl border border-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                Logout
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => void loginAsGuest()}
+                className="cursor-pointer rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400"
+              >
+                Instant Play ($1,000)
+              </button>
+              <button
+                type="button"
+                onClick={() => setAuthModalOpen(true)}
+                className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-slate-800"
+              >
+                Sign In
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={toggleMuted}
+            title={muted ? "Unmute sound effects" : "Mute sound effects"}
+            className="cursor-pointer rounded-xl border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800"
+          >
+            {muted ? "🔇" : "🔊"}
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}

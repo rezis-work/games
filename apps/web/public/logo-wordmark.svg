@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 80" fill="none">
+  <defs>
+    <linearGradient id="wm-bg" x1="8" y1="6" x2="72" y2="74" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f1c36"/>
+      <stop offset="100%" stop-color="#060b16"/>
+    </linearGradient>
+    <linearGradient id="wm-rim" x1="10" y1="10" x2="70" y2="70" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="50%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+    <linearGradient id="wm-gem" x1="24" y1="18" x2="56" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6ee7b7"/>
+      <stop offset="50%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#0891b2"/>
+    </linearGradient>
+    <linearGradient id="wm-gold" x1="30" y1="28" x2="50" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fef08a"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+    <linearGradient id="wm-text" x1="92" y1="16" x2="340" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="70%" stop-color="#e2e8f0"/>
+      <stop offset="100%" stop-color="#6ee7b7"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="72" height="72" rx="18" fill="url(#wm-bg)"/>
+  <polygon points="28,12 52,12 68,28 68,52 52,68 28,68 12,52 12,28" fill="#0b1326" stroke="url(#wm-rim)" stroke-width="3"/>
+  <polygon points="40,21 57,40 40,59 23,40" fill="url(#wm-gem)"/>
+  <polygon points="40,21 57,40 40,40" fill="#a7f3d0" fill-opacity="0.45"/>
+  <polygon points="40,29 49,40 40,51 31,40" fill="url(#wm-gold)"/>
+  <text x="94" y="43" fill="url(#wm-text)" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="30" font-weight="900" letter-spacing="3">NEON VAULT</text>
+  <text x="96" y="63" fill="#34d399" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" font-weight="800" letter-spacing="5">ONLINE CASINO</text>
+</svg>

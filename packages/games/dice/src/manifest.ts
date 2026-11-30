@@ -3,7 +3,7 @@ import type { GameManifest } from "@casino/game-sdk";
 export const DICE_MANIFEST: GameManifest = {
   slug: "dice",
   name: "Dice",
-  tagline: "Classic 0.00–99.99 provably fair roll",
+  tagline: "Classic 0.00–99.99 instant roll with adjustable win chance",
   description:
     "Set your Roll Over or Roll Under target to dial in exact win probability and multiplier with a 1% house edge.",
   category: "originals",

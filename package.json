@@ -7,7 +7,12 @@
   },
   "scripts": {
     "dev": "turbo run dev",
-    "dev:sandbox": "pnpm --filter @casino/sandbox dev",
+    "dev:api": "pnpm --filter @casino/api dev",
+    "dev:web": "pnpm --filter @casino/web dev",
+    "db:up": "docker-compose up -d postgres",
+    "db:down": "docker-compose down",
+    "db:migrate": "pnpm --filter @casino/db db:migrate",
+    "db:generate": "pnpm --filter @casino/db db:generate",
     "build": "turbo run build",
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",

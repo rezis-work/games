@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: neon-vault-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: casino
+      POSTGRES_PASSWORD: casino_dev_password
+      POSTGRES_DB: neon_vault
+    ports:
+      - "${CASINO_DB_PORT:-5439}:5432"
+    volumes:
+      - neon_vault_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U casino -d neon_vault"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  neon_vault_pgdata:

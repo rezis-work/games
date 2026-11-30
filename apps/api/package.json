@@ -1,0 +1,52 @@
+{
+  "name": "@casino/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@casino/db": "workspace:*",
+    "@casino/game-baccarat": "workspace:*",
+    "@casino/game-blackjack": "workspace:*",
+    "@casino/game-coin-flip": "workspace:*",
+    "@casino/game-crash": "workspace:*",
+    "@casino/game-dice": "workspace:*",
+    "@casino/game-dragon-tiger": "workspace:*",
+    "@casino/game-dragon-tower": "workspace:*",
+    "@casino/game-gem-cascade": "workspace:*",
+    "@casino/game-hilo": "workspace:*",
+    "@casino/game-keno": "workspace:*",
+    "@casino/game-limbo": "workspace:*",
+    "@casino/game-mines": "workspace:*",
+    "@casino/game-plinko": "workspace:*",
+    "@casino/game-roulette": "workspace:*",
+    "@casino/game-scratch-card": "workspace:*",
+    "@casino/game-sdk": "workspace:*",
+    "@casino/game-sic-bo": "workspace:*",
+    "@casino/game-slide": "workspace:*",
+    "@casino/game-slots": "workspace:*",
+    "@casino/game-triple-777": "workspace:*",
+    "@casino/game-video-poker": "workspace:*",
+    "@casino/game-wheel": "workspace:*",
+    "@casino/rng": "workspace:*",
+    "@fastify/cookie": "^11.0.2",
+    "@fastify/cors": "^10.0.2",
+    "@fastify/helmet": "^13.0.1",
+    "@fastify/rate-limit": "^10.2.2",
+    "@fastify/websocket": "^11.1.0",
+    "fastify": "^5.2.2",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.7"
+  }
+}

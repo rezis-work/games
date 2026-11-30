@@ -1,0 +1,130 @@
+import { type CasinoDatabase, desc, eq, gameRounds, sql, users } from "@casino/db";
+import cookie from "@fastify/cookie";
+import cors from "@fastify/cors";
+import helmet from "@fastify/helmet";
+import rateLimit from "@fastify/rate-limit";
+import websocket from "@fastify/websocket";
+import Fastify, { type FastifyInstance } from "fastify";
+import { createCasinoGameRegistry } from "./registry.js";
+import { registerAuthRoutes } from "./routes/auth.js";
+import { registerFairnessRoutes } from "./routes/fairness.js";
+import { registerGameRoutes } from "./routes/games.js";
+import { registerWalletRoutes } from "./routes/wallet.js";
+import { LiveBetHub, registerWebSocketRoutes } from "./ws.js";
+
+export interface BuildAppOptions {
+  db: CasinoDatabase;
+  webOrigins?: readonly string[];
+  cookieSecure?: boolean;
+  trustProxy?: boolean;
+  faucetCooldownSeconds?: number;
+  rateLimitMax?: number;
+  authRateLimitMax?: number;
+  logger?: boolean;
+}
+
+export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger: options.logger ?? false,
+    bodyLimit: 64 * 1024, // 64 KiB max payload
+    trustProxy: options.trustProxy ?? false,
+  });
+
+  await app.register(helmet, {
+    contentSecurityPolicy: false,
+    crossOriginResourcePolicy: { policy: "same-site" },
+  });
+
+  await app.register(rateLimit, {
+    max: options.rateLimitMax ?? 240,
+    timeWindow: "1 minute",
+    errorResponseBuilder: (_req, context) => ({
+      statusCode: 429,
+      error: `Rate limit exceeded — retry in ${Math.ceil(context.ttl / 1000)}s`,
+    }),
+  });
+
+  await app.register(cors, {
+    origin: options.webOrigins && options.webOrigins.length > 0 ? [...options.webOrigins] : true,
+    credentials: true,
+  });
+  await app.register(cookie);
+  await app.register(websocket);
+
+  // Never leak raw SQL or internal stack traces in production responses
+  app.setErrorHandler((err, _request, reply) => {
+    const statusCode =
+      typeof (err as { statusCode?: unknown }).statusCode === "number"
+        ? (err as { statusCode: number }).statusCode
+        : 500;
+
+    if (statusCode >= 500) {
+      app.log.error(err);
+      return reply.code(statusCode).send({ error: "Internal server error" });
+    }
+    return reply.code(statusCode).send({
+      error: err instanceof Error ? err.message : "Request failed",
+    });
+  });
+
+  const registry = createCasinoGameRegistry();
+  const hub = new LiveBetHub();
+
+  app.addHook("onClose", async () => {
+    hub.closeAll();
+  });
+
+  // Warm recent live-bet buffer from PostgreSQL
+  const recentRows = await options.db
+    .select({
+      roundId: gameRounds.id,
+      username: users.username,
+      gameSlug: gameRounds.gameSlug,
+      wager: gameRounds.wager,
+      payout: gameRounds.payout,
+      multiplier: gameRounds.multiplier,
+      status: gameRounds.status,
+      createdAt: gameRounds.createdAt,
+    })
+    .from(gameRounds)
+    .innerJoin(users, eq(gameRounds.userId, users.id))
+    .orderBy(desc(gameRounds.createdAt))
+    .limit(20);
+
+  hub.seedRecent(
+    recentRows
+      .filter((r) => r.status !== "active")
+      .map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
+  );
+
+  app.get("/api/health", async (_request, reply) => {
+    try {
+      await options.db.execute(sql`SELECT 1`);
+      return reply.send({
+        status: "ok",
+        db: "connected",
+        games: registry.listManifests().length,
+        timestamp: new Date().toISOString(),
+      });
+    } catch {
+      return reply.code(503).send({
+        status: "degraded",
+        db: "disconnected",
+        timestamp: new Date().toISOString(),
+      });
+    }
+  });
+
+  registerAuthRoutes(app, options.db, {
+    cookieSecure: options.cookieSecure ?? false,
+    authRateLimitMax: options.authRateLimitMax ?? 20,
+  });
+  registerWalletRoutes(app, options.db, {
+    faucetCooldownSeconds: options.faucetCooldownSeconds ?? 10,
+  });
+  registerFairnessRoutes(app, options.db, registry);
+  registerGameRoutes(app, options.db, registry, hub);
+  registerWebSocketRoutes(app, hub);
+
+  return app;
+}

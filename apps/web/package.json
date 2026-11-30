@@ -1,0 +1,52 @@
+{
+  "name": "@casino/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --port 3000",
+    "build": "next build",
+    "start": "next start --port 3000",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@casino/engine": "workspace:*",
+    "@casino/game-baccarat": "workspace:*",
+    "@casino/game-blackjack": "workspace:*",
+    "@casino/game-coin-flip": "workspace:*",
+    "@casino/game-crash": "workspace:*",
+    "@casino/game-dice": "workspace:*",
+    "@casino/game-dragon-tiger": "workspace:*",
+    "@casino/game-dragon-tower": "workspace:*",
+    "@casino/game-gem-cascade": "workspace:*",
+    "@casino/game-hilo": "workspace:*",
+    "@casino/game-keno": "workspace:*",
+    "@casino/game-limbo": "workspace:*",
+    "@casino/game-mines": "workspace:*",
+    "@casino/game-plinko": "workspace:*",
+    "@casino/game-roulette": "workspace:*",
+    "@casino/game-scratch-card": "workspace:*",
+    "@casino/game-sdk": "workspace:*",
+    "@casino/game-sic-bo": "workspace:*",
+    "@casino/game-slide": "workspace:*",
+    "@casino/game-slots": "workspace:*",
+    "@casino/game-triple-777": "workspace:*",
+    "@casino/game-video-poker": "workspace:*",
+    "@casino/game-wheel": "workspace:*",
+    "@casino/rng": "workspace:*",
+    "next": "^15.2.4",
+    "pixi.js": "^8.9.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.0.14",
+    "@types/node": "^22.13.10",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "tailwindcss": "^4.0.14",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.7"
+  }
+}
