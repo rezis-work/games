@@ -16,11 +16,18 @@ export function createDbConnection(connectionString?: string): DbConnection {
     process.env.DATABASE_URL ??
     "postgresql://casino:casino_dev_password@localhost:5439/neon_vault";
 
+  const needsSsl =
+    !url.includes("sslmode=disable") &&
+    (url.includes("sslmode=require") ||
+      url.includes("sslmode=verify-full") ||
+      url.includes("flympg.net"));
+
   const pool = new Pool({
     connectionString: url,
     max: 20,
     idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 5_000,
+    connectionTimeoutMillis: 10_000,
+    ...(needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
   });
 
   const db = drizzle(pool, { schema });
