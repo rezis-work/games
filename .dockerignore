@@ -1,10 +1,17 @@
 node_modules
+**/node_modules
 .git
 .turbo
+**/.turbo
 .next
+**/.next
 dist
+**/dist
 coverage
 .env
 .env.local
+.env.*.local
 *.log
+*.tsbuildinfo
+**/*.tsbuildinfo
 .DS_Store
