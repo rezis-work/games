@@ -5,7 +5,15 @@ import { formatMoney } from "@casino/game-sdk";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:4000/ws";
+function resolveWsUrl(): string {
+  if (process.env.NEXT_PUBLIC_WS_URL) {
+    return process.env.NEXT_PUBLIC_WS_URL;
+  }
+  if (typeof window !== "undefined" && window.location.protocol === "https:") {
+    return "wss://neon-vault-api.fly.dev/ws";
+  }
+  return "ws://localhost:4000/ws";
+}
 
 export function LiveBetsTable() {
   const [bets, setBets] = useState<LiveBetRecord[]>([]);
@@ -20,7 +28,7 @@ export function LiveBetsTable() {
 
     let ws: WebSocket | null = null;
     try {
-      ws = new WebSocket(WS_URL);
+      ws = new WebSocket(resolveWsUrl());
       ws.onopen = () => setConnected(true);
       ws.onclose = () => setConnected(false);
       ws.onmessage = (event) => {
