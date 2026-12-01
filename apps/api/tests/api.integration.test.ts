@@ -749,5 +749,43 @@ describe("@casino/api integration (PostgreSQL + Fastify)", () => {
     expect(winEntry.wins).toBe(1);
     expect(winEntry.elo).toBeGreaterThan(1200);
     expect(winEntry.netProfit).toBe(6_000);
+
+    // 12. Match Chat Room: participants can text each other, outsiders are blocked (403)
+    const outsider = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    const outsiderAuth = { authorization: `Bearer ${outsider.json().token}` };
+
+    const msg1 = await app.inject({
+      method: "POST",
+      url: `/api/matches/durak/${matchId}/chat`,
+      headers: auth1,
+      payload: { body: "GG! Rematch?" },
+    });
+    expect(msg1.statusCode).toBe(201);
+    expect(msg1.json().message.body).toBe("GG! Rematch?");
+
+    const msg2 = await app.inject({
+      method: "POST",
+      url: `/api/matches/durak/${matchId}/chat`,
+      headers: auth2,
+      payload: { body: "You're on!" },
+    });
+    expect(msg2.statusCode).toBe(201);
+
+    const historyRes = await app.inject({
+      method: "GET",
+      url: `/api/matches/durak/${matchId}/chat`,
+      headers: auth1,
+    });
+    expect(historyRes.statusCode).toBe(200);
+    expect(historyRes.json().messages).toHaveLength(2);
+    expect(historyRes.json().messages[0].body).toBe("GG! Rematch?");
+    expect(historyRes.json().messages[1].body).toBe("You're on!");
+
+    const forbiddenChat = await app.inject({
+      method: "GET",
+      url: `/api/matches/durak/${matchId}/chat`,
+      headers: outsiderAuth,
+    });
+    expect(forbiddenChat.statusCode).toBe(403);
   });
 });

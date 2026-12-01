@@ -515,3 +515,23 @@ export const durakApi = {
     }),
   leaderboard: () => apiFetch<{ leaderboard: DurakLeaderboardEntry[] }>("/api/durak/leaderboard"),
 };
+
+export interface MatchChatMessage {
+  readonly id: string;
+  readonly gameSlug: "backgammon" | "durak";
+  readonly matchId: string;
+  readonly senderUserId: string;
+  readonly senderUsername: string;
+  readonly body: string;
+  readonly createdAt: string;
+}
+
+export const matchChatApi = {
+  list: (game: "backgammon" | "durak", matchId: string) =>
+    apiFetch<{ messages: MatchChatMessage[] }>(`/api/matches/${game}/${matchId}/chat`),
+  send: (game: "backgammon" | "durak", matchId: string, body: string) =>
+    apiFetch<{ message: MatchChatMessage }>(`/api/matches/${game}/${matchId}/chat`, {
+      method: "POST",
+      body: JSON.stringify({ body }),
+    }),
+};

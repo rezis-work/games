@@ -234,25 +234,37 @@ export async function mountDurakRenderer(
     hudLayer.removeChildren();
 
     // 1. Luxury Emerald & Gold Table Felt
-    const pad = 12;
+    const compact = W < 640;
+    const pad = compact ? 6 : 12;
     const felt = drawRoundedPanel({
       width: W - pad * 2,
       height: H - pad * 2,
-      radius: 22,
+      radius: compact ? 16 : 22,
       fill: 0x0b2a25,
       stroke: 0xc49a45,
-      strokeWidth: 2.5,
+      strokeWidth: compact ? 2 : 2.5,
     });
     felt.position.set(pad, pad);
     tableLayer.addChild(felt);
 
     const innerBorder = new Graphics();
-    innerBorder.roundRect(pad + 8, pad + 8, W - (pad + 8) * 2, H - (pad + 8) * 2, 16);
+    innerBorder.roundRect(
+      pad + 6,
+      pad + 6,
+      W - (pad + 6) * 2,
+      H - (pad + 6) * 2,
+      compact ? 12 : 16,
+    );
     innerBorder.stroke({ width: 1, color: 0x34d399, alpha: 0.18 });
     tableLayer.addChild(innerBorder);
 
     const centerOval = new Graphics();
-    centerOval.ellipse(W / 2, H * 0.46, Math.min(W * 0.34, 320), Math.min(H * 0.24, 130));
+    centerOval.ellipse(
+      W / 2,
+      H * 0.46,
+      Math.min(W * (compact ? 0.42 : 0.34), 320),
+      Math.min(H * 0.22, 130),
+    );
     centerOval.fill({ color: 0x103b33, alpha: 0.55 });
     centerOval.stroke({ width: 1.2, color: 0xd4af37, alpha: 0.2 });
     tableLayer.addChild(centerOval);
@@ -262,7 +274,7 @@ export async function mountDurakRenderer(
         text: "Setting the 36-Card Durak Table...",
         style: new TextStyle({
           fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-          fontSize: 16,
+          fontSize: 15,
           fontWeight: "700",
           fill: 0x94a3b8,
         }),
@@ -274,143 +286,89 @@ export async function mountDurakRenderer(
     }
 
     const v = view;
-    const compact = W < 640;
-    const handCardW = compact ? 56 : Math.min(78, Math.max(62, W * 0.072));
+    const handCardW = compact
+      ? Math.max(52, Math.min(68, Math.floor(W * 0.145)))
+      : Math.min(78, Math.max(62, W * 0.072));
     const handCardH = Math.round(handCardW * 1.42);
-    const battleCardW = compact ? 52 : Math.min(70, Math.max(56, W * 0.065));
+    const battleCardW = compact
+      ? Math.max(48, Math.min(60, Math.floor(W * 0.135)))
+      : Math.min(70, Math.max(56, W * 0.065));
     const battleCardH = Math.round(battleCardW * 1.42);
-    const oppCardW = compact ? 36 : 46;
+    const oppCardW = compact ? 30 : 46;
     const oppCardH = Math.round(oppCardW * 1.4);
 
     // 2. Top Zone: Opponent Fanned Card Backs
     const oppCount = v.opponentHandCount;
-    const oppY = pad + 42;
+    const oppY = pad + (compact ? 42 : 46);
     if (oppCount > 0) {
-      const visible = Math.min(oppCount, 12);
-      const spacing = Math.min(26, (W * 0.45) / Math.max(1, visible));
+      const visible = Math.min(oppCount, compact ? 8 : 12);
+      const spacing = Math.min(compact ? 18 : 26, (W * 0.38) / Math.max(1, visible));
       const startX = W / 2 - ((visible - 1) * spacing) / 2;
       for (let i = 0; i < visible; i++) {
         const back = drawCardBack(oppCardW, oppCardH);
         const norm = visible > 1 ? i / (visible - 1) - 0.5 : 0;
-        back.position.set(startX + i * spacing, oppY + Math.abs(norm) * 8);
-        back.rotation = norm * 0.18;
+        back.position.set(startX + i * spacing, oppY + Math.abs(norm) * 6);
+        back.rotation = norm * 0.16;
         oppLayer.addChild(back);
       }
     }
 
     const oppRole = v.attacker === v.mySeat ? "DEFENDER" : "ATTACKER";
     const oppPillText = new Text({
-      text: `OPPONENT • ${oppCount} CARD${oppCount === 1 ? "" : "S"} • ${oppRole}`,
+      text: compact
+        ? `OPP • ${oppCount} • ${oppRole}`
+        : `OPPONENT • ${oppCount} CARD${oppCount === 1 ? "" : "S"} • ${oppRole}`,
       style: new TextStyle({
         fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-        fontSize: 10,
+        fontSize: compact ? 9 : 10,
         fontWeight: "800",
-        letterSpacing: 0.9,
+        letterSpacing: 0.7,
         fill: oppRole === "ATTACKER" ? 0xfbbf24 : 0x94a3b8,
       }),
     });
     oppPillText.anchor.set(0.5);
     const oppPillBg = drawRoundedPanel({
-      width: oppPillText.width + 20,
-      height: 20,
-      radius: 10,
+      width: oppPillText.width + 18,
+      height: 19,
+      radius: 9,
       fill: 0x07131a,
       stroke: oppRole === "ATTACKER" ? 0xf59e0b : 0x334155,
       strokeWidth: 1,
     });
-    oppPillBg.position.set(W / 2 - (oppPillText.width + 20) / 2, pad + 6);
-    oppPillText.position.set(W / 2, pad + 16);
+    oppPillBg.position.set(W / 2 - (oppPillText.width + 18) / 2, pad + 6);
+    oppPillText.position.set(W / 2, pad + 15.5);
     oppLayer.addChild(oppPillBg, oppPillText);
 
-    // 3. Left Zone: Talon Deck + Peeking Face-Up Trump Card
-    const deckX = compact ? pad + 56 : pad + 82;
-    const deckY = H * 0.44;
-    if (v.deckCount > 0) {
-      const trumpSprite = drawCardFace(v.trumpCard, battleCardW * 0.9, battleCardH * 0.9, {
-        isTrump: true,
-      });
-      trumpSprite.rotation = Math.PI / 2;
-      trumpSprite.position.set(deckX + battleCardW * 0.34, deckY + 6);
-      deckLayer.addChild(trumpSprite);
-
-      if (v.deckCount > 1) {
-        const layers = Math.min(4, v.deckCount - 1);
-        for (let i = 0; i < layers; i++) {
-          const stackCard = drawCardBack(battleCardW * 0.88, battleCardH * 0.88);
-          stackCard.position.set(deckX - i * 1.5, deckY - i * 2);
-          deckLayer.addChild(stackCard);
-        }
-      }
-
-      const deckBadge = new Text({
-        text: `${v.deckCount} LEFT`,
+    // 3 & 4. Talon + Trump Card & Bita (Discard) Pile
+    // On mobile (< 640px), tuck compact Talon/Trump & Bita into upper corners so the entire screen width stays clear for Battle Cards & Hand!
+    if (compact) {
+      const trumpLabel =
+        v.deckCount > 0
+          ? `★ ${v.trumpCard.rank}${SUIT_SYMBOL[v.trumpSuit]} • ${v.deckCount} LEFT`
+          : `★ ${SUIT_SYMBOL[v.trumpSuit]} • EMPTY`;
+      const leftHudText = new Text({
+        text: trumpLabel,
         style: new TextStyle({
           fontFamily: "JetBrains Mono, ui-monospace, monospace",
-          fontSize: 11,
+          fontSize: 10,
           fontWeight: "900",
-          fill: 0xfde68a,
+          fill: isRedSuit(v.trumpSuit) ? 0xfca5a5 : 0xfde68a,
         }),
       });
-      deckBadge.anchor.set(0.5);
-      const badgeBg = drawRoundedPanel({
-        width: deckBadge.width + 16,
-        height: 20,
+      const leftW = leftHudText.width + 14;
+      const leftBg = drawRoundedPanel({
+        width: leftW,
+        height: 24,
         radius: 8,
         fill: 0x0b1120,
         stroke: 0xf59e0b,
         strokeWidth: 1.2,
       });
-      badgeBg.position.set(deckX - (deckBadge.width + 16) / 2, deckY + battleCardH * 0.54);
-      deckBadge.position.set(deckX, deckY + battleCardH * 0.54 + 10);
-      deckLayer.addChild(badgeBg, deckBadge);
-    } else {
-      const medallion = new Graphics();
-      medallion.circle(deckX, deckY, 34);
-      medallion.fill({ color: 0x071a1c, alpha: 0.85 });
-      medallion.stroke({ width: 2, color: 0xf59e0b, alpha: 0.65 });
-      deckLayer.addChild(medallion);
+      leftBg.position.set(pad + 10, pad + 32);
+      leftHudText.position.set(pad + 17, pad + 38);
+      deckLayer.addChild(leftBg, leftHudText);
 
-      const suitMark = new Text({
-        text: SUIT_SYMBOL[v.trumpSuit],
-        style: new TextStyle({
-          fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-          fontSize: 30,
-          fontWeight: "900",
-          fill: isRedSuit(v.trumpSuit) ? 0xf87171 : 0xe2e8f0,
-        }),
-      });
-      suitMark.anchor.set(0.5);
-      suitMark.position.set(deckX, deckY - 2);
-      deckLayer.addChild(suitMark);
-
-      const emptyLabel = new Text({
-        text: "TALON EMPTY",
-        style: new TextStyle({
-          fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-          fontSize: 9,
-          fontWeight: "800",
-          letterSpacing: 0.8,
-          fill: 0x94a3b8,
-        }),
-      });
-      emptyLabel.anchor.set(0.5);
-      emptyLabel.position.set(deckX, deckY + 46);
-      deckLayer.addChild(emptyLabel);
-    }
-
-    // 4. Right Zone: Bita (Discard) Pile
-    const discardX = compact ? W - pad - 48 : W - pad - 74;
-    const discardY = H * 0.44;
-    if (v.discardCount > 0) {
-      const stacks = Math.min(4, Math.ceil(v.discardCount / 4));
-      for (let i = 0; i < stacks; i++) {
-        const cardBack = drawCardBack(battleCardW * 0.78, battleCardH * 0.78);
-        cardBack.position.set(discardX + i * 2, discardY - i * 2);
-        cardBack.rotation = (i - 1.5) * 0.08;
-        cardBack.alpha = 0.82;
-        deckLayer.addChild(cardBack);
-      }
-      const bitaLabel = new Text({
+      const rightHudText = new Text({
         text: `BITA • ${v.discardCount}`,
         style: new TextStyle({
           fontFamily: "JetBrains Mono, ui-monospace, monospace",
@@ -419,9 +377,118 @@ export async function mountDurakRenderer(
           fill: 0x94a3b8,
         }),
       });
-      bitaLabel.anchor.set(0.5);
-      bitaLabel.position.set(discardX, discardY + battleCardH * 0.52);
-      deckLayer.addChild(bitaLabel);
+      const rightW = rightHudText.width + 14;
+      const rightBg = drawRoundedPanel({
+        width: rightW,
+        height: 24,
+        radius: 8,
+        fill: 0x0b1120,
+        stroke: 0x334155,
+        strokeWidth: 1,
+      });
+      rightBg.position.set(W - pad - 10 - rightW, pad + 32);
+      rightHudText.position.set(W - pad - 10 - rightW + 7, pad + 38);
+      deckLayer.addChild(rightBg, rightHudText);
+    } else {
+      const deckX = pad + 82;
+      const deckY = H * 0.44;
+      if (v.deckCount > 0) {
+        const trumpSprite = drawCardFace(v.trumpCard, battleCardW * 0.9, battleCardH * 0.9, {
+          isTrump: true,
+        });
+        trumpSprite.rotation = Math.PI / 2;
+        trumpSprite.position.set(deckX + battleCardW * 0.34, deckY + 6);
+        deckLayer.addChild(trumpSprite);
+
+        if (v.deckCount > 1) {
+          const layers = Math.min(4, v.deckCount - 1);
+          for (let i = 0; i < layers; i++) {
+            const stackCard = drawCardBack(battleCardW * 0.88, battleCardH * 0.88);
+            stackCard.position.set(deckX - i * 1.5, deckY - i * 2);
+            deckLayer.addChild(stackCard);
+          }
+        }
+
+        const deckBadge = new Text({
+          text: `${v.deckCount} LEFT`,
+          style: new TextStyle({
+            fontFamily: "JetBrains Mono, ui-monospace, monospace",
+            fontSize: 11,
+            fontWeight: "900",
+            fill: 0xfde68a,
+          }),
+        });
+        deckBadge.anchor.set(0.5);
+        const badgeBg = drawRoundedPanel({
+          width: deckBadge.width + 16,
+          height: 20,
+          radius: 8,
+          fill: 0x0b1120,
+          stroke: 0xf59e0b,
+          strokeWidth: 1.2,
+        });
+        badgeBg.position.set(deckX - (deckBadge.width + 16) / 2, deckY + battleCardH * 0.54);
+        deckBadge.position.set(deckX, deckY + battleCardH * 0.54 + 10);
+        deckLayer.addChild(badgeBg, deckBadge);
+      } else {
+        const medallion = new Graphics();
+        medallion.circle(deckX, deckY, 34);
+        medallion.fill({ color: 0x071a1c, alpha: 0.85 });
+        medallion.stroke({ width: 2, color: 0xf59e0b, alpha: 0.65 });
+        deckLayer.addChild(medallion);
+
+        const suitMark = new Text({
+          text: SUIT_SYMBOL[v.trumpSuit],
+          style: new TextStyle({
+            fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
+            fontSize: 30,
+            fontWeight: "900",
+            fill: isRedSuit(v.trumpSuit) ? 0xf87171 : 0xe2e8f0,
+          }),
+        });
+        suitMark.anchor.set(0.5);
+        suitMark.position.set(deckX, deckY - 2);
+        deckLayer.addChild(suitMark);
+
+        const emptyLabel = new Text({
+          text: "TALON EMPTY",
+          style: new TextStyle({
+            fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
+            fontSize: 9,
+            fontWeight: "800",
+            letterSpacing: 0.8,
+            fill: 0x94a3b8,
+          }),
+        });
+        emptyLabel.anchor.set(0.5);
+        emptyLabel.position.set(deckX, deckY + 46);
+        deckLayer.addChild(emptyLabel);
+      }
+
+      const discardX = W - pad - 74;
+      const discardY = H * 0.44;
+      if (v.discardCount > 0) {
+        const stacks = Math.min(4, Math.ceil(v.discardCount / 4));
+        for (let i = 0; i < stacks; i++) {
+          const cardBack = drawCardBack(battleCardW * 0.78, battleCardH * 0.78);
+          cardBack.position.set(discardX + i * 2, discardY - i * 2);
+          cardBack.rotation = (i - 1.5) * 0.08;
+          cardBack.alpha = 0.82;
+          deckLayer.addChild(cardBack);
+        }
+        const bitaLabel = new Text({
+          text: `BITA • ${v.discardCount}`,
+          style: new TextStyle({
+            fontFamily: "JetBrains Mono, ui-monospace, monospace",
+            fontSize: 10,
+            fontWeight: "800",
+            fill: 0x94a3b8,
+          }),
+        });
+        bitaLabel.anchor.set(0.5);
+        bitaLabel.position.set(discardX, discardY + battleCardH * 0.52);
+        deckLayer.addChild(bitaLabel);
+      }
     }
 
     // 5. Center Battle Arena
@@ -462,9 +529,15 @@ export async function mountDurakRenderer(
       const twoRows = count > 3;
       const topRowCount = twoRows ? Math.ceil(count / 2) : count;
       const botRowCount = twoRows ? count - topRowCount : 0;
-      const colGap = battleCardW + (compact ? 26 : 44);
-      const rowGap = battleCardH * 0.85;
-      const centerY = H * 0.44;
+      const maxRowSlots = Math.max(1, topRowCount, botRowCount);
+      const colGap = compact
+        ? Math.min(
+            battleCardW + 26,
+            (W - pad * 2 - battleCardW - 24) / Math.max(1, maxRowSlots - 1 || 1),
+          )
+        : battleCardW + 44;
+      const rowGap = battleCardH * (compact ? 0.78 : 0.85);
+      const centerY = H * (compact ? 0.47 : 0.44);
 
       for (let i = 0; i < count; i++) {
         const pair = v.table[i]!;
@@ -652,19 +725,21 @@ export async function mountDurakRenderer(
       }
     }
 
-    // 8. Top-right Bout / Trump Status Pill
-    const statusLabel = new Text({
-      text: `BOUT #${v.boutNumber} • TRUMP ${SUIT_SYMBOL[v.trumpSuit]} • ${v.variant === "perevodnoy" ? "PEREVODNOY" : "PODKIDNOY"}`,
-      style: new TextStyle({
-        fontFamily: "JetBrains Mono, ui-monospace, monospace",
-        fontSize: 10,
-        fontWeight: "800",
-        fill: 0xfde68a,
-      }),
-    });
-    statusLabel.anchor.set(1, 0);
-    statusLabel.position.set(W - pad - 14, pad + 10);
-    hudLayer.addChild(statusLabel);
+    // 8. Top-right Bout / Trump Status Pill (desktop; mobile already shows compact corner HUD)
+    if (!compact) {
+      const statusLabel = new Text({
+        text: `BOUT #${v.boutNumber} • TRUMP ${SUIT_SYMBOL[v.trumpSuit]} • ${v.variant === "perevodnoy" ? "PEREVODNOY" : "PODKIDNOY"}`,
+        style: new TextStyle({
+          fontFamily: "JetBrains Mono, ui-monospace, monospace",
+          fontSize: 10,
+          fontWeight: "800",
+          fill: 0xfde68a,
+        }),
+      });
+      statusLabel.anchor.set(1, 0);
+      statusLabel.position.set(W - pad - 14, pad + 10);
+      hudLayer.addChild(statusLabel);
+    }
   }
 
   render();

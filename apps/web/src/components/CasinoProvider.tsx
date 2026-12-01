@@ -5,6 +5,7 @@ import {
   type AuthUser,
   type BackgammonMatchView,
   type DurakMatchView,
+  type MatchChatMessage,
   backgammonApi,
   casinoApi,
   durakApi,
@@ -27,6 +28,7 @@ export type RealtimeEvent =
   | { readonly type: "bg:match"; readonly match: BackgammonMatchView }
   | { readonly type: "durak:invite"; readonly match: DurakMatchView }
   | { readonly type: "durak:update"; readonly match: DurakMatchView }
+  | { readonly type: "match:chat"; readonly message: MatchChatMessage }
   | {
       readonly type: "friend:request";
       readonly friendshipId: string;

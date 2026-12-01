@@ -74,8 +74,8 @@ export function BackgammonBoardCanvas({
   }, [board, myColor, canAct]);
 
   return (
-    <div className="relative h-[500px] w-full overflow-hidden rounded-2xl border border-amber-500/30 bg-[#0b101d] shadow-2xl">
-      <div ref={hostRef} className="h-full w-full select-none" />
+    <div className="relative h-[340px] w-full touch-manipulation select-none overflow-hidden rounded-2xl border border-amber-500/30 bg-[#0b101d] shadow-2xl sm:h-[440px] lg:h-[500px]">
+      <div ref={hostRef} className="h-full w-full touch-manipulation select-none" />
     </div>
   );
 }

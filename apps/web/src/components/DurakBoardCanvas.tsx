@@ -71,7 +71,7 @@ export function DurakBoardCanvas({ view, canAct, muted, onAction }: DurakBoardCa
   return (
     <div
       ref={containerRef}
-      className="relative h-[460px] w-full overflow-hidden rounded-2xl border border-rose-500/25 bg-[#071318] shadow-2xl sm:h-[540px]"
+      className="relative h-[430px] w-full touch-manipulation select-none overflow-hidden rounded-2xl border border-rose-500/25 bg-[#071318] shadow-2xl sm:h-[500px] lg:h-[540px]"
     />
   );
 }

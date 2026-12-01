@@ -3,7 +3,7 @@
 import { formatMoney } from "@casino/game-sdk";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { NeonVaultLogo } from "./BrandLogo";
+import { NeonVaultLogo, NeonVaultMark } from "./BrandLogo";
 import { useCasino } from "./CasinoProvider";
 
 export function Navbar() {
@@ -32,10 +32,16 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#0b1120]/90 backdrop-blur-md">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-        <div className="flex items-center gap-6">
-          <Link href="/" className="group flex items-center transition hover:opacity-95">
-            <NeonVaultLogo size="md" />
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-4 sm:px-6 sm:py-3">
+        <div className="flex min-w-0 items-center gap-4 sm:gap-6">
+          <Link href="/" className="group flex shrink-0 items-center transition hover:opacity-95">
+            <span className="flex items-center gap-1.5 sm:hidden">
+              <NeonVaultMark className="h-9 w-9" />
+              <span className="text-xs font-black tracking-tight text-white">NV</span>
+            </span>
+            <span className="hidden sm:inline-flex">
+              <NeonVaultLogo size="md" />
+            </span>
           </Link>
 
           <nav className="hidden items-center gap-1.5 md:flex">
@@ -72,7 +78,7 @@ export function Navbar() {
           </nav>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
           {faucetMessage && (
             <span className="hidden rounded-lg border border-emerald-500/40 bg-emerald-950/60 px-2.5 py-1 text-xs font-semibold text-emerald-300 sm:inline">
               {faucetMessage}
@@ -80,17 +86,17 @@ export function Navbar() {
           )}
 
           {loadingAuth ? (
-            <div className="h-9 w-36 animate-pulse rounded-xl bg-slate-800/80" />
+            <div className="h-9 w-28 animate-pulse rounded-xl bg-slate-800/80 sm:w-36" />
           ) : user ? (
             <>
               <div className="flex items-center overflow-hidden rounded-xl border border-slate-700/80 bg-slate-900/95">
-                <div className="px-3 py-1.5 font-mono text-sm font-bold text-emerald-400">
+                <div className="px-2 py-1.5 font-mono text-xs font-bold text-emerald-400 sm:px-3 sm:text-sm">
                   {formatMoney(balance)}
                 </div>
                 <button
                   type="button"
                   onClick={() => void claimFaucet()}
-                  className="cursor-pointer bg-emerald-500 px-3 py-1.5 text-xs font-black text-slate-950 transition hover:bg-emerald-400"
+                  className="cursor-pointer bg-emerald-500 px-2 py-1.5 text-[11px] font-black text-slate-950 transition hover:bg-emerald-400 sm:px-3 sm:text-xs"
                 >
                   +$1K
                 </button>
@@ -107,7 +113,7 @@ export function Navbar() {
               <button
                 type="button"
                 onClick={() => void logout()}
-                className="cursor-pointer rounded-xl border border-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-400 hover:bg-slate-800 hover:text-white"
+                className="cursor-pointer rounded-xl border border-slate-800 px-2 py-1.5 text-[11px] font-semibold text-slate-400 hover:bg-slate-800 hover:text-white sm:px-2.5 sm:text-xs"
               >
                 Logout
               </button>
@@ -117,14 +123,15 @@ export function Navbar() {
               <button
                 type="button"
                 onClick={() => void loginAsGuest()}
-                className="cursor-pointer rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400"
+                className="cursor-pointer rounded-xl bg-emerald-500 px-2.5 py-2 text-[11px] font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 sm:px-3.5 sm:text-xs"
               >
-                Instant Play ($1,000)
+                <span className="sm:hidden">Play ($1K)</span>
+                <span className="hidden sm:inline">Instant Play ($1,000)</span>
               </button>
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
-                className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-slate-800"
+                className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-[11px] font-bold text-white transition hover:bg-slate-800 sm:px-3.5 sm:text-xs"
               >
                 Sign In
               </button>
@@ -135,7 +142,7 @@ export function Navbar() {
             type="button"
             onClick={toggleMuted}
             title={muted ? "Unmute sound effects" : "Mute sound effects"}
-            className="cursor-pointer rounded-xl border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800"
+            className="cursor-pointer rounded-xl border border-slate-700/80 bg-slate-900 px-2 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800 sm:px-2.5"
           >
             {muted ? "🔇" : "🔊"}
           </button>

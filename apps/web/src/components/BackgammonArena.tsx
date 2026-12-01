@@ -15,13 +15,14 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCasino } from "./CasinoProvider";
 import { GameIcon } from "./GameIcon";
+import { MatchChat } from "./MatchChat";
 
 const BackgammonBoardCanvas = dynamic(
   () => import("./BackgammonBoardCanvas").then((m) => m.BackgammonBoardCanvas),
   {
     ssr: false,
     loading: () => (
-      <div className="flex h-[500px] w-full items-center justify-center rounded-2xl border border-slate-800 bg-[#0b101d] font-mono text-xs text-slate-400">
+      <div className="flex h-[340px] w-full items-center justify-center rounded-2xl border border-slate-800 bg-[#0b101d] font-mono text-xs text-slate-400 sm:h-[440px] lg:h-[500px]">
         Loading Backgammon Table...
       </div>
     ),
@@ -474,41 +475,42 @@ export function BackgammonArena() {
     const iWon = activeMatch.winnerUserId === user.id;
 
     return (
-      <div className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6">
+      <div className="mx-auto max-w-7xl space-y-3.5 px-3 py-4 pb-20 sm:space-y-5 sm:px-6 sm:py-6 lg:pb-6">
         {/* Room Top Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-[#0d1424] px-5 py-3.5">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-800 bg-[#0d1424] px-3 py-2.5 sm:px-5 sm:py-3.5">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={leaveRoomView}
-              className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-300 hover:bg-slate-800 hover:text-white"
+              className="min-h-[36px] shrink-0 cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-slate-300 hover:bg-slate-800 hover:text-white sm:px-3"
             >
               ← Arena
             </button>
-            <GameIcon slug="backgammon" className="h-8 w-8" />
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-sm font-black text-white">1v1 Backgammon Room</h1>
-                <span className="rounded-md bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-amber-300">
+            <GameIcon slug="backgammon" className="hidden h-8 w-8 shrink-0 sm:block" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <h1 className="truncate text-xs font-black text-white sm:text-sm">
+                  Backgammon Room
+                </h1>
+                <span className="shrink-0 rounded-md bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-amber-300 sm:px-2 sm:text-[10px]">
                   {activeMatch.status}
                 </span>
               </div>
-              <div className="text-xs text-slate-400">
-                Series Score:{" "}
+              <div className="truncate text-[11px] text-slate-400 sm:text-xs">
                 <span className="font-mono font-bold text-white">
-                  {activeMatch.white.username} {activeMatch.whiteScore} – {activeMatch.blackScore}{" "}
+                  {activeMatch.white.username} {activeMatch.whiteScore}–{activeMatch.blackScore}{" "}
                   {activeMatch.black.username}
                 </span>
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/30 px-3.5 py-1.5 text-right">
-              <div className="text-[9px] font-bold uppercase tracking-widest text-emerald-400">
+          <div className="flex shrink-0 items-center gap-2">
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/30 px-2.5 py-1 text-right sm:px-3.5 sm:py-1.5">
+              <div className="text-[8px] font-bold uppercase tracking-widest text-emerald-400 sm:text-[9px]">
                 Match Pot
               </div>
-              <div className="font-mono text-sm font-black text-white">
+              <div className="font-mono text-xs font-black text-white sm:text-sm">
                 {formatMoney(activeMatch.wager * 2)}
               </div>
             </div>
@@ -526,411 +528,427 @@ export function BackgammonArena() {
           </div>
         )}
 
-        {/* PRE-GAME STAKE AGREEMENT LOBBY */}
-        {(activeMatch.status === "invited" || activeMatch.status === "negotiating") && (
-          <div className="space-y-6 rounded-3xl border border-amber-500/30 bg-gradient-to-br from-[#121a2f] via-[#0d1424] to-[#1a120d] p-6 shadow-2xl sm:p-8">
-            <div className="text-center">
-              <div className="text-[11px] font-black uppercase tracking-widest text-amber-400">
-                {activeMatch.status === "invited"
-                  ? "Waiting for Friend to Accept Challenge"
-                  : "Both Players In Room • Agree on Stake to Start"}
-              </div>
-              <h2 className="mt-1 text-2xl font-black text-white">
-                {activeMatch.white.username} <span className="text-amber-400">vs</span>{" "}
-                {activeMatch.black.username}
-              </h2>
-            </div>
+        {/* Main 2-Column Desktop / Single-Column Mobile Workspace + Live Match Chat */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+          <div className="min-w-0 space-y-4">
+            {/* PRE-GAME STAKE AGREEMENT LOBBY */}
+            {(activeMatch.status === "invited" || activeMatch.status === "negotiating") && (
+              <div className="space-y-6 rounded-3xl border border-amber-500/30 bg-gradient-to-br from-[#121a2f] via-[#0d1424] to-[#1a120d] p-6 shadow-2xl sm:p-8">
+                <div className="text-center">
+                  <div className="text-[11px] font-black uppercase tracking-widest text-amber-400">
+                    {activeMatch.status === "invited"
+                      ? "Waiting for Friend to Accept Challenge"
+                      : "Both Players In Room • Agree on Stake to Start"}
+                  </div>
+                  <h2 className="mt-1 text-2xl font-black text-white">
+                    {activeMatch.white.username} <span className="text-amber-400">vs</span>{" "}
+                    {activeMatch.black.username}
+                  </h2>
+                </div>
 
-            {/* Versus Player Cards */}
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {[
-                {
-                  player: activeMatch.white,
-                  colorLabel: "White Checkers (Ivory)",
-                  ready: activeMatch.whiteReady,
-                  score: activeMatch.whiteScore,
-                  dot: "bg-amber-200 border-amber-500",
-                },
-                {
-                  player: activeMatch.black,
-                  colorLabel: "Black Checkers (Obsidian)",
-                  ready: activeMatch.blackReady,
-                  score: activeMatch.blackScore,
-                  dot: "bg-slate-800 border-rose-500",
-                },
-              ].map((side) => (
-                <div
-                  key={side.player.id}
-                  className={`flex items-center justify-between rounded-2xl border p-4 ${
-                    side.ready
-                      ? "border-emerald-500/60 bg-emerald-950/25"
-                      : "border-slate-800 bg-slate-900/70"
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <span className={`h-8 w-8 rounded-full border-2 ${side.dot}`} />
+                {/* Versus Player Cards */}
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {[
+                    {
+                      player: activeMatch.white,
+                      colorLabel: "White Checkers (Ivory)",
+                      ready: activeMatch.whiteReady,
+                      score: activeMatch.whiteScore,
+                      dot: "bg-amber-200 border-amber-500",
+                    },
+                    {
+                      player: activeMatch.black,
+                      colorLabel: "Black Checkers (Obsidian)",
+                      ready: activeMatch.blackReady,
+                      score: activeMatch.blackScore,
+                      dot: "bg-slate-800 border-rose-500",
+                    },
+                  ].map((side) => (
+                    <div
+                      key={side.player.id}
+                      className={`flex items-center justify-between rounded-2xl border p-4 ${
+                        side.ready
+                          ? "border-emerald-500/60 bg-emerald-950/25"
+                          : "border-slate-800 bg-slate-900/70"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className={`h-8 w-8 rounded-full border-2 ${side.dot}`} />
+                        <div>
+                          <div className="flex items-center gap-2 text-sm font-black text-white">
+                            <span>{side.player.username}</span>
+                            {side.player.id === user.id && (
+                              <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                                YOU
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            {side.colorLabel} • ELO{" "}
+                            <span className="font-mono text-amber-300">{side.player.elo}</span>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div
+                          className={`rounded-lg px-2.5 py-1 text-xs font-black ${
+                            side.ready
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : "bg-slate-800 text-slate-400"
+                          }`}
+                        >
+                          {side.ready ? "✓ AGREED & READY" : "Choosing Stake..."}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Stake Negotiation Panel (Default $50) */}
+                <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <div className="flex items-center gap-2 text-sm font-black text-white">
-                        <span>{side.player.username}</span>
-                        {side.player.id === user.id && (
-                          <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-emerald-300">
-                            YOU
-                          </span>
-                        )}
+                      <div className="text-xs font-black uppercase tracking-wider text-slate-300">
+                        Agreed Stake Per Player (Default $50)
                       </div>
                       <div className="text-[11px] text-slate-400">
-                        {side.colorLabel} • ELO{" "}
-                        <span className="font-mono text-amber-300">{side.player.elo}</span>
+                        Winner takes the full{" "}
+                        <span className="font-mono font-bold text-emerald-400">
+                          {formatMoney(activeMatch.wager * 2)}
+                        </span>{" "}
+                        pot (0% house rake). Changing the stake resets Ready status.
                       </div>
                     </div>
-                  </div>
-                  <div className="text-right">
-                    <div
-                      className={`rounded-lg px-2.5 py-1 text-xs font-black ${
-                        side.ready
-                          ? "bg-emerald-500/20 text-emerald-300"
-                          : "bg-slate-800 text-slate-400"
-                      }`}
-                    >
-                      {side.ready ? "✓ AGREED & READY" : "Choosing Stake..."}
+                    <div className="font-mono text-2xl font-black text-amber-300">
+                      {formatMoney(activeMatch.wager)}
                     </div>
                   </div>
-                </div>
-              ))}
-            </div>
 
-            {/* Stake Negotiation Panel (Default $50) */}
-            <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="text-xs font-black uppercase tracking-wider text-slate-300">
-                    Agreed Stake Per Player (Default $50)
-                  </div>
-                  <div className="text-[11px] text-slate-400">
-                    Winner takes the full{" "}
-                    <span className="font-mono font-bold text-emerald-400">
-                      {formatMoney(activeMatch.wager * 2)}
-                    </span>{" "}
-                    pot (0% house rake). Changing the stake resets Ready status.
-                  </div>
-                </div>
-                <div className="font-mono text-2xl font-black text-amber-300">
-                  {formatMoney(activeMatch.wager)}
-                </div>
-              </div>
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
+                    {STAKE_PRESETS.map((amt) => {
+                      const minor = amt * 100;
+                      const active = activeMatch.wager === minor;
+                      return (
+                        <button
+                          key={amt}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleProposeStake(minor)}
+                          className={`cursor-pointer rounded-xl px-4 py-2 font-mono text-xs font-black transition disabled:opacity-40 ${
+                            active
+                              ? "bg-amber-400 text-slate-950 ring-2 ring-amber-200"
+                              : "border border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800"
+                          }`}
+                        >
+                          ${amt}
+                        </button>
+                      );
+                    })}
 
-              <div className="mt-4 flex flex-wrap items-center gap-2">
-                {STAKE_PRESETS.map((amt) => {
-                  const minor = amt * 100;
-                  const active = activeMatch.wager === minor;
-                  return (
-                    <button
-                      key={amt}
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleProposeStake(minor)}
-                      className={`cursor-pointer rounded-xl px-4 py-2 font-mono text-xs font-black transition disabled:opacity-40 ${
-                        active
-                          ? "bg-amber-400 text-slate-950 ring-2 ring-amber-200"
-                          : "border border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800"
-                      }`}
-                    >
-                      ${amt}
-                    </button>
-                  );
-                })}
-
-                <div className="flex items-center gap-1.5 sm:ml-auto">
-                  <span className="text-xs font-bold text-slate-400">$</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max="10000"
-                    step="5"
-                    value={customStakeDollars}
-                    onChange={(e) => setCustomStakeDollars(e.target.value)}
-                    className="w-24 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-xs text-white outline-none focus:border-amber-400"
-                  />
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void handleProposeStake(
-                        toMinorUnits(Math.max(1, Number.parseFloat(customStakeDollars) || 50)),
-                      )
-                    }
-                    className="cursor-pointer rounded-xl border border-amber-400/50 bg-amber-500/15 px-3.5 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
-                  >
-                    Set Custom
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Action Buttons */}
-            <div className="flex flex-wrap items-center justify-center gap-3">
-              {activeMatch.status === "invited" && !isWhite ? (
-                <>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleAcceptInvite(activeMatch.id)}
-                    className="cursor-pointer rounded-xl bg-emerald-500 px-8 py-3.5 text-sm font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-emerald-500/25 hover:bg-emerald-400 disabled:opacity-50"
-                  >
-                    Accept Challenge & Enter Room
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleDeclineInvite(activeMatch.id)}
-                    className="cursor-pointer rounded-xl border border-rose-500/40 bg-rose-950/30 px-6 py-3.5 text-sm font-bold text-rose-300 hover:bg-rose-950/50"
-                  >
-                    Decline
-                  </button>
-                </>
-              ) : activeMatch.status === "invited" && isWhite ? (
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="rounded-xl border border-amber-400/30 bg-amber-950/20 px-5 py-3 text-xs font-bold text-amber-200">
-                    ⏳ Invite sent to {activeMatch.black.username} — waiting for them to join...
-                  </div>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleDeclineInvite(activeMatch.id)}
-                    className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-xs font-bold text-slate-400 hover:text-white"
-                  >
-                    Cancel Invite
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    disabled={busy || balance < activeMatch.wager}
-                    onClick={() => void handleToggleReady(!myReady)}
-                    className={`cursor-pointer rounded-xl px-8 py-3.5 text-sm font-black uppercase tracking-wider transition disabled:opacity-50 ${
-                      myReady
-                        ? "border border-emerald-400/50 bg-emerald-950/50 text-emerald-300 hover:bg-emerald-950"
-                        : "bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/25 hover:bg-emerald-400"
-                    }`}
-                  >
-                    {myReady
-                      ? oppReady
-                        ? "Starting Game..."
-                        : `✓ Ready — Waiting for ${opp.username}... (Click to Cancel)`
-                      : `Agree on ${formatMoney(activeMatch.wager)} & Ready Up`}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleFinishSeries()}
-                    className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-5 py-3.5 text-xs font-bold text-slate-300 hover:bg-slate-800"
-                  >
-                    Leave Room
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* LIVE BACKGAMMON BOARD & POST-GAME OVERLAY */}
-        {(activeMatch.status === "playing" || activeMatch.status === "finished") && (
-          <div className="space-y-4">
-            {/* Live Player & Pip HUD */}
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              <div
-                className={`flex items-center justify-between rounded-2xl border px-4 py-3 ${
-                  board?.turn === "white" && activeMatch.status === "playing"
-                    ? "border-amber-400 bg-amber-950/30 ring-1 ring-amber-400/40"
-                    : "border-slate-800 bg-[#0d1424]"
-                }`}
-              >
-                <div className="flex items-center gap-2.5">
-                  <span className="h-6 w-6 rounded-full border-2 border-amber-500 bg-amber-100" />
-                  <div>
-                    <div className="text-xs font-black text-white">
-                      {activeMatch.white.username}{" "}
-                      {isWhite && <span className="text-emerald-400">(You)</span>}
-                    </div>
-                    <div className="font-mono text-[10px] text-slate-400">
-                      Pips: {activeMatch.pipCounts?.white ?? 167} • Off:{" "}
-                      {board?.borneOff.white ?? 0}/15
-                    </div>
-                  </div>
-                </div>
-                <span className="font-mono text-lg font-black text-amber-300">
-                  {activeMatch.whiteScore}
-                </span>
-              </div>
-
-              <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-800 bg-[#0d1424] px-4 py-2 text-center">
-                {activeMatch.status === "finished" ? (
-                  <div className="text-xs font-black uppercase tracking-wider text-amber-300">
-                    🏆 {winnerName} Wins {formatMoney(activeMatch.wager * 2)}!
-                  </div>
-                ) : isMyTurn ? (
-                  <div className="text-xs font-black uppercase tracking-wider text-emerald-400">
-                    {canRoll
-                      ? "⚡ Your Turn — Roll Dice!"
-                      : `⚡ Your Turn — Move (${board?.remainingDice.join(", ")})`}
-                  </div>
-                ) : (
-                  <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                    ⏳ Waiting for {opp.username}...
-                  </div>
-                )}
-                {board?.turnNotice && (
-                  <div className="mt-0.5 text-[11px] text-amber-200/90">{board.turnNotice}</div>
-                )}
-              </div>
-
-              <div
-                className={`flex items-center justify-between rounded-2xl border px-4 py-3 ${
-                  board?.turn === "black" && activeMatch.status === "playing"
-                    ? "border-rose-400 bg-rose-950/30 ring-1 ring-rose-400/40"
-                    : "border-slate-800 bg-[#0d1424]"
-                }`}
-              >
-                <div className="flex items-center gap-2.5">
-                  <span className="h-6 w-6 rounded-full border-2 border-rose-500 bg-slate-900" />
-                  <div>
-                    <div className="text-xs font-black text-white">
-                      {activeMatch.black.username}{" "}
-                      {!isWhite && <span className="text-emerald-400">(You)</span>}
-                    </div>
-                    <div className="font-mono text-[10px] text-slate-400">
-                      Pips: {activeMatch.pipCounts?.black ?? 167} • Off:{" "}
-                      {board?.borneOff.black ?? 0}/15
-                    </div>
-                  </div>
-                </div>
-                <span className="font-mono text-lg font-black text-rose-300">
-                  {activeMatch.blackScore}
-                </span>
-              </div>
-            </div>
-
-            {/* Interactive PixiJS v8 Backgammon Board */}
-            <div className="relative">
-              <BackgammonBoardCanvas
-                board={board}
-                myColor={myColor}
-                canAct={isMyTurn && !busy}
-                muted={muted}
-                onRoll={() => void handleRollDice()}
-                onMove={(move) => void handleMakeMove(move)}
-              />
-
-              {/* Post-Game Victory / Retry or Finish Overlay */}
-              {activeMatch.status === "finished" && (
-                <div className="absolute inset-0 flex items-center justify-center rounded-2xl bg-slate-950/75 p-4 backdrop-blur-sm">
-                  <div className="w-full max-w-md space-y-5 rounded-3xl border border-amber-400/50 bg-[#0f172a] p-6 text-center shadow-2xl">
-                    <div className="text-4xl">{iWon ? "🏆" : "🎲"}</div>
-                    <div>
-                      <div className="text-[11px] font-black uppercase tracking-widest text-amber-400">
-                        Game #{activeMatch.gamesPlayed} Complete
-                        {activeMatch.winType && activeMatch.winType !== "normal"
-                          ? ` • ${activeMatch.winType.toUpperCase()}`
-                          : ""}
-                      </div>
-                      <h3 className="mt-1 text-2xl font-black text-white">
-                        {iWon ? "You Won!" : `${winnerName} Won!`}
-                      </h3>
-                      <p className="mt-1 font-mono text-sm font-bold text-emerald-400">
-                        {iWon
-                          ? `+${formatMoney(activeMatch.wager * 2)} Pot Credited`
-                          : `Lost ${formatMoney(activeMatch.wager)} Stake`}
-                      </p>
-                    </div>
-
-                    <div className="rounded-2xl border border-slate-800 bg-slate-900/80 px-4 py-3 font-mono text-sm font-black text-white">
-                      Series: {activeMatch.white.username} {activeMatch.whiteScore} –{" "}
-                      {activeMatch.blackScore} {activeMatch.black.username}
-                    </div>
-
-                    {oppRematch && !myRematch && (
-                      <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/40 px-3 py-2 text-xs font-bold text-emerald-300">
-                        {opp.username} wants a rematch! Click Retry to play again.
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="flex items-center gap-1.5 sm:ml-auto">
+                      <span className="text-xs font-bold text-slate-400">$</span>
+                      <input
+                        type="number"
+                        min="1"
+                        max="10000"
+                        step="5"
+                        value={customStakeDollars}
+                        onChange={(e) => setCustomStakeDollars(e.target.value)}
+                        className="w-24 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-xs text-white outline-none focus:border-amber-400"
+                      />
                       <button
                         type="button"
-                        disabled={busy || myRematch}
-                        onClick={() => void handleRematch()}
-                        className="cursor-pointer rounded-xl bg-emerald-500 py-3 text-sm font-black uppercase tracking-wider text-slate-950 transition hover:bg-emerald-400 disabled:opacity-60"
+                        disabled={busy}
+                        onClick={() =>
+                          void handleProposeStake(
+                            toMinorUnits(Math.max(1, Number.parseFloat(customStakeDollars) || 50)),
+                          )
+                        }
+                        className="cursor-pointer rounded-xl border border-amber-400/50 bg-amber-500/15 px-3.5 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
                       >
-                        {myRematch ? "Waiting..." : "🔄 Retry (Rematch)"}
+                        Set Custom
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Action Buttons */}
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  {activeMatch.status === "invited" && !isWhite ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleAcceptInvite(activeMatch.id)}
+                        className="cursor-pointer rounded-xl bg-emerald-500 px-8 py-3.5 text-sm font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-emerald-500/25 hover:bg-emerald-400 disabled:opacity-50"
+                      >
+                        Accept Challenge & Enter Room
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleDeclineInvite(activeMatch.id)}
+                        className="cursor-pointer rounded-xl border border-rose-500/40 bg-rose-950/30 px-6 py-3.5 text-sm font-bold text-rose-300 hover:bg-rose-950/50"
+                      >
+                        Decline
+                      </button>
+                    </>
+                  ) : activeMatch.status === "invited" && isWhite ? (
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div className="rounded-xl border border-amber-400/30 bg-amber-950/20 px-5 py-3 text-xs font-bold text-amber-200">
+                        ⏳ Invite sent to {activeMatch.black.username} — waiting for them to join...
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleDeclineInvite(activeMatch.id)}
+                        className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-xs font-bold text-slate-400 hover:text-white"
+                      >
+                        Cancel Invite
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busy || balance < activeMatch.wager}
+                        onClick={() => void handleToggleReady(!myReady)}
+                        className={`cursor-pointer rounded-xl px-8 py-3.5 text-sm font-black uppercase tracking-wider transition disabled:opacity-50 ${
+                          myReady
+                            ? "border border-emerald-400/50 bg-emerald-950/50 text-emerald-300 hover:bg-emerald-950"
+                            : "bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/25 hover:bg-emerald-400"
+                        }`}
+                      >
+                        {myReady
+                          ? oppReady
+                            ? "Starting Game..."
+                            : `✓ Ready — Waiting for ${opp.username}... (Click to Cancel)`
+                          : `Agree on ${formatMoney(activeMatch.wager)} & Ready Up`}
                       </button>
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() => void handleFinishSeries()}
-                        className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 py-3 text-sm font-black uppercase tracking-wider text-white transition hover:bg-slate-700 disabled:opacity-50"
+                        className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-5 py-3.5 text-xs font-bold text-slate-300 hover:bg-slate-800"
                       >
-                        🏁 Finish
+                        Leave Room
                       </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Bottom Controls */}
-            {activeMatch.status === "playing" && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-[#0d1424] px-5 py-3.5">
-                <div className="text-xs text-slate-400">
-                  {canRoll
-                    ? "Click Roll Dice to start your turn."
-                    : isMyTurn
-                      ? "Click any green-highlighted checker, then click a highlighted point or tray to move."
-                      : `Watching ${opp.username}'s move live...`}
-                </div>
-                <div className="flex items-center gap-2.5">
-                  {canRoll && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleRollDice()}
-                      className="cursor-pointer rounded-xl bg-emerald-500 px-6 py-2.5 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
-                    >
-                      🎲 Roll Dice
-                    </button>
+                    </>
                   )}
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleForfeit()}
-                    className="cursor-pointer rounded-xl border border-rose-500/40 bg-rose-950/30 px-4 py-2.5 text-xs font-bold text-rose-300 hover:bg-rose-950/50 disabled:opacity-40"
-                  >
-                    Resign Match
-                  </button>
                 </div>
               </div>
             )}
-          </div>
-        )}
 
-        {(activeMatch.status === "closed" || activeMatch.status === "declined") && (
-          <div className="rounded-3xl border border-slate-800 bg-[#0d1424] p-8 text-center">
-            <h3 className="text-xl font-black text-white">
-              {activeMatch.status === "declined" ? "Challenge Declined" : "Match Series Finished"}
-            </h3>
-            <p className="mt-2 text-xs text-slate-400">
-              Final Series Score: {activeMatch.white.username} {activeMatch.whiteScore} –{" "}
-              {activeMatch.blackScore} {activeMatch.black.username}
-            </p>
-            <button
-              type="button"
-              onClick={leaveRoomView}
-              className="mt-5 cursor-pointer rounded-xl bg-emerald-500 px-6 py-2.5 text-xs font-black uppercase text-slate-950 hover:bg-emerald-400"
-            >
-              Back to Backgammon Arena
-            </button>
+            {/* LIVE BACKGAMMON BOARD & POST-GAME OVERLAY */}
+            {(activeMatch.status === "playing" || activeMatch.status === "finished") && (
+              <div className="space-y-4">
+                {/* Live Player & Pip HUD (Compact on Mobile) */}
+                <div className="grid grid-cols-2 gap-2 md:grid-cols-3 md:gap-3">
+                  <div
+                    className={`flex items-center justify-between rounded-2xl border px-3 py-2.5 sm:px-4 sm:py-3 ${
+                      board?.turn === "white" && activeMatch.status === "playing"
+                        ? "border-amber-400 bg-amber-950/30 ring-1 ring-amber-400/40"
+                        : "border-slate-800 bg-[#0d1424]"
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="h-5 w-5 shrink-0 rounded-full border-2 border-amber-500 bg-amber-100 sm:h-6 sm:w-6" />
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-black text-white">
+                          {activeMatch.white.username}{" "}
+                          {isWhite && <span className="text-emerald-400">(You)</span>}
+                        </div>
+                        <div className="font-mono text-[10px] text-slate-400">
+                          Pips {activeMatch.pipCounts?.white ?? 167} • {board?.borneOff.white ?? 0}
+                          /15
+                        </div>
+                      </div>
+                    </div>
+                    <span className="pl-1 font-mono text-base font-black text-amber-300 sm:text-lg">
+                      {activeMatch.whiteScore}
+                    </span>
+                  </div>
+
+                  <div className="col-span-2 order-first flex flex-col items-center justify-center rounded-2xl border border-slate-800 bg-[#0d1424] px-3 py-2 text-center md:order-none md:col-span-1">
+                    {activeMatch.status === "finished" ? (
+                      <div className="text-xs font-black uppercase tracking-wider text-amber-300">
+                        🏆 {winnerName} Wins {formatMoney(activeMatch.wager * 2)}!
+                      </div>
+                    ) : isMyTurn ? (
+                      <div className="text-xs font-black uppercase tracking-wider text-emerald-400">
+                        {canRoll
+                          ? "⚡ Your Turn — Roll Dice!"
+                          : `⚡ Your Turn — Move (${board?.remainingDice.join(", ")})`}
+                      </div>
+                    ) : (
+                      <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                        ⏳ Waiting for {opp.username}...
+                      </div>
+                    )}
+                    {board?.turnNotice && (
+                      <div className="mt-0.5 text-[11px] text-amber-200/90">{board.turnNotice}</div>
+                    )}
+                  </div>
+
+                  <div
+                    className={`flex items-center justify-between rounded-2xl border px-3 py-2.5 sm:px-4 sm:py-3 ${
+                      board?.turn === "black" && activeMatch.status === "playing"
+                        ? "border-rose-400 bg-rose-950/30 ring-1 ring-rose-400/40"
+                        : "border-slate-800 bg-[#0d1424]"
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="h-5 w-5 shrink-0 rounded-full border-2 border-rose-500 bg-slate-900 sm:h-6 sm:w-6" />
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-black text-white">
+                          {activeMatch.black.username}{" "}
+                          {!isWhite && <span className="text-emerald-400">(You)</span>}
+                        </div>
+                        <div className="font-mono text-[10px] text-slate-400">
+                          Pips {activeMatch.pipCounts?.black ?? 167} • {board?.borneOff.black ?? 0}
+                          /15
+                        </div>
+                      </div>
+                    </div>
+                    <span className="pl-1 font-mono text-base font-black text-rose-300 sm:text-lg">
+                      {activeMatch.blackScore}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Interactive PixiJS v8 Backgammon Board */}
+                <div className="relative">
+                  <BackgammonBoardCanvas
+                    board={board}
+                    myColor={myColor}
+                    canAct={isMyTurn && !busy}
+                    muted={muted}
+                    onRoll={() => void handleRollDice()}
+                    onMove={(move) => void handleMakeMove(move)}
+                  />
+
+                  {/* Post-Game Victory / Retry or Finish Overlay */}
+                  {activeMatch.status === "finished" && (
+                    <div className="absolute inset-0 flex items-center justify-center rounded-2xl bg-slate-950/75 p-4 backdrop-blur-sm">
+                      <div className="w-full max-w-md space-y-5 rounded-3xl border border-amber-400/50 bg-[#0f172a] p-6 text-center shadow-2xl">
+                        <div className="text-4xl">{iWon ? "🏆" : "🎲"}</div>
+                        <div>
+                          <div className="text-[11px] font-black uppercase tracking-widest text-amber-400">
+                            Game #{activeMatch.gamesPlayed} Complete
+                            {activeMatch.winType && activeMatch.winType !== "normal"
+                              ? ` • ${activeMatch.winType.toUpperCase()}`
+                              : ""}
+                          </div>
+                          <h3 className="mt-1 text-2xl font-black text-white">
+                            {iWon ? "You Won!" : `${winnerName} Won!`}
+                          </h3>
+                          <p className="mt-1 font-mono text-sm font-bold text-emerald-400">
+                            {iWon
+                              ? `+${formatMoney(activeMatch.wager * 2)} Pot Credited`
+                              : `Lost ${formatMoney(activeMatch.wager)} Stake`}
+                          </p>
+                        </div>
+
+                        <div className="rounded-2xl border border-slate-800 bg-slate-900/80 px-4 py-3 font-mono text-sm font-black text-white">
+                          Series: {activeMatch.white.username} {activeMatch.whiteScore} –{" "}
+                          {activeMatch.blackScore} {activeMatch.black.username}
+                        </div>
+
+                        {oppRematch && !myRematch && (
+                          <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/40 px-3 py-2 text-xs font-bold text-emerald-300">
+                            {opp.username} wants a rematch! Click Retry to play again.
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-2 gap-3">
+                          <button
+                            type="button"
+                            disabled={busy || myRematch}
+                            onClick={() => void handleRematch()}
+                            className="cursor-pointer rounded-xl bg-emerald-500 py-3 text-sm font-black uppercase tracking-wider text-slate-950 transition hover:bg-emerald-400 disabled:opacity-60"
+                          >
+                            {myRematch ? "Waiting..." : "🔄 Retry (Rematch)"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleFinishSeries()}
+                            className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 py-3 text-sm font-black uppercase tracking-wider text-white transition hover:bg-slate-700 disabled:opacity-50"
+                          >
+                            🏁 Finish
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Bottom Controls */}
+                {activeMatch.status === "playing" && (
+                  <div className="flex flex-col gap-3 rounded-2xl border border-slate-800 bg-[#0d1424] px-3.5 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5 sm:py-3.5">
+                    <div className="text-xs text-slate-400">
+                      {canRoll
+                        ? "Tap Roll Dice to start your turn."
+                        : isMyTurn
+                          ? "Tap any green-highlighted checker, then tap a highlighted point or tray to move."
+                          : `Watching ${opp.username}'s move live...`}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {canRoll && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleRollDice()}
+                          className="min-h-[44px] flex-1 cursor-pointer rounded-xl bg-emerald-500 px-5 py-2.5 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-emerald-400 active:scale-[0.98] disabled:opacity-50 sm:flex-none"
+                        >
+                          🎲 Roll Dice
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleForfeit()}
+                        className="min-h-[44px] cursor-pointer rounded-xl border border-rose-500/40 bg-rose-950/30 px-4 py-2.5 text-xs font-bold text-rose-300 hover:bg-rose-950/50 disabled:opacity-40"
+                      >
+                        Resign
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {(activeMatch.status === "closed" || activeMatch.status === "declined") && (
+              <div className="rounded-3xl border border-slate-800 bg-[#0d1424] p-8 text-center">
+                <h3 className="text-xl font-black text-white">
+                  {activeMatch.status === "declined"
+                    ? "Challenge Declined"
+                    : "Match Series Finished"}
+                </h3>
+                <p className="mt-2 text-xs text-slate-400">
+                  Final Series Score: {activeMatch.white.username} {activeMatch.whiteScore} –{" "}
+                  {activeMatch.blackScore} {activeMatch.black.username}
+                </p>
+                <button
+                  type="button"
+                  onClick={leaveRoomView}
+                  className="mt-5 cursor-pointer rounded-xl bg-emerald-500 px-6 py-2.5 text-xs font-black uppercase text-slate-950 hover:bg-emerald-400"
+                >
+                  Back to Backgammon Arena
+                </button>
+              </div>
+            )}
           </div>
-        )}
+
+          {/* Live Match Chat Room (Sidebar on Desktop, Floating Bottom Sheet on Mobile) */}
+          <MatchChat
+            game="backgammon"
+            matchId={activeMatch.id}
+            opponentUsername={opp.username}
+            opponentOnline={opp.online}
+            accent="amber"
+          />
+        </div>
       </div>
     );
   }

@@ -185,26 +185,32 @@ export async function mountBackgammonRenderer(
     clearContainer(overlayLayer);
     clearContainer(interactiveLayer);
 
-    const padX = Math.max(12, Math.floor((w - 880) / 2));
-    const padY = 12;
+    const compact = w < 640;
+    const padX = compact ? 4 : Math.max(12, Math.floor((w - 880) / 2));
+    const padY = compact ? 6 : 12;
     const boardW = Math.min(w - padX * 2, 880);
     const boardH = h - padY * 2;
     const bx = Math.floor((w - boardW) / 2);
     const by = padY;
 
-    const frameThickness = 14;
-    const trayW = Math.max(54, Math.floor(boardW * 0.075));
-    const barW = Math.max(38, Math.floor(boardW * 0.055));
+    const frameThickness = compact ? 8 : 14;
+    const trayGap = compact ? 5 : 10;
+    const trayW = compact
+      ? Math.max(30, Math.floor(boardW * 0.08))
+      : Math.max(54, Math.floor(boardW * 0.075));
+    const barW = compact
+      ? Math.max(20, Math.floor(boardW * 0.055))
+      : Math.max(38, Math.floor(boardW * 0.055));
     const playX = bx + frameThickness;
     const playY = by + frameThickness;
     const playH = boardH - frameThickness * 2;
-    const playW = boardW - frameThickness * 2 - trayW - 10;
+    const playW = boardW - frameThickness * 2 - trayW - trayGap;
     const halfW = Math.floor((playW - barW) / 2);
     const colW = halfW / 6;
     const triH = Math.floor(playH * 0.42);
     const barX = playX + halfW;
     const rightHalfX = barX + barW;
-    const trayX = rightHalfX + halfW + 10;
+    const trayX = rightHalfX + halfW + trayGap;
 
     // Outer walnut/mahogany cabinet frame
     const outer = drawRoundedPanel({
@@ -278,13 +284,13 @@ export async function mountBackgammonRenderer(
         text: `${idx + 1}`,
         style: new TextStyle({
           fontFamily: "JetBrains Mono, ui-monospace, monospace",
-          fontSize: 9,
+          fontSize: compact ? 7 : 9,
           fontWeight: "700",
           fill: 0x94a3b8,
         }),
       });
       num.anchor.set(0.5);
-      num.position.set(cx, isTop ? playY - 7 : playY + playH + 7);
+      num.position.set(cx, isTop ? playY - (compact ? 4 : 7) : playY + playH + (compact ? 4 : 7));
       boardLayer.addChild(num);
     }
     boardLayer.addChild(ptsG);
@@ -321,8 +327,14 @@ export async function mountBackgammonRenderer(
     const selectedMoves =
       selectedFrom !== null ? legalMoves.filter((m) => m.from === selectedFrom) : [];
 
-    const checkerR = Math.max(13, Math.min(20, Math.floor(colW * 0.42)));
-    const stackStep = Math.min(checkerR * 1.9, (triH - checkerR * 2) / 4);
+    const checkerR = Math.max(
+      compact ? 8.5 : 13,
+      Math.min(20, Math.floor(colW * 0.43), Math.floor(triH / 9.5)),
+    );
+    const stackStep = Math.max(
+      checkerR * 1.15,
+      Math.min(checkerR * 1.9, (triH - checkerR * 2) / 4),
+    );
 
     // Draw checkers on 24 points
     for (let idx = 0; idx < 24; idx++) {
@@ -511,25 +523,25 @@ export async function mountBackgammonRenderer(
     const diceAnchorX = activeBoard.turn === myColor ? rightHalfX + halfW / 2 : playX + halfW / 2;
 
     if (activeBoard.phase === "rolling" && canAct && activeBoard.turn === myColor) {
-      const btnW = 148;
-      const btnH = 40;
+      const btnW = compact ? Math.min(116, Math.floor(halfW * 0.94)) : 148;
+      const btnH = compact ? 34 : 40;
       const btn = new Container();
       btn.position.set(diceAnchorX - btnW / 2, centerY - btnH / 2);
       const bg = drawRoundedPanel({
         width: btnW,
         height: btnH,
-        radius: 12,
+        radius: 10,
         fill: 0x10b981,
         stroke: 0xa7f3d0,
         strokeWidth: 2,
       });
       const lbl = new Text({
-        text: "🎲  ROLL DICE",
+        text: compact ? "🎲 ROLL" : "🎲  ROLL DICE",
         style: new TextStyle({
           fontFamily: "Inter, system-ui, sans-serif",
-          fontSize: 13,
+          fontSize: compact ? 11 : 13,
           fontWeight: "900",
-          letterSpacing: 1,
+          letterSpacing: 0.8,
           fill: 0x022c22,
         }),
       });
@@ -564,8 +576,14 @@ export async function mountBackgammonRenderer(
         diceToDraw.push({ val: d1, used: used1 }, { val: d2, used: used2 });
       }
 
-      const dieSize = isDoubles ? 32 : 38;
-      const gap = 8;
+      const dieSize = compact
+        ? isDoubles
+          ? Math.max(20, Math.min(26, Math.floor((halfW - 18) / 4)))
+          : 28
+        : isDoubles
+          ? 32
+          : 38;
+      const gap = compact ? 5 : 8;
       const totalW = diceToDraw.length * dieSize + (diceToDraw.length - 1) * gap;
       const startX = diceAnchorX - totalW / 2 + dieSize / 2;
 

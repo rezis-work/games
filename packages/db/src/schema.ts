@@ -263,6 +263,22 @@ export const durakStats = pgTable(
   (table) => [index("durak_stats_elo_idx").on(table.elo)],
 );
 
+export const matchMessages = pgTable(
+  "match_messages",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    /** "backgammon" | "durak" */
+    gameSlug: varchar("game_slug", { length: 24 }).notNull(),
+    matchId: uuid("match_id").notNull(),
+    senderUserId: uuid("sender_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    body: varchar("body", { length: 300 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("match_messages_room_idx").on(table.gameSlug, table.matchId, table.createdAt)],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;
 export type WalletRow = typeof wallets.$inferSelect;
@@ -274,3 +290,4 @@ export type BackgammonMatchRow = typeof backgammonMatches.$inferSelect;
 export type BackgammonStatsRow = typeof backgammonStats.$inferSelect;
 export type DurakMatchRow = typeof durakMatches.$inferSelect;
 export type DurakStatsRow = typeof durakStats.$inferSelect;
+export type MatchMessageRow = typeof matchMessages.$inferSelect;

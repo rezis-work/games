@@ -20,6 +20,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useCasino } from "./CasinoProvider";
 import { DurakBoardCanvas } from "./DurakBoardCanvas";
 import { GameIcon } from "./GameIcon";
+import { MatchChat } from "./MatchChat";
 
 type ArenaTab = "play" | "friends" | "leaderboard";
 
@@ -449,29 +450,30 @@ export function DurakArena() {
     const isDraw = activeMatch.status === "game_over" && activeMatch.winnerUserId === null;
 
     return (
-      <div className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6">
+      <div className="mx-auto max-w-7xl space-y-3.5 px-3 py-4 pb-20 sm:space-y-5 sm:px-6 sm:py-6 lg:pb-6">
         {/* Top Match Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-[#0d1424] px-4 py-3">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-800 bg-[#0d1424] px-3 py-2.5 sm:px-4 sm:py-3">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={leaveMatchRoom}
-              className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-300 hover:bg-slate-800 hover:text-white"
+              className="min-h-[36px] shrink-0 cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-slate-300 hover:bg-slate-800 hover:text-white sm:px-3"
             >
               ← Arena
             </button>
-            <GameIcon slug="durak" className="h-8 w-8" />
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-sm font-black text-white">Durak PvP Match Room</h1>
-                <span className="rounded-md bg-rose-500/20 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-rose-300">
+            <GameIcon slug="durak" className="hidden h-8 w-8 shrink-0 sm:block" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <h1 className="truncate text-xs font-black text-white sm:text-sm">
+                  Durak PvP Room
+                </h1>
+                <span className="shrink-0 rounded-md bg-rose-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-rose-300 sm:px-2 sm:text-[10px]">
                   {activeMatch.variant === "perevodnoy" ? "Perevodnoy" : "Podkidnoy"}
                 </span>
               </div>
-              <div className="font-mono text-[11px] text-slate-400">
-                Series Score:{" "}
+              <div className="truncate font-mono text-[10px] text-slate-400 sm:text-[11px]">
                 <span className="font-bold text-white">
-                  {activeMatch.p1.username} {activeMatch.p1.score} – {activeMatch.p2.score}{" "}
+                  {activeMatch.p1.username} {activeMatch.p1.score}–{activeMatch.p2.score}{" "}
                   {activeMatch.p2.username}
                 </span>
                 {activeMatch.draws > 0 && (
@@ -481,12 +483,12 @@ export function DurakArena() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/40 px-3 py-1.5 text-right">
-              <div className="text-[9px] font-bold uppercase tracking-widest text-emerald-300/80">
-                Match Pot (0% Rake)
+          <div className="flex shrink-0 items-center gap-2">
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/40 px-2.5 py-1 text-right sm:px-3 sm:py-1.5">
+              <div className="text-[8px] font-bold uppercase tracking-widest text-emerald-300/80 sm:text-[9px]">
+                Pot (0% Rake)
               </div>
-              <div className="font-mono text-sm font-black text-emerald-400">
+              <div className="font-mono text-xs font-black text-emerald-400 sm:text-sm">
                 {formatMoney(pot)}
               </div>
             </div>
@@ -504,443 +506,458 @@ export function DurakArena() {
           </div>
         )}
 
-        {/* Players Strip */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {[
-            {
-              seat: activeMatch.p1,
-              isMe: isP1,
-              role: view?.attacker === "p1" ? "ATTACKER" : view ? "DEFENDER" : null,
-            },
-            {
-              seat: activeMatch.p2,
-              isMe: !isP1,
-              role: view?.attacker === "p2" ? "ATTACKER" : view ? "DEFENDER" : null,
-            },
-          ].map(({ seat, isMe, role }) => (
-            <div
-              key={seat.userId}
-              className={`flex items-center justify-between rounded-2xl border px-4 py-3 ${
-                role === "ATTACKER"
-                  ? "border-amber-400/50 bg-amber-950/20"
-                  : "border-slate-800 bg-[#0d1424]"
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <span
-                  className={`h-2.5 w-2.5 rounded-full ${
-                    seat.online ? "bg-emerald-400" : "bg-slate-600"
-                  }`}
-                />
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-black text-white">{seat.username}</span>
-                    {isMe && (
-                      <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-black text-emerald-300">
-                        YOU
-                      </span>
-                    )}
-                    {role && (
-                      <span
-                        className={`rounded px-1.5 py-0.5 text-[9px] font-black uppercase ${
-                          role === "ATTACKER"
-                            ? "bg-amber-400/20 text-amber-300"
-                            : "bg-sky-400/20 text-sky-300"
-                        }`}
-                      >
-                        {role}
-                      </span>
-                    )}
-                  </div>
-                  <div className="font-mono text-[11px] text-slate-400">
-                    {seat.elo} ELO • {seat.score} Wins
-                  </div>
-                </div>
-              </div>
-
-              {activeMatch.status === "negotiating" && (
-                <span
-                  className={`rounded-lg px-2.5 py-1 text-[11px] font-black ${
-                    seat.ready
-                      ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40"
-                      : "bg-slate-800 text-slate-400"
+        {/* Main 2-Column Desktop / Single-Column Mobile Workspace + Live Match Chat */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+          <div className="min-w-0 space-y-3.5 sm:space-y-4">
+            {/* Players Strip (Compact 2-Col on Mobile) */}
+            <div className="grid grid-cols-2 gap-2 sm:gap-3">
+              {[
+                {
+                  seat: activeMatch.p1,
+                  isMe: isP1,
+                  role: view?.attacker === "p1" ? "ATTACKER" : view ? "DEFENDER" : null,
+                },
+                {
+                  seat: activeMatch.p2,
+                  isMe: !isP1,
+                  role: view?.attacker === "p2" ? "ATTACKER" : view ? "DEFENDER" : null,
+                },
+              ].map(({ seat, isMe, role }) => (
+                <div
+                  key={seat.userId}
+                  className={`flex flex-col justify-between gap-1.5 rounded-2xl border px-3 py-2.5 sm:flex-row sm:items-center sm:px-4 sm:py-3 ${
+                    role === "ATTACKER"
+                      ? "border-amber-400/50 bg-amber-950/20"
+                      : "border-slate-800 bg-[#0d1424]"
                   }`}
                 >
-                  {seat.ready ? "✓ READY" : "Negotiating..."}
-                </span>
-              )}
-            </div>
-          ))}
-        </div>
-
-        {/* PHASE 1: PENDING INVITE */}
-        {activeMatch.status === "pending_invite" && (
-          <div className="rounded-3xl border border-rose-500/30 bg-[#0d1424] p-8 text-center">
-            <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl bg-rose-500/15">
-              <GameIcon slug="durak" className="h-12 w-12" />
-            </div>
-            {isP1 ? (
-              <>
-                <h2 className="text-xl font-black text-white">
-                  Waiting for {opp.username} to accept your Durak challenge...
-                </h2>
-                <p className="mt-2 text-xs text-slate-400">
-                  Proposed Stake:{" "}
-                  <span className="font-mono font-bold text-emerald-400">
-                    {formatMoney(activeMatch.wager)}
-                  </span>{" "}
-                  • Rules:{" "}
-                  <span className="font-bold text-rose-300">
-                    {activeMatch.variant === "perevodnoy"
-                      ? "Perevodnoy (Transfer)"
-                      : "Podkidnoy (Throw-in)"}
-                  </span>
-                </p>
-                <div className="mt-5 flex justify-center">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleDeclineInvite(activeMatch.id)}
-                    className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-bold text-slate-300 hover:bg-slate-800"
-                  >
-                    Cancel Challenge
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <h2 className="text-xl font-black text-white">
-                  {opp.username} challenged you to 1v1 Durak!
-                </h2>
-                <p className="mt-2 text-xs text-slate-300">
-                  Proposed Stake:{" "}
-                  <span className="font-mono font-bold text-emerald-400">
-                    {formatMoney(activeMatch.wager)}
-                  </span>{" "}
-                  • Variant:{" "}
-                  <span className="font-bold text-rose-300">
-                    {activeMatch.variant === "perevodnoy"
-                      ? "Perevodnoy (Transfer)"
-                      : "Podkidnoy (Throw-in)"}
-                  </span>
-                </p>
-                <div className="mt-5 flex justify-center gap-3">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleAcceptInvite(activeMatch.id)}
-                    className="cursor-pointer rounded-xl bg-rose-500 px-6 py-2.5 text-xs font-black text-white shadow-lg hover:bg-rose-400"
-                  >
-                    Accept & Enter Room
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleDeclineInvite(activeMatch.id)}
-                    className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-5 py-2.5 text-xs font-bold text-slate-300 hover:bg-slate-800"
-                  >
-                    Decline
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-
-        {/* PHASE 2: STAKE & RULES NEGOTIATION */}
-        {activeMatch.status === "negotiating" && (
-          <div className="rounded-3xl border border-rose-500/30 bg-gradient-to-br from-[#161020] via-[#0d1424] to-[#0a1b1b] p-6 shadow-2xl sm:p-8">
-            <div className="flex flex-col justify-between gap-4 border-b border-slate-800 pb-5 sm:flex-row sm:items-center">
-              <div>
-                <div className="text-[11px] font-black uppercase tracking-widest text-rose-400">
-                  Step 1 • Agree on Stake & Rules
-                </div>
-                <h2 className="mt-1 text-2xl font-black text-white">
-                  Set Your Stake (Default $50.00)
-                </h2>
-                <p className="mt-1 text-xs text-slate-400">
-                  Either player can adjust the wager or rules. Both players must click Ready to deal
-                  the 36-card deck.
-                </p>
-              </div>
-              <div className="rounded-2xl border border-emerald-500/30 bg-slate-950/80 px-5 py-3 text-center">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Winner Takes All
-                </div>
-                <div className="font-mono text-2xl font-black text-emerald-400">
-                  {formatMoney(pot)}
-                </div>
-                <div className="font-mono text-[10px] text-slate-500">
-                  {formatMoney(activeMatch.wager)} each • 0% rake
-                </div>
-              </div>
-            </div>
-
-            {/* Variant Selector */}
-            <div className="mt-5">
-              <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Durak Rules Variant
-              </div>
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {(
-                  [
-                    {
-                      id: "podkidnoy",
-                      title: "Podkidnoy (Throw-in)",
-                      desc: "Classic Durak — throw in matching ranks to overload the defender.",
-                    },
-                    {
-                      id: "perevodnoy",
-                      title: "Perevodnoy (Transfer)",
-                      desc: "Defender can pass an undefended attack back by playing the same rank!",
-                    },
-                  ] as const
-                ).map((opt) => {
-                  const selected = activeMatch.variant === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleUpdateConfig({ variant: opt.id })}
-                      className={`cursor-pointer rounded-2xl border p-3.5 text-left transition ${
-                        selected
-                          ? "border-rose-400 bg-rose-500/15 shadow-lg shadow-rose-500/10"
-                          : "border-slate-800 bg-slate-950/60 hover:border-slate-700"
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className={`h-2 w-2 shrink-0 rounded-full sm:h-2.5 sm:w-2.5 ${
+                        seat.online ? "bg-emerald-400" : "bg-slate-600"
                       }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-black text-white">{opt.title}</span>
-                        {selected && (
-                          <span className="rounded bg-rose-500 px-1.5 py-0.5 text-[9px] font-black text-white">
-                            ACTIVE
+                    />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
+                        <span className="truncate text-xs font-black text-white sm:text-sm">
+                          {seat.username}
+                        </span>
+                        {isMe && (
+                          <span className="rounded bg-emerald-500/20 px-1 py-0.5 text-[8px] font-black text-emerald-300 sm:px-1.5 sm:text-[9px]">
+                            YOU
+                          </span>
+                        )}
+                        {role && (
+                          <span
+                            className={`rounded px-1 py-0.5 text-[8px] font-black uppercase sm:px-1.5 sm:text-[9px] ${
+                              role === "ATTACKER"
+                                ? "bg-amber-400/20 text-amber-300"
+                                : "bg-sky-400/20 text-sky-300"
+                            }`}
+                          >
+                            {role}
                           </span>
                         )}
                       </div>
-                      <p className="mt-1 text-[11px] text-slate-400">{opt.desc}</p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Stake Presets + Custom Input */}
-            <div className="mt-5 space-y-3">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Stake Per Player
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {STAKE_PRESETS.map((amt) => (
-                  <button
-                    key={amt}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleUpdateConfig({ wager: amt })}
-                    className={`cursor-pointer rounded-xl px-4 py-2 font-mono text-xs font-black transition ${
-                      activeMatch.wager === amt
-                        ? "bg-amber-400 text-slate-950 shadow-lg shadow-amber-500/20"
-                        : "border border-slate-700 bg-slate-900 text-slate-200 hover:border-amber-400/50"
-                    }`}
-                  >
-                    {formatMoney(amt)}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <div className="flex items-center overflow-hidden rounded-xl border border-slate-700 bg-slate-950">
-                  <span className="px-3 font-mono text-xs font-bold text-slate-400">$</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={10000}
-                    step={1}
-                    value={customStakeDollars}
-                    onChange={(e) => setCustomStakeDollars(e.target.value)}
-                    className="w-28 bg-transparent py-2 pr-3 font-mono text-xs font-bold text-white outline-none"
-                  />
-                </div>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    const cents = Math.round(Number(customStakeDollars) * 100);
-                    if (Number.isFinite(cents) && cents >= 100) {
-                      void handleUpdateConfig({ wager: cents });
-                    }
-                  }}
-                  className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-700"
-                >
-                  Propose Amount
-                </button>
-                <span className="text-[11px] text-slate-400">
-                  Your Balance:{" "}
-                  <span className="font-mono font-bold text-emerald-400">
-                    {formatMoney(balance)}
-                  </span>
-                </span>
-              </div>
-            </div>
-
-            {/* Ready / Cancel Footer */}
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-5">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleFinishSeries()}
-                className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-bold text-slate-400 hover:bg-slate-800 hover:text-white"
-              >
-                Leave & Finish Match
-              </button>
-
-              <button
-                type="button"
-                disabled={busy || me.ready}
-                onClick={() => void handleReady()}
-                className={`cursor-pointer rounded-xl px-6 py-3 text-sm font-black shadow-lg transition ${
-                  me.ready
-                    ? "bg-emerald-900/60 text-emerald-300 ring-1 ring-emerald-500/40"
-                    : "bg-emerald-500 text-slate-950 shadow-emerald-500/25 hover:bg-emerald-400"
-                }`}
-              >
-                {me.ready
-                  ? `✓ Ready! Waiting for ${opp.username}...`
-                  : `Agree on ${formatMoney(activeMatch.wager)} & Ready Up`}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* PHASE 3 & 4: LIVE DURAK TABLE + GAME OVER OVERLAY */}
-        {(activeMatch.status === "playing" || activeMatch.status === "game_over") && view && (
-          <div className="relative space-y-3">
-            {/* PixiJS 60fps Durak Card Table */}
-            <div className="relative">
-              <DurakBoardCanvas
-                view={view}
-                canAct={myTurnCanAct}
-                muted={muted}
-                onAction={(act) => void handleDurakAction(act)}
-              />
-
-              {/* Post-Game Retry / Finish Overlay */}
-              {activeMatch.status === "game_over" && (
-                <div className="absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-slate-950/80 p-4 backdrop-blur-sm">
-                  <div className="w-full max-w-md rounded-3xl border border-slate-700 bg-[#0d1424] p-6 text-center shadow-2xl">
-                    <div className="text-xs font-black uppercase tracking-widest text-amber-400">
-                      GAME #{activeMatch.gamesPlayed} COMPLETE •{" "}
-                      {(activeMatch.winReason ?? "emptied").toUpperCase()}
+                      <div className="font-mono text-[10px] text-slate-400 sm:text-[11px]">
+                        {seat.elo} ELO • {seat.score}W
+                      </div>
                     </div>
-                    <h2
-                      className={`mt-2 text-3xl font-black ${
-                        isDraw ? "text-sky-300" : iWon ? "text-emerald-400" : "text-rose-400"
+                  </div>
+
+                  {activeMatch.status === "negotiating" && (
+                    <span
+                      className={`self-start rounded-lg px-2 py-0.5 text-[10px] font-black sm:self-auto sm:px-2.5 sm:py-1 sm:text-[11px] ${
+                        seat.ready
+                          ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40"
+                          : "bg-slate-800 text-slate-400"
                       }`}
                     >
-                      {isDraw ? "DRAW!" : iWon ? "VICTORY!" : "DURAK!"}
+                      {seat.ready ? "✓ READY" : "Waiting"}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* PHASE 1: PENDING INVITE */}
+            {activeMatch.status === "pending_invite" && (
+              <div className="rounded-3xl border border-rose-500/30 bg-[#0d1424] p-8 text-center">
+                <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl bg-rose-500/15">
+                  <GameIcon slug="durak" className="h-12 w-12" />
+                </div>
+                {isP1 ? (
+                  <>
+                    <h2 className="text-xl font-black text-white">
+                      Waiting for {opp.username} to accept your Durak challenge...
                     </h2>
-                    <p className="mt-1.5 text-xs text-slate-300">
-                      {isDraw
-                        ? `Both hands emptied simultaneously — ${formatMoney(activeMatch.wager)} refunded to each player.`
-                        : iWon
-                          ? `You emptied your hand first and won the ${formatMoney(pot)} pot (+${formatMoney(activeMatch.wager)} profit)!`
-                          : `${opp.username} won the ${formatMoney(pot)} pot. Ready for revenge?`}
+                    <p className="mt-2 text-xs text-slate-400">
+                      Proposed Stake:{" "}
+                      <span className="font-mono font-bold text-emerald-400">
+                        {formatMoney(activeMatch.wager)}
+                      </span>{" "}
+                      • Rules:{" "}
+                      <span className="font-bold text-rose-300">
+                        {activeMatch.variant === "perevodnoy"
+                          ? "Perevodnoy (Transfer)"
+                          : "Podkidnoy (Throw-in)"}
+                      </span>
                     </p>
-
-                    <div className="mt-4 rounded-2xl border border-slate-800 bg-slate-950/70 px-4 py-3 font-mono text-sm font-black text-white">
-                      {activeMatch.p1.username} {activeMatch.p1.score} – {activeMatch.p2.score}{" "}
-                      {activeMatch.p2.username}
-                    </div>
-
-                    <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
+                    <div className="mt-5 flex justify-center">
                       <button
                         type="button"
-                        disabled={busy || me.rematch}
-                        onClick={() => void handleRematch()}
-                        className="flex-1 cursor-pointer rounded-xl bg-emerald-500 px-4 py-3 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 disabled:opacity-60"
+                        disabled={busy}
+                        onClick={() => void handleDeclineInvite(activeMatch.id)}
+                        className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-bold text-slate-300 hover:bg-slate-800"
                       >
-                        {me.rematch
-                          ? `✓ Waiting for ${opp.username}...`
-                          : opp.rematch
-                            ? "🔄 Accept Retry (Rematch)"
-                            : "🔄 Retry (Rematch)"}
+                        Cancel Challenge
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <h2 className="text-xl font-black text-white">
+                      {opp.username} challenged you to 1v1 Durak!
+                    </h2>
+                    <p className="mt-2 text-xs text-slate-300">
+                      Proposed Stake:{" "}
+                      <span className="font-mono font-bold text-emerald-400">
+                        {formatMoney(activeMatch.wager)}
+                      </span>{" "}
+                      • Variant:{" "}
+                      <span className="font-bold text-rose-300">
+                        {activeMatch.variant === "perevodnoy"
+                          ? "Perevodnoy (Transfer)"
+                          : "Podkidnoy (Throw-in)"}
+                      </span>
+                    </p>
+                    <div className="mt-5 flex justify-center gap-3">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleAcceptInvite(activeMatch.id)}
+                        className="cursor-pointer rounded-xl bg-rose-500 px-6 py-2.5 text-xs font-black text-white shadow-lg hover:bg-rose-400"
+                      >
+                        Accept & Enter Room
                       </button>
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => void handleFinishSeries()}
-                        className="flex-1 cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-xs font-bold text-slate-200 transition hover:bg-slate-800"
+                        onClick={() => void handleDeclineInvite(activeMatch.id)}
+                        className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-5 py-2.5 text-xs font-bold text-slate-300 hover:bg-slate-800"
                       >
-                        🏁 Finish Match
+                        Decline
                       </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* PHASE 2: STAKE & RULES NEGOTIATION */}
+            {activeMatch.status === "negotiating" && (
+              <div className="rounded-3xl border border-rose-500/30 bg-gradient-to-br from-[#161020] via-[#0d1424] to-[#0a1b1b] p-6 shadow-2xl sm:p-8">
+                <div className="flex flex-col justify-between gap-4 border-b border-slate-800 pb-5 sm:flex-row sm:items-center">
+                  <div>
+                    <div className="text-[11px] font-black uppercase tracking-widest text-rose-400">
+                      Step 1 • Agree on Stake & Rules
+                    </div>
+                    <h2 className="mt-1 text-2xl font-black text-white">
+                      Set Your Stake (Default $50.00)
+                    </h2>
+                    <p className="mt-1 text-xs text-slate-400">
+                      Either player can adjust the wager or rules. Both players must click Ready to
+                      deal the 36-card deck.
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-emerald-500/30 bg-slate-950/80 px-5 py-3 text-center">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Winner Takes All
+                    </div>
+                    <div className="font-mono text-2xl font-black text-emerald-400">
+                      {formatMoney(pot)}
+                    </div>
+                    <div className="font-mono text-[10px] text-slate-500">
+                      {formatMoney(activeMatch.wager)} each • 0% rake
                     </div>
                   </div>
                 </div>
-              )}
-            </div>
 
-            {/* Live Action Controls & Event Ticker */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-[#0d1424] px-4 py-3">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="rounded-lg border border-amber-500/30 bg-amber-950/40 px-2.5 py-1 font-mono text-xs font-black text-amber-300">
-                  Trump {SUIT_SYMBOL[view.trumpSuit]}
-                </span>
-                <span className="text-xs font-semibold text-slate-200">{view.lastEvent}</span>
+                {/* Variant Selector */}
+                <div className="mt-5">
+                  <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Durak Rules Variant
+                  </div>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    {(
+                      [
+                        {
+                          id: "podkidnoy",
+                          title: "Podkidnoy (Throw-in)",
+                          desc: "Classic Durak — throw in matching ranks to overload the defender.",
+                        },
+                        {
+                          id: "perevodnoy",
+                          title: "Perevodnoy (Transfer)",
+                          desc: "Defender can pass an undefended attack back by playing the same rank!",
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const selected = activeMatch.variant === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleUpdateConfig({ variant: opt.id })}
+                          className={`cursor-pointer rounded-2xl border p-3.5 text-left transition ${
+                            selected
+                              ? "border-rose-400 bg-rose-500/15 shadow-lg shadow-rose-500/10"
+                              : "border-slate-800 bg-slate-950/60 hover:border-slate-700"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-black text-white">{opt.title}</span>
+                            {selected && (
+                              <span className="rounded bg-rose-500 px-1.5 py-0.5 text-[9px] font-black text-white">
+                                ACTIVE
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1 text-[11px] text-slate-400">{opt.desc}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Stake Presets + Custom Input */}
+                <div className="mt-5 space-y-3">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Stake Per Player
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {STAKE_PRESETS.map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleUpdateConfig({ wager: amt })}
+                        className={`cursor-pointer rounded-xl px-4 py-2 font-mono text-xs font-black transition ${
+                          activeMatch.wager === amt
+                            ? "bg-amber-400 text-slate-950 shadow-lg shadow-amber-500/20"
+                            : "border border-slate-700 bg-slate-900 text-slate-200 hover:border-amber-400/50"
+                        }`}
+                      >
+                        {formatMoney(amt)}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <div className="flex items-center overflow-hidden rounded-xl border border-slate-700 bg-slate-950">
+                      <span className="px-3 font-mono text-xs font-bold text-slate-400">$</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={10000}
+                        step={1}
+                        value={customStakeDollars}
+                        onChange={(e) => setCustomStakeDollars(e.target.value)}
+                        className="w-28 bg-transparent py-2 pr-3 font-mono text-xs font-bold text-white outline-none"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        const cents = Math.round(Number(customStakeDollars) * 100);
+                        if (Number.isFinite(cents) && cents >= 100) {
+                          void handleUpdateConfig({ wager: cents });
+                        }
+                      }}
+                      className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-700"
+                    >
+                      Propose Amount
+                    </button>
+                    <span className="text-[11px] text-slate-400">
+                      Your Balance:{" "}
+                      <span className="font-mono font-bold text-emerald-400">
+                        {formatMoney(balance)}
+                      </span>
+                    </span>
+                  </div>
+                </div>
+
+                {/* Ready / Cancel Footer */}
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-5">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleFinishSeries()}
+                    className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-bold text-slate-400 hover:bg-slate-800 hover:text-white"
+                  >
+                    Leave & Finish Match
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={busy || me.ready}
+                    onClick={() => void handleReady()}
+                    className={`cursor-pointer rounded-xl px-6 py-3 text-sm font-black shadow-lg transition ${
+                      me.ready
+                        ? "bg-emerald-900/60 text-emerald-300 ring-1 ring-emerald-500/40"
+                        : "bg-emerald-500 text-slate-950 shadow-emerald-500/25 hover:bg-emerald-400"
+                    }`}
+                  >
+                    {me.ready
+                      ? `✓ Ready! Waiting for ${opp.username}...`
+                      : `Agree on ${formatMoney(activeMatch.wager)} & Ready Up`}
+                  </button>
+                </div>
               </div>
+            )}
 
-              <div className="flex flex-wrap items-center gap-2">
-                {activeMatch.status === "playing" && view.legalActions.canPass && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleDurakAction({ type: "pass" })}
-                    className="cursor-pointer rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 disabled:opacity-50"
-                  >
-                    {view.phase === "taking"
-                      ? "✓ Done Throwing In (Let Take)"
-                      : "✓ End Bout (Bita)"}
-                  </button>
-                )}
+            {/* PHASE 3 & 4: LIVE DURAK TABLE + GAME OVER OVERLAY */}
+            {(activeMatch.status === "playing" || activeMatch.status === "game_over") && view && (
+              <div className="relative space-y-3">
+                {/* PixiJS 60fps Durak Card Table */}
+                <div className="relative">
+                  <DurakBoardCanvas
+                    view={view}
+                    canAct={myTurnCanAct}
+                    muted={muted}
+                    onAction={(act) => void handleDurakAction(act)}
+                  />
 
-                {activeMatch.status === "playing" && view.legalActions.canTake && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleDurakAction({ type: "take" })}
-                    className="cursor-pointer rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950 shadow-lg shadow-amber-500/20 transition hover:bg-amber-300 disabled:opacity-50"
-                  >
-                    📥 Take Cards
-                  </button>
-                )}
+                  {/* Post-Game Retry / Finish Overlay */}
+                  {activeMatch.status === "game_over" && (
+                    <div className="absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-slate-950/80 p-4 backdrop-blur-sm">
+                      <div className="w-full max-w-md rounded-3xl border border-slate-700 bg-[#0d1424] p-6 text-center shadow-2xl">
+                        <div className="text-xs font-black uppercase tracking-widest text-amber-400">
+                          GAME #{activeMatch.gamesPlayed} COMPLETE •{" "}
+                          {(activeMatch.winReason ?? "emptied").toUpperCase()}
+                        </div>
+                        <h2
+                          className={`mt-2 text-3xl font-black ${
+                            isDraw ? "text-sky-300" : iWon ? "text-emerald-400" : "text-rose-400"
+                          }`}
+                        >
+                          {isDraw ? "DRAW!" : iWon ? "VICTORY!" : "DURAK!"}
+                        </h2>
+                        <p className="mt-1.5 text-xs text-slate-300">
+                          {isDraw
+                            ? `Both hands emptied simultaneously — ${formatMoney(activeMatch.wager)} refunded to each player.`
+                            : iWon
+                              ? `You emptied your hand first and won the ${formatMoney(pot)} pot (+${formatMoney(activeMatch.wager)} profit)!`
+                              : `${opp.username} won the ${formatMoney(pot)} pot. Ready for revenge?`}
+                        </p>
 
-                {activeMatch.status === "playing" && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleForfeit()}
-                    className="cursor-pointer rounded-xl border border-rose-500/40 bg-rose-950/40 px-3.5 py-2 text-xs font-bold text-rose-300 transition hover:bg-rose-900/50"
-                  >
-                    Resign Game
-                  </button>
-                )}
+                        <div className="mt-4 rounded-2xl border border-slate-800 bg-slate-950/70 px-4 py-3 font-mono text-sm font-black text-white">
+                          {activeMatch.p1.username} {activeMatch.p1.score} – {activeMatch.p2.score}{" "}
+                          {activeMatch.p2.username}
+                        </div>
+
+                        <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
+                          <button
+                            type="button"
+                            disabled={busy || me.rematch}
+                            onClick={() => void handleRematch()}
+                            className="flex-1 cursor-pointer rounded-xl bg-emerald-500 px-4 py-3 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 disabled:opacity-60"
+                          >
+                            {me.rematch
+                              ? `✓ Waiting for ${opp.username}...`
+                              : opp.rematch
+                                ? "🔄 Accept Retry (Rematch)"
+                                : "🔄 Retry (Rematch)"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleFinishSeries()}
+                            className="flex-1 cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-xs font-bold text-slate-200 transition hover:bg-slate-800"
+                          >
+                            🏁 Finish Match
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Live Action Controls & Event Ticker */}
+                <div className="flex flex-col gap-3 rounded-2xl border border-slate-800 bg-[#0d1424] px-3.5 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-4">
+                  <div className="flex items-center gap-2">
+                    <span className="shrink-0 rounded-lg border border-amber-500/30 bg-amber-950/40 px-2 py-1 font-mono text-xs font-black text-amber-300">
+                      Trump {SUIT_SYMBOL[view.trumpSuit]}
+                    </span>
+                    <span className="text-xs font-semibold text-slate-200">{view.lastEvent}</span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {activeMatch.status === "playing" && view.legalActions.canPass && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleDurakAction({ type: "pass" })}
+                        className="min-h-[44px] flex-1 cursor-pointer rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 active:scale-[0.98] disabled:opacity-50 sm:flex-none"
+                      >
+                        {view.phase === "taking"
+                          ? "✓ Done Throwing In (Let Take)"
+                          : "✓ End Bout (Bita)"}
+                      </button>
+                    )}
+
+                    {activeMatch.status === "playing" && view.legalActions.canTake && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleDurakAction({ type: "take" })}
+                        className="min-h-[44px] flex-1 cursor-pointer rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950 shadow-lg shadow-amber-500/20 transition hover:bg-amber-300 active:scale-[0.98] disabled:opacity-50 sm:flex-none"
+                      >
+                        📥 Take Cards
+                      </button>
+                    )}
+
+                    {activeMatch.status === "playing" && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleForfeit()}
+                        className="min-h-[44px] cursor-pointer rounded-xl border border-rose-500/40 bg-rose-950/40 px-3.5 py-2 text-xs font-bold text-rose-300 transition hover:bg-rose-900/50"
+                      >
+                        Resign
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Subtle quick rules bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/70 bg-slate-950/60 px-3.5 py-2 text-[11px] text-slate-400 sm:px-4">
+                  <span>
+                    <strong className="text-slate-200">Tip:</strong> Tap any glowing card to{" "}
+                    {view.attacker === mySeat
+                      ? "attack or throw in matching ranks"
+                      : "beat an attacking card (higher same suit or Trump)"}
+                    .
+                  </span>
+                  <span className="font-mono text-slate-500">
+                    {view.deckCount} Talon • {view.discardCount} Bita
+                  </span>
+                </div>
               </div>
-            </div>
-
-            {/* Subtle quick rules bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/70 bg-slate-950/60 px-4 py-2 text-[11px] text-slate-400">
-              <span>
-                <strong className="text-slate-200">How to play:</strong> Click any glowing card in
-                your hand to{" "}
-                {view.attacker === mySeat
-                  ? "attack or throw in matching ranks"
-                  : "beat an attacking card (higher same suit or Trump)"}
-                .
-              </span>
-              <span className="font-mono text-slate-500">
-                36-Card Deck (6–A) • {view.deckCount} in Talon • {view.discardCount} in Bita
-              </span>
-            </div>
+            )}
           </div>
-        )}
+
+          {/* Live Match Chat Room (Sidebar on Desktop, Floating Bottom Sheet on Mobile) */}
+          <MatchChat
+            game="durak"
+            matchId={activeMatch.id}
+            opponentUsername={opp.username}
+            opponentOnline={opp.online}
+            accent="rose"
+          />
+        </div>
       </div>
     );
   }
