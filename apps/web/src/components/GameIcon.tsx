@@ -672,6 +672,62 @@ export function GameIcon({ slug, className = "h-12 w-12" }: GameIconProps) {
         </svg>
       );
 
+    case "durak":
+      return (
+        <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>
+          <rect
+            x="9"
+            y="14"
+            width="28"
+            height="40"
+            rx="5.5"
+            transform="rotate(-11 9 14)"
+            fill="#1e1b4b"
+            stroke="#fbbf24"
+            strokeWidth="2.2"
+          />
+          <rect
+            x="24"
+            y="10"
+            width="30"
+            height="44"
+            rx="6"
+            transform="rotate(6 24 10)"
+            fill="#fffbeb"
+            stroke="#f43f5e"
+            strokeWidth="2.4"
+          />
+          <text
+            x="38"
+            y="25"
+            textAnchor="middle"
+            fill="#e11d48"
+            fontSize="11"
+            fontWeight="900"
+            transform="rotate(6 38 25)"
+          >
+            A
+          </text>
+          <text
+            x="37"
+            y="43"
+            textAnchor="middle"
+            fill="#e11d48"
+            fontSize="19"
+            fontWeight="900"
+            transform="rotate(6 37 43)"
+          >
+            ♥
+          </text>
+          <polygon
+            points="16,13 20,7 24,11 28,7 32,13 30,17 18,17"
+            fill="#fbbf24"
+            stroke="#92400e"
+            strokeWidth="1.2"
+          />
+        </svg>
+      );
+
     case "backgammon":
       return (
         <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>

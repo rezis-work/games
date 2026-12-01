@@ -20,6 +20,7 @@
     "@casino/game-dice": "workspace:*",
     "@casino/game-dragon-tiger": "workspace:*",
     "@casino/game-dragon-tower": "workspace:*",
+    "@casino/game-durak": "workspace:*",
     "@casino/game-gem-cascade": "workspace:*",
     "@casino/game-hilo": "workspace:*",
     "@casino/game-keno": "workspace:*",

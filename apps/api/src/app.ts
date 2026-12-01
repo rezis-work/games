@@ -8,6 +8,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { createCasinoGameRegistry } from "./registry.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerBackgammonRoutes } from "./routes/backgammon.js";
+import { registerDurakRoutes } from "./routes/durak.js";
 import { registerFairnessRoutes } from "./routes/fairness.js";
 import { registerFriendRoutes } from "./routes/friends.js";
 import { registerGameRoutes } from "./routes/games.js";
@@ -128,6 +129,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerGameRoutes(app, options.db, registry, hub);
   registerFriendRoutes(app, options.db, hub);
   registerBackgammonRoutes(app, options.db, hub);
+  registerDurakRoutes(app, options.db, hub);
   registerWebSocketRoutes(app, hub, options.db);
 
   return app;

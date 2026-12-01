@@ -576,4 +576,178 @@ describe("@casino/api integration (PostgreSQL + Fastify)", () => {
     expect(p1Entry.elo).toBeGreaterThan(1200);
     expect(p1Entry.netProfit).toBe(7500);
   });
+
+  it("runs complete Friends + Multiplayer Durak PvP ($50 default, stake & variant negotiation, hidden-hand view, attack, forfeit, rematch, finish & ELO leaderboard) with exact ledger reconciliation", async () => {
+    const g1 = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    const g2 = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    expect(g1.statusCode).toBe(201);
+    expect(g2.statusCode).toBe(201);
+    const p1 = g1.json() as { token: string; user: { id: string; username: string } };
+    const p2 = g2.json() as { token: string; user: { id: string; username: string } };
+    const auth1 = { authorization: `Bearer ${p1.token}` };
+    const auth2 = { authorization: `Bearer ${p2.token}` };
+
+    // 1. Challenging a non-friend is blocked
+    const blocked = await app.inject({
+      method: "POST",
+      url: "/api/durak/matches",
+      headers: auth1,
+      payload: { friendUserId: p2.user.id },
+    });
+    expect(blocked.statusCode).toBe(403);
+
+    // 2. Become friends
+    const reqFriend = await app.inject({
+      method: "POST",
+      url: "/api/friends/request",
+      headers: auth1,
+      payload: { username: p2.user.username },
+    });
+    expect(reqFriend.statusCode).toBe(201);
+    const acceptFriend = await app.inject({
+      method: "POST",
+      url: `/api/friends/${reqFriend.json().friendship.id}/accept`,
+      headers: auth2,
+    });
+    expect(acceptFriend.statusCode).toBe(200);
+
+    // 3. Challenge friend with default $50 (5000) stake & Podkidnoy
+    const createRes = await app.inject({
+      method: "POST",
+      url: "/api/durak/matches",
+      headers: auth1,
+      payload: { friendUserId: p2.user.id },
+    });
+    expect(createRes.statusCode).toBe(201);
+    const matchId = createRes.json().match.id as string;
+    expect(createRes.json().match.wager).toBe(5_000);
+    expect(createRes.json().match.variant).toBe("podkidnoy");
+    expect(createRes.json().match.status).toBe("pending_invite");
+
+    // 4. Friend accepts invite -> negotiating
+    const acceptRes = await app.inject({
+      method: "POST",
+      url: `/api/durak/matches/${matchId}/accept`,
+      headers: auth2,
+    });
+    expect(acceptRes.statusCode).toBe(200);
+    expect(acceptRes.json().match.status).toBe("negotiating");
+
+    // 5. P1 readies, then P2 changes stake to $60 + Perevodnoy -> resets ready flags!
+    await app.inject({
+      method: "POST",
+      url: `/api/durak/matches/${matchId}/ready`,
+      headers: auth1,
+    });
+    const configRes = await app.inject({
+      method: "POST",
+      url: `/api/durak/matches/${matchId}/stake`,
+      headers: auth2,
+      payload: { wager: 6_000, variant: "perevodnoy" },
+    });
+    expect(configRes.statusCode).toBe(200);
+    expect(configRes.json().match.wager).toBe(6_000);
+    expect(configRes.json().match.variant).toBe("perevodnoy");
+    expect(configRes.json().match.p1.ready).toBe(false);
+    expect(configRes.json().match.p2.ready).toBe(false);
+
+    // 6. Both ready -> atomic escrow ($60 each) & live 36-card deal!
+    await app.inject({
+      method: "POST",
+      url: `/api/durak/matches/${matchId}/ready`,
+      headers: auth1,
+    });
+    const startRes = await app.inject({
+      method: "POST",
+      url: `/api/durak/matches/${matchId}/ready`,
+      headers: auth2,
+    });
+    expect(startRes.statusCode).toBe(200);
+    const liveMatch = startRes.json().match;
+    expect(liveMatch.status).toBe("playing");
+    expect(liveMatch.view.myHand).toHaveLength(6);
+    expect(liveMatch.view.opponentHandCount).toBe(6);
+    expect(liveMatch.view.deckCount).toBe(24);
+    expect(liveMatch.view.hands).toBeUndefined(); // secret cards never leaked!
+
+    // 7. Opening attacker plays their first legal attack card
+    const attackerSeat = liveMatch.view.attacker as "p1" | "p2";
+    const attackerAuth = attackerSeat === "p1" ? auth1 : auth2;
+    const defenderAuth = attackerSeat === "p1" ? auth2 : auth1;
+    const attackerViewRes = await app.inject({
+      method: "GET",
+      url: `/api/durak/matches/${matchId}`,
+      headers: attackerAuth,
+    });
+    const firstCardId = attackerViewRes.json().match.view.legalActions
+      .canAttackCardIds[0] as string;
+    const atkRes = await app.inject({
+      method: "POST",
+      url: `/api/durak/matches/${matchId}/action`,
+      headers: attackerAuth,
+      payload: { type: "attack", cardId: firstCardId },
+    });
+    expect(atkRes.statusCode).toBe(200);
+    expect(atkRes.json().match.view.table).toHaveLength(1);
+    expect(atkRes.json().match.view.myHand).toHaveLength(5);
+
+    // 8. Defender forfeits -> attacker wins $120 pot (net +$60), ELO & ledger reconciled!
+    const forfeitRes = await app.inject({
+      method: "POST",
+      url: `/api/durak/matches/${matchId}/forfeit`,
+      headers: defenderAuth,
+    });
+    expect(forfeitRes.statusCode).toBe(200);
+    expect(forfeitRes.json().match.status).toBe("game_over");
+    const winnerId = attackerSeat === "p1" ? p1.user.id : p2.user.id;
+    const loserId = attackerSeat === "p1" ? p2.user.id : p1.user.id;
+    expect(forfeitRes.json().match.winnerUserId).toBe(winnerId);
+
+    for (const [uid, expectedBal] of [
+      [winnerId, 106_000],
+      [loserId, 94_000],
+    ] as const) {
+      const [wRow] = await conn.db.select().from(wallets).where(eq(wallets.userId, uid));
+      const entries = await conn.db
+        .select()
+        .from(ledgerEntries)
+        .where(eq(ledgerEntries.userId, uid));
+      const sum = entries.reduce((acc, e) => acc + e.amount, 0);
+      expect(wRow!.balance).toBe(expectedBal);
+      expect(wRow!.balance).toBe(sum);
+    }
+
+    // 9. Both vote Retry (Rematch) -> returns cleanly to negotiating with score preserved
+    await app.inject({
+      method: "POST",
+      url: `/api/durak/matches/${matchId}/rematch`,
+      headers: auth1,
+    });
+    const rem2 = await app.inject({
+      method: "POST",
+      url: `/api/durak/matches/${matchId}/rematch`,
+      headers: auth2,
+    });
+    expect(rem2.statusCode).toBe(200);
+    expect(rem2.json().match.status).toBe("negotiating");
+    expect(rem2.json().match.gamesPlayed).toBe(1);
+
+    // 10. Finish match series
+    const fin = await app.inject({
+      method: "POST",
+      url: `/api/durak/matches/${matchId}/finish`,
+      headers: auth1,
+    });
+    expect(fin.statusCode).toBe(200);
+    expect(fin.json().match.status).toBe("finished");
+
+    // 11. Durak ELO leaderboard reflects winner
+    const lb = await app.inject({ method: "GET", url: "/api/durak/leaderboard" });
+    expect(lb.statusCode).toBe(200);
+    const winEntry = lb.json().leaderboard.find((e: { userId: string }) => e.userId === winnerId);
+    expect(winEntry).toBeDefined();
+    expect(winEntry.wins).toBe(1);
+    expect(winEntry.elo).toBeGreaterThan(1200);
+    expect(winEntry.netProfit).toBe(6_000);
+  });
 });

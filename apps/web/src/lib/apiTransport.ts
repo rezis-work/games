@@ -3,6 +3,7 @@ import type {
   BackgammonMove,
   BackgammonWinType,
 } from "@casino/game-backgammon/logic";
+import type { DurakAction, DurakPlayerView, DurakVariant } from "@casino/game-durak/logic";
 import type { FairnessState, GameTransport, MinorUnits, RoundOutcome } from "@casino/game-sdk";
 
 export interface AuthUser {
@@ -410,4 +411,107 @@ export const backgammonApi = {
     }),
   leaderboard: () =>
     apiFetch<{ leaderboard: BackgammonLeaderboardEntry[] }>("/api/backgammon/leaderboard"),
+};
+
+export interface DurakMatchSeatInfo {
+  readonly userId: string;
+  readonly username: string;
+  readonly elo: number;
+  readonly online: boolean;
+  readonly ready: boolean;
+  readonly rematch: boolean;
+  readonly score: number;
+}
+
+export interface DurakMatchView {
+  readonly id: string;
+  readonly status:
+    | "pending_invite"
+    | "negotiating"
+    | "playing"
+    | "game_over"
+    | "finished"
+    | "declined"
+    | "cancelled";
+  readonly variant: DurakVariant;
+  readonly wager: MinorUnits;
+  readonly proposedByUserId: string;
+  readonly p1: DurakMatchSeatInfo;
+  readonly p2: DurakMatchSeatInfo;
+  readonly draws: number;
+  readonly gamesPlayed: number;
+  readonly view: DurakPlayerView | null;
+  readonly winnerUserId: string | null;
+  readonly winReason: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly finishedAt: string | null;
+}
+
+export interface DurakLeaderboardEntry {
+  readonly rank: number;
+  readonly userId: string;
+  readonly username: string;
+  readonly elo: number;
+  readonly wins: number;
+  readonly losses: number;
+  readonly draws: number;
+  readonly gamesPlayed: number;
+  readonly winRate: number;
+  readonly winStreak: number;
+  readonly bestStreak: number;
+  readonly netProfit: MinorUnits;
+  readonly totalWagered: MinorUnits;
+  readonly online: boolean;
+}
+
+export const durakApi = {
+  listMatches: () => apiFetch<{ matches: DurakMatchView[] }>("/api/durak/matches"),
+  getMatch: (id: string) => apiFetch<{ match: DurakMatchView }>(`/api/durak/matches/${id}`),
+  challenge: (friendUserId: string, wager = 5000, variant: DurakVariant = "podkidnoy") =>
+    apiFetch<{ match: DurakMatchView }>("/api/durak/matches", {
+      method: "POST",
+      body: JSON.stringify({ friendUserId, wager, variant }),
+    }),
+  accept: (id: string) =>
+    apiFetch<{ match: DurakMatchView }>(`/api/durak/matches/${id}/accept`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  decline: (id: string) =>
+    apiFetch<{ match: DurakMatchView }>(`/api/durak/matches/${id}/decline`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  setConfig: (id: string, payload: { wager?: MinorUnits; variant?: DurakVariant }) =>
+    apiFetch<{ match: DurakMatchView }>(`/api/durak/matches/${id}/stake`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  ready: (id: string) =>
+    apiFetch<{ match: DurakMatchView }>(`/api/durak/matches/${id}/ready`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  action: (id: string, action: DurakAction) =>
+    apiFetch<{ match: DurakMatchView }>(`/api/durak/matches/${id}/action`, {
+      method: "POST",
+      body: JSON.stringify(action),
+    }),
+  forfeit: (id: string) =>
+    apiFetch<{ match: DurakMatchView }>(`/api/durak/matches/${id}/forfeit`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  rematch: (id: string) =>
+    apiFetch<{ match: DurakMatchView }>(`/api/durak/matches/${id}/rematch`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  finish: (id: string) =>
+    apiFetch<{ match: DurakMatchView }>(`/api/durak/matches/${id}/finish`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  leaderboard: () => apiFetch<{ leaderboard: DurakLeaderboardEntry[] }>("/api/durak/leaderboard"),
 };

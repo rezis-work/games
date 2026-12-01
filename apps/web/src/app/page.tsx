@@ -132,54 +132,99 @@ export default function CasinoLobbyPage() {
         </div>
       </section>
 
-      {/* 1v1 Multiplayer Backgammon PvP Spotlight */}
-      <section className="relative overflow-hidden rounded-3xl border border-amber-500/30 bg-gradient-to-r from-[#1c130b] via-[#131a29] to-[#0a1d19] p-6 shadow-xl sm:p-7">
-        <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-amber-500/15 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-16 left-1/4 h-48 w-48 rounded-full bg-emerald-500/10 blur-3xl" />
-
-        <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-            <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border border-amber-400/30 bg-slate-950/75 p-2 shadow-lg shadow-amber-950/40">
-              <GameIcon slug="backgammon" className="h-16 w-16" />
+      {/* Live 1v1 Multiplayer PvP Arenas (Durak & Backgammon) */}
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {/* Durak PvP Spotlight */}
+        <div className="relative overflow-hidden rounded-3xl border border-rose-500/35 bg-gradient-to-br from-[#230c17] via-[#131727] to-[#0b1f1c] p-6 shadow-xl">
+          <div className="pointer-events-none absolute -right-14 -top-14 h-48 w-48 rounded-full bg-rose-500/15 blur-3xl" />
+          <div className="relative flex h-full flex-col justify-between gap-5">
+            <div className="flex items-start gap-4">
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-rose-400/35 bg-slate-950/75 p-1.5 shadow-lg">
+                <GameIcon slug="durak" className="h-14 w-14" />
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/40 bg-rose-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-rose-300">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                    New • 1v1 Card PvP
+                  </span>
+                  <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
+                    $50 Default • 0% Rake
+                  </span>
+                </div>
+                <h2 className="text-lg font-black tracking-tight text-white sm:text-xl">
+                  Durak PvP Arena (36-Card)
+                </h2>
+                <p className="text-xs leading-relaxed text-slate-300">
+                  Classic Russian Durak — Podkidnoy (Throw-in) & Perevodnoy (Transfer). Challenge
+                  friends, agree on stakes, empty your hand first, and climb ELO!
+                </p>
+              </div>
             </div>
 
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-300">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
-                  Live 1v1 Multiplayer
-                </span>
-                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
-                  $50 Default Stake • 0% Rake
-                </span>
-              </div>
-
-              <h2 className="text-xl font-black tracking-tight text-white sm:text-2xl">
-                Backgammon PvP Arena — Challenge Friends & Climb the ELO Leaderboard
-              </h2>
-              <p className="max-w-2xl text-xs leading-relaxed text-slate-300 sm:text-sm">
-                Add friends, send an instant challenge invite, agree together on your match stake
-                (defaults to $50), play on a live interactive walnut board, then Retry for a rematch
-                or Finish anytime.
-              </p>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Link
+                href="/durak"
+                className="inline-flex items-center gap-2 rounded-xl bg-rose-500 px-4 py-2.5 text-xs font-black text-white shadow-lg shadow-rose-500/20 transition hover:bg-rose-400"
+              >
+                <span>Play Durak PvP</span>
+                <span>→</span>
+              </Link>
+              <Link
+                href="/durak?tab=leaderboard"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/90 bg-slate-900/90 px-3.5 py-2.5 text-xs font-bold text-slate-200 transition hover:border-rose-400/50 hover:bg-slate-800 hover:text-white"
+              >
+                <span>🏆</span>
+                <span>Leaderboard</span>
+              </Link>
             </div>
           </div>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <Link
-              href="/backgammon"
-              className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-5 py-3 text-xs font-black text-slate-950 shadow-lg shadow-amber-500/20 transition hover:bg-amber-300"
-            >
-              <span>Enter Backgammon Arena</span>
-              <span>→</span>
-            </Link>
-            <Link
-              href="/backgammon?tab=leaderboard"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/90 bg-slate-900/90 px-4 py-3 text-xs font-bold text-slate-200 transition hover:border-amber-400/50 hover:bg-slate-800 hover:text-white"
-            >
-              <span>🏆</span>
-              <span>Leaderboard</span>
-            </Link>
+        {/* Backgammon PvP Spotlight */}
+        <div className="relative overflow-hidden rounded-3xl border border-amber-500/30 bg-gradient-to-br from-[#1c130b] via-[#131a29] to-[#0a1d19] p-6 shadow-xl">
+          <div className="pointer-events-none absolute -right-14 -top-14 h-48 w-48 rounded-full bg-amber-500/15 blur-3xl" />
+          <div className="relative flex h-full flex-col justify-between gap-5">
+            <div className="flex items-start gap-4">
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-amber-400/30 bg-slate-950/75 p-1.5 shadow-lg">
+                <GameIcon slug="backgammon" className="h-14 w-14" />
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-300">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                    Live 1v1 Board PvP
+                  </span>
+                  <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
+                    $50 Default • 0% Rake
+                  </span>
+                </div>
+                <h2 className="text-lg font-black tracking-tight text-white sm:text-xl">
+                  Backgammon PvP Arena
+                </h2>
+                <p className="text-xs leading-relaxed text-slate-300">
+                  Add friends, agree on match stakes, play on a live walnut & emerald board, retry
+                  for instant rematches, and compete on the ELO leaderboard.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Link
+                href="/backgammon"
+                className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-black text-slate-950 shadow-lg shadow-amber-500/20 transition hover:bg-amber-300"
+              >
+                <span>Play Backgammon PvP</span>
+                <span>→</span>
+              </Link>
+              <Link
+                href="/backgammon?tab=leaderboard"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/90 bg-slate-900/90 px-3.5 py-2.5 text-xs font-bold text-slate-200 transition hover:border-amber-400/50 hover:bg-slate-800 hover:text-white"
+              >
+                <span>🏆</span>
+                <span>Leaderboard</span>
+              </Link>
+            </div>
           </div>
         </div>
       </section>

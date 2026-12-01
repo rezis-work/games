@@ -15,6 +15,13 @@
       "when": 1796130160189,
       "tag": "0001_grey_big_bertha",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796137077856,
+      "tag": "0002_sweet_young_avengers",
+      "breakpoints": true
     }
   ]
 }

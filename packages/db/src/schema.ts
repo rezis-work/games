@@ -200,6 +200,69 @@ export const backgammonStats = pgTable(
   (table) => [index("bg_stats_elo_idx").on(table.elo)],
 );
 
+export const durakMatches = pgTable(
+  "durak_matches",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    p1UserId: uuid("p1_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    p2UserId: uuid("p2_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /**
+     * pending_invite -> negotiating -> playing -> game_over -> finished
+     * declined / cancelled
+     */
+    status: varchar("status", { length: 24 }).notNull().default("pending_invite"),
+    /** "podkidnoy" | "perevodnoy" */
+    variant: varchar("variant", { length: 16 }).notNull().default("podkidnoy"),
+    /** Agreed stake per player in minor units (default $50.00 = 5000). */
+    wager: bigint("wager", { mode: "number" }).notNull().default(5_000),
+    proposedByUserId: uuid("proposed_by_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    p1Ready: boolean("p1_ready").notNull().default(false),
+    p2Ready: boolean("p2_ready").notNull().default(false),
+    p1Rematch: boolean("p1_rematch").notNull().default(false),
+    p2Rematch: boolean("p2_rematch").notNull().default(false),
+    p1Score: integer("p1_score").notNull().default(0),
+    p2Score: integer("p2_score").notNull().default(0),
+    draws: integer("draws").notNull().default(0),
+    gamesPlayed: integer("games_played").notNull().default(0),
+    gameState: jsonb("game_state"),
+    winnerUserId: uuid("winner_user_id").references(() => users.id, { onDelete: "set null" }),
+    winReason: varchar("win_reason", { length: 16 }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("durak_matches_p1_idx").on(table.p1UserId, table.status),
+    index("durak_matches_p2_idx").on(table.p2UserId, table.status),
+    index("durak_matches_updated_idx").on(table.updatedAt),
+  ],
+);
+
+export const durakStats = pgTable(
+  "durak_stats",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    elo: integer("elo").notNull().default(1200),
+    wins: integer("wins").notNull().default(0),
+    losses: integer("losses").notNull().default(0),
+    draws: integer("draws").notNull().default(0),
+    winStreak: integer("win_streak").notNull().default(0),
+    bestStreak: integer("best_streak").notNull().default(0),
+    netProfit: bigint("net_profit", { mode: "number" }).notNull().default(0),
+    totalWagered: bigint("total_wagered", { mode: "number" }).notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("durak_stats_elo_idx").on(table.elo)],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;
 export type WalletRow = typeof wallets.$inferSelect;
@@ -209,3 +272,5 @@ export type GameRoundRow = typeof gameRounds.$inferSelect;
 export type FriendshipRow = typeof friendships.$inferSelect;
 export type BackgammonMatchRow = typeof backgammonMatches.$inferSelect;
 export type BackgammonStatsRow = typeof backgammonStats.$inferSelect;
+export type DurakMatchRow = typeof durakMatches.$inferSelect;
+export type DurakStatsRow = typeof durakStats.$inferSelect;

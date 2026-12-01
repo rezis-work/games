@@ -20,6 +20,7 @@ export function Navbar() {
     claimFaucet,
     faucetMessage,
     pendingNoticeCount,
+    pendingDurakCount,
   } = useCasino();
 
   const navLinkClass = (active: boolean) =>
@@ -41,6 +42,18 @@ export function Navbar() {
             <Link href="/" className={navLinkClass(pathname === "/")}>
               Lobby
             </Link>
+            <Link href="/durak" className={navLinkClass(pathname === "/durak")}>
+              <span>Durak PvP</span>
+              {pendingDurakCount > 0 ? (
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[10px] font-black text-white">
+                  {pendingDurakCount}
+                </span>
+              ) : (
+                <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-rose-300">
+                  NEW
+                </span>
+              )}
+            </Link>
             <Link href="/backgammon" className={navLinkClass(pathname === "/backgammon")}>
               <span>Backgammon PvP</span>
               {pendingNoticeCount > 0 ? (
@@ -52,9 +65,6 @@ export function Navbar() {
                   1v1
                 </span>
               )}
-            </Link>
-            <Link href="/backgammon?tab=leaderboard" className={navLinkClass(false)}>
-              Leaderboard
             </Link>
             <Link href="/account" className={navLinkClass(pathname === "/account")}>
               Wallet & History
@@ -137,6 +147,14 @@ export function Navbar() {
         <Link href="/" className={navLinkClass(pathname === "/")}>
           Lobby
         </Link>
+        <Link href="/durak" className={navLinkClass(pathname === "/durak")}>
+          <span>Durak PvP</span>
+          {pendingDurakCount > 0 && (
+            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[10px] font-black text-white">
+              {pendingDurakCount}
+            </span>
+          )}
+        </Link>
         <Link href="/backgammon" className={navLinkClass(pathname === "/backgammon")}>
           <span>Backgammon PvP</span>
           {pendingNoticeCount > 0 && (
@@ -144,9 +162,6 @@ export function Navbar() {
               {pendingNoticeCount}
             </span>
           )}
-        </Link>
-        <Link href="/backgammon?tab=leaderboard" className={navLinkClass(false)}>
-          Leaderboard
         </Link>
         <Link href="/account" className={navLinkClass(pathname === "/account")}>
           Wallet

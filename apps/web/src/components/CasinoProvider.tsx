@@ -4,8 +4,10 @@ import {
   ApiCasinoTransport,
   type AuthUser,
   type BackgammonMatchView,
+  type DurakMatchView,
   backgammonApi,
   casinoApi,
+  durakApi,
   friendsApi,
 } from "@/lib/apiTransport";
 import type { MinorUnits } from "@casino/game-sdk";
@@ -23,6 +25,8 @@ import {
 export type RealtimeEvent =
   | { readonly type: "bg:invite"; readonly match: BackgammonMatchView }
   | { readonly type: "bg:match"; readonly match: BackgammonMatchView }
+  | { readonly type: "durak:invite"; readonly match: DurakMatchView }
+  | { readonly type: "durak:update"; readonly match: DurakMatchView }
   | {
       readonly type: "friend:request";
       readonly friendshipId: string;
@@ -58,8 +62,11 @@ interface CasinoContextValue {
   faucetMessage: string | null;
   transport: ApiCasinoTransport;
   pendingNoticeCount: number;
+  pendingDurakCount: number;
   incomingInvite: BackgammonMatchView | null;
   dismissIncomingInvite: () => void;
+  incomingDurakInvite: DurakMatchView | null;
+  dismissIncomingDurakInvite: () => void;
   incomingFriendNotice: { friendshipId: string; fromUsername: string } | null;
   dismissIncomingFriendNotice: () => void;
   subscribeRealtime: (listener: RealtimeListener) => () => void;
@@ -83,7 +90,9 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [faucetMessage, setFaucetMessage] = useState<string | null>(null);
   const [pendingNoticeCount, setPendingNoticeCount] = useState(0);
+  const [pendingDurakCount, setPendingDurakCount] = useState(0);
   const [incomingInvite, setIncomingInvite] = useState<BackgammonMatchView | null>(null);
+  const [incomingDurakInvite, setIncomingDurakInvite] = useState<DurakMatchView | null>(null);
   const [incomingFriendNotice, setIncomingFriendNotice] = useState<{
     friendshipId: string;
     fromUsername: string;
@@ -100,11 +109,17 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
 
   const refreshPendingCounts = useCallback(async () => {
     try {
-      const [fr, bg] = await Promise.all([friendsApi.list(), backgammonApi.listMatches()]);
-      const pendingInvites = bg.matches.filter(
-        (m) => m.status === "invited" && m.black.id === user?.id,
+      const [fr, bg, dk] = await Promise.all([
+        friendsApi.list(),
+        backgammonApi.listMatches(),
+        durakApi.listMatches(),
+      ]);
+      const pendingBg = bg.matches.filter((m) => m.status === "invited" && m.black.id === user?.id);
+      const pendingDk = dk.matches.filter(
+        (m) => m.status === "pending_invite" && m.p2.userId === user?.id,
       );
-      setPendingNoticeCount(fr.incoming.length + pendingInvites.length);
+      setPendingNoticeCount(fr.incoming.length + pendingBg.length);
+      setPendingDurakCount(fr.incoming.length + pendingDk.length);
     } catch {
       // ignore if signed out
     }
@@ -134,7 +149,9 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
       void refreshPendingCounts();
     } else {
       setPendingNoticeCount(0);
+      setPendingDurakCount(0);
       setIncomingInvite(null);
+      setIncomingDurakInvite(null);
       setIncomingFriendNotice(null);
     }
   }, [user, refreshPendingCounts]);
@@ -164,13 +181,22 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
             } else if (parsed.type === "bg:invite") {
               setIncomingInvite(parsed.match);
               void refreshPendingCounts();
+            } else if (parsed.type === "durak:invite") {
+              if (parsed.match.p2.userId === user.id) {
+                setIncomingDurakInvite(parsed.match);
+              }
+              void refreshPendingCounts();
             } else if (parsed.type === "friend:request") {
               setIncomingFriendNotice({
                 friendshipId: parsed.friendshipId,
                 fromUsername: parsed.fromUsername,
               });
               void refreshPendingCounts();
-            } else if (parsed.type === "friend:updated" || parsed.type === "bg:match") {
+            } else if (
+              parsed.type === "friend:updated" ||
+              parsed.type === "bg:match" ||
+              parsed.type === "durak:update"
+            ) {
               void refreshPendingCounts();
             }
 
@@ -251,6 +277,7 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
 
   const toggleMuted = useCallback(() => setMuted((m) => !m), []);
   const dismissIncomingInvite = useCallback(() => setIncomingInvite(null), []);
+  const dismissIncomingDurakInvite = useCallback(() => setIncomingDurakInvite(null), []);
   const dismissIncomingFriendNotice = useCallback(() => setIncomingFriendNotice(null), []);
 
   const value: CasinoContextValue = {
@@ -265,8 +292,11 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
     faucetMessage,
     transport,
     pendingNoticeCount,
+    pendingDurakCount,
     incomingInvite,
     dismissIncomingInvite,
+    incomingDurakInvite,
+    dismissIncomingDurakInvite,
     incomingFriendNotice,
     dismissIncomingFriendNotice,
     subscribeRealtime,
