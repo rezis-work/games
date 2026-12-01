@@ -405,4 +405,175 @@ describe("@casino/api integration (PostgreSQL + Fastify)", () => {
       await limitedApp.close();
     }
   });
+
+  it("runs complete Friends + Multiplayer Backgammon ($50 default, stake agreement, moves, forfeit, rematch, finish & leaderboard) with exact ledger reconciliation", async () => {
+    const p1 = await createGuestToken();
+    const p2 = await createGuestToken();
+    const auth1 = { authorization: `Bearer ${p1.token}` };
+    const auth2 = { authorization: `Bearer ${p2.token}` };
+
+    const me1 = await app.inject({ method: "GET", url: "/api/auth/me", headers: auth1 });
+    const me2 = await app.inject({ method: "GET", url: "/api/auth/me", headers: auth2 });
+    const p2Username = me2.json().user.username as string;
+    expect(me1.json().wsToken).toBe(p1.token);
+
+    // 1. Challenging a non-friend must be rejected (403)
+    const blockedInvite = await app.inject({
+      method: "POST",
+      url: "/api/backgammon/matches",
+      headers: auth1,
+      payload: { friendUserId: p2.userId },
+    });
+    expect(blockedInvite.statusCode).toBe(403);
+
+    // 2. Player 1 sends friend request to Player 2, Player 2 accepts
+    const fr = await app.inject({
+      method: "POST",
+      url: "/api/friends/request",
+      headers: auth1,
+      payload: { username: p2Username },
+    });
+    expect(fr.statusCode).toBe(201);
+    const friendshipId = fr.json().friendship.id as string;
+
+    const acceptFr = await app.inject({
+      method: "POST",
+      url: `/api/friends/${friendshipId}/accept`,
+      headers: auth2,
+    });
+    expect(acceptFr.statusCode).toBe(200);
+
+    // 3. Player 1 challenges Player 2 with default wager ($50.00 = 5000 minor units)
+    const invite = await app.inject({
+      method: "POST",
+      url: "/api/backgammon/matches",
+      headers: auth1,
+      payload: { friendUserId: p2.userId },
+    });
+    expect(invite.statusCode).toBe(201);
+    expect(invite.json().match.wager).toBe(5000);
+    expect(invite.json().match.status).toBe("invited");
+    const matchId = invite.json().match.id as string;
+
+    // 4. Player 2 accepts invite -> both enter stake negotiation room
+    const acceptMatch = await app.inject({
+      method: "POST",
+      url: `/api/backgammon/matches/${matchId}/accept`,
+      headers: auth2,
+    });
+    expect(acceptMatch.statusCode).toBe(200);
+    expect(acceptMatch.json().match.status).toBe("negotiating");
+
+    // 5. Player 1 readies, then Player 2 changes stake to $75 (7500) -> resets ready!
+    const r1 = await app.inject({
+      method: "POST",
+      url: `/api/backgammon/matches/${matchId}/ready`,
+      headers: auth1,
+      payload: { ready: true },
+    });
+    expect(r1.statusCode).toBe(200);
+    expect(r1.json().match.whiteReady).toBe(true);
+
+    const restake = await app.inject({
+      method: "POST",
+      url: `/api/backgammon/matches/${matchId}/stake`,
+      headers: auth2,
+      payload: { wager: 7500 },
+    });
+    expect(restake.statusCode).toBe(200);
+    expect(restake.json().match.wager).toBe(7500);
+    expect(restake.json().match.whiteReady).toBe(false);
+    expect(restake.json().match.blackReady).toBe(false);
+
+    // 6. Both agree & ready -> atomically debits $75 from both and starts match!
+    await app.inject({
+      method: "POST",
+      url: `/api/backgammon/matches/${matchId}/ready`,
+      headers: auth1,
+      payload: { ready: true },
+    });
+    const startRes = await app.inject({
+      method: "POST",
+      url: `/api/backgammon/matches/${matchId}/ready`,
+      headers: auth2,
+      payload: { ready: true },
+    });
+    expect(startRes.statusCode).toBe(200);
+    const liveMatch = startRes.json().match;
+    expect(liveMatch.status).toBe("playing");
+    expect(liveMatch.boardState).toBeTruthy();
+    expect(liveMatch.legalMoves.length).toBeGreaterThan(0);
+
+    // 7. Active turn player makes a legal move
+    const starterAuth = liveMatch.boardState.turn === "white" ? auth1 : auth2;
+    const firstLegal = liveMatch.legalMoves[0];
+    const moveRes = await app.inject({
+      method: "POST",
+      url: `/api/backgammon/matches/${matchId}/move`,
+      headers: starterAuth,
+      payload: { from: firstLegal.from, to: firstLegal.to, die: firstLegal.die },
+    });
+    expect(moveRes.statusCode).toBe(200);
+    expect(moveRes.json().match.boardState.moveCount).toBe(1);
+
+    // 8. Player 2 forfeits -> Player 1 wins $150 pot (net +$75), ELO & leaderboard updated!
+    const forfeitRes = await app.inject({
+      method: "POST",
+      url: `/api/backgammon/matches/${matchId}/forfeit`,
+      headers: auth2,
+    });
+    expect(forfeitRes.statusCode).toBe(200);
+    expect(forfeitRes.json().match.status).toBe("finished");
+    expect(forfeitRes.json().match.winnerUserId).toBe(p1.userId);
+    expect(forfeitRes.json().match.whiteScore).toBe(1);
+
+    // 9. Verify double-entry wallet ledger reconciliation for both players
+    for (const [uid, expectedBal] of [
+      [p1.userId, 107_500],
+      [p2.userId, 92_500],
+    ] as const) {
+      const [wRow] = await conn.db.select().from(wallets).where(eq(wallets.userId, uid));
+      const entries = await conn.db
+        .select()
+        .from(ledgerEntries)
+        .where(eq(ledgerEntries.userId, uid));
+      const sum = entries.reduce((acc, e) => acc + e.amount, 0);
+      expect(wRow!.balance).toBe(expectedBal);
+      expect(wRow!.balance).toBe(sum);
+    }
+
+    // 10. Both players vote Rematch -> returns cleanly to stake negotiation with score preserved!
+    const rem1 = await app.inject({
+      method: "POST",
+      url: `/api/backgammon/matches/${matchId}/rematch`,
+      headers: auth1,
+    });
+    expect(rem1.json().match.whiteRematch).toBe(true);
+    const rem2 = await app.inject({
+      method: "POST",
+      url: `/api/backgammon/matches/${matchId}/rematch`,
+      headers: auth2,
+    });
+    expect(rem2.json().match.status).toBe("negotiating");
+    expect(rem2.json().match.whiteScore).toBe(1);
+    expect(rem2.json().match.wager).toBe(7500);
+
+    // 11. Finish & close match series
+    const fin = await app.inject({
+      method: "POST",
+      url: `/api/backgammon/matches/${matchId}/finish`,
+      headers: auth1,
+    });
+    expect(fin.statusCode).toBe(200);
+    expect(fin.json().match.status).toBe("closed");
+
+    // 12. Leaderboard reflects Player 1's win & updated ELO > 1200
+    const lb = await app.inject({ method: "GET", url: "/api/backgammon/leaderboard" });
+    expect(lb.statusCode).toBe(200);
+    const p1Entry = lb.json().leaderboard.find((e: { userId: string }) => e.userId === p1.userId);
+    expect(p1Entry).toBeDefined();
+    expect(p1Entry.wins).toBe(1);
+    expect(p1Entry.elo).toBeGreaterThan(1200);
+    expect(p1Entry.netProfit).toBe(7500);
+  });
 });

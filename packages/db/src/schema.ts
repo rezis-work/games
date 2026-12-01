@@ -10,6 +10,7 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
@@ -121,9 +122,90 @@ export const gameRounds = pgTable(
   ],
 );
 
+export const friendships = pgTable(
+  "friendships",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    requesterId: uuid("requester_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    addresseeId: uuid("addressee_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** 'pending' | 'accepted' | 'declined' */
+    status: varchar("status", { length: 16 }).notNull().default("pending"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("friendships_pair_unique").on(table.requesterId, table.addresseeId),
+    index("friendships_requester_idx").on(table.requesterId),
+    index("friendships_addressee_idx").on(table.addresseeId),
+  ],
+);
+
+export const backgammonMatches = pgTable(
+  "backgammon_matches",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    whiteUserId: uuid("white_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    blackUserId: uuid("black_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** 'invited' | 'negotiating' | 'playing' | 'finished' | 'declined' | 'closed' */
+    status: varchar("status", { length: 16 }).notNull().default("invited"),
+    /** Agreed stake per player in minor units (default 5000 = $50.00) */
+    wager: bigint("wager", { mode: "number" }).notNull().default(5_000),
+    proposedByUserId: uuid("proposed_by_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    whiteReady: boolean("white_ready").notNull().default(false),
+    blackReady: boolean("black_ready").notNull().default(false),
+    whiteRematch: boolean("white_rematch").notNull().default(false),
+    blackRematch: boolean("black_rematch").notNull().default(false),
+    whiteScore: integer("white_score").notNull().default(0),
+    blackScore: integer("black_score").notNull().default(0),
+    gamesPlayed: integer("games_played").notNull().default(0),
+    boardState: jsonb("board_state"),
+    winnerUserId: uuid("winner_user_id").references(() => users.id, { onDelete: "set null" }),
+    winType: varchar("win_type", { length: 16 }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("bg_matches_white_idx").on(table.whiteUserId, table.status),
+    index("bg_matches_black_idx").on(table.blackUserId, table.status),
+    index("bg_matches_updated_idx").on(table.updatedAt),
+  ],
+);
+
+export const backgammonStats = pgTable(
+  "backgammon_stats",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    elo: integer("elo").notNull().default(1200),
+    wins: integer("wins").notNull().default(0),
+    losses: integer("losses").notNull().default(0),
+    winStreak: integer("win_streak").notNull().default(0),
+    bestStreak: integer("best_streak").notNull().default(0),
+    netProfit: bigint("net_profit", { mode: "number" }).notNull().default(0),
+    totalWagered: bigint("total_wagered", { mode: "number" }).notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("bg_stats_elo_idx").on(table.elo)],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;
 export type WalletRow = typeof wallets.$inferSelect;
 export type LedgerEntryRow = typeof ledgerEntries.$inferSelect;
 export type SeedPairRow = typeof seedPairs.$inferSelect;
 export type GameRoundRow = typeof gameRounds.$inferSelect;
+export type FriendshipRow = typeof friendships.$inferSelect;
+export type BackgammonMatchRow = typeof backgammonMatches.$inferSelect;
+export type BackgammonStatsRow = typeof backgammonStats.$inferSelect;

@@ -196,6 +196,9 @@ importers:
       '@casino/game-baccarat':
         specifier: workspace:*
         version: link:../../packages/games/baccarat
+      '@casino/game-backgammon':
+        specifier: workspace:*
+        version: link:../../packages/games/backgammon
       '@casino/game-blackjack':
         specifier: workspace:*
         version: link:../../packages/games/blackjack
@@ -305,6 +308,9 @@ importers:
       '@casino/game-baccarat':
         specifier: workspace:*
         version: link:../../packages/games/baccarat
+      '@casino/game-backgammon':
+        specifier: workspace:*
+        version: link:../../packages/games/backgammon
       '@casino/game-blackjack':
         specifier: workspace:*
         version: link:../../packages/games/blackjack
@@ -468,6 +474,25 @@ importers:
       '@casino/rng':
         specifier: workspace:*
         version: link:../../rng
+      pixi.js:
+        specifier: ^8.9.1
+        version: 8.23.0
+    devDependencies:
+      typescript:
+        specifier: ^5.8.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.7
+        version: 3.2.7(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)
+
+  packages/games/backgammon:
+    dependencies:
+      '@casino/engine':
+        specifier: workspace:*
+        version: link:../../engine
+      '@casino/game-sdk':
+        specifier: workspace:*
+        version: link:../../game-sdk
       pixi.js:
         specifier: ^8.9.1
         version: 8.23.0

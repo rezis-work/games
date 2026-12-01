@@ -1,0 +1,926 @@
+import { randomInt } from "node:crypto";
+import {
+  type BackgammonMatchRow,
+  type CasinoDatabase,
+  and,
+  backgammonMatches,
+  backgammonStats,
+  desc,
+  eq,
+  friendships,
+  inArray,
+  ledgerEntries,
+  or,
+  sql,
+  users,
+  wallets,
+} from "@casino/db";
+import {
+  type BackgammonBoardState,
+  type BackgammonColor,
+  type BackgammonMove,
+  type BackgammonWinType,
+  DEFAULT_BACKGAMMON_WAGER,
+  applyBackgammonMove,
+  calculateEloUpdate,
+  computePipCounts,
+  createInitialBoard,
+  getLegalMoves,
+  rollTurnDice,
+} from "@casino/game-backgammon/logic";
+import { BACKGAMMON_MANIFEST } from "@casino/game-backgammon/manifest";
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { resolveAuthenticatedUser } from "../security.js";
+import type { LiveBetHub } from "../ws.js";
+
+const createMatchSchema = z.object({
+  friendUserId: z.string().uuid(),
+  wager: z
+    .number()
+    .int()
+    .min(BACKGAMMON_MANIFEST.minBet)
+    .max(BACKGAMMON_MANIFEST.maxBet)
+    .default(DEFAULT_BACKGAMMON_WAGER),
+});
+
+const stakeSchema = z.object({
+  wager: z.number().int().min(BACKGAMMON_MANIFEST.minBet).max(BACKGAMMON_MANIFEST.maxBet),
+});
+
+const readySchema = z.object({
+  ready: z.boolean(),
+});
+
+const moveSchema = z.object({
+  from: z.union([z.literal("bar"), z.number().int().min(0).max(23)]),
+  to: z.union([z.literal("off"), z.number().int().min(0).max(23)]),
+  die: z.number().int().min(1).max(6),
+});
+
+export interface BackgammonPlayerView {
+  readonly id: string;
+  readonly username: string;
+  readonly elo: number;
+  readonly wins: number;
+  readonly losses: number;
+  readonly online: boolean;
+}
+
+export interface BackgammonMatchView {
+  readonly id: string;
+  readonly status: "invited" | "negotiating" | "playing" | "finished" | "declined" | "closed";
+  readonly wager: number;
+  readonly proposedByUserId: string;
+  readonly white: BackgammonPlayerView;
+  readonly black: BackgammonPlayerView;
+  readonly whiteReady: boolean;
+  readonly blackReady: boolean;
+  readonly whiteRematch: boolean;
+  readonly blackRematch: boolean;
+  readonly whiteScore: number;
+  readonly blackScore: number;
+  readonly gamesPlayed: number;
+  readonly boardState: BackgammonBoardState | null;
+  readonly legalMoves: readonly BackgammonMove[];
+  readonly pipCounts: { readonly white: number; readonly black: number } | null;
+  readonly winnerUserId: string | null;
+  readonly winType: BackgammonWinType | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+function rollOpeningTurn(): { starter: BackgammonColor; dice: [number, number] } {
+  while (true) {
+    const wDie = randomInt(1, 7);
+    const bDie = randomInt(1, 7);
+    if (wDie !== bDie) {
+      return {
+        starter: wDie > bDie ? "white" : "black",
+        dice: [wDie, bDie],
+      };
+    }
+  }
+}
+
+async function hydrateMatch(
+  db: CasinoDatabase,
+  hub: LiveBetHub,
+  row: BackgammonMatchRow,
+): Promise<BackgammonMatchView> {
+  const playerIds = [row.whiteUserId, row.blackUserId];
+  const [userRows, statsRows] = await Promise.all([
+    db
+      .select({ id: users.id, username: users.username })
+      .from(users)
+      .where(inArray(users.id, playerIds)),
+    db.select().from(backgammonStats).where(inArray(backgammonStats.userId, playerIds)),
+  ]);
+
+  const userMap = new Map(userRows.map((u) => [u.id, u.username]));
+  const statsMap = new Map(statsRows.map((s) => [s.userId, s]));
+
+  const buildPlayer = (id: string): BackgammonPlayerView => {
+    const st = statsMap.get(id);
+    return {
+      id,
+      username: userMap.get(id) ?? "player",
+      elo: st?.elo ?? 1200,
+      wins: st?.wins ?? 0,
+      losses: st?.losses ?? 0,
+      online: hub.isOnline(id),
+    };
+  };
+
+  const board = (row.boardState as BackgammonBoardState | null) ?? null;
+  const legalMoves = board && row.status === "playing" ? getLegalMoves(board) : [];
+  const pipCounts = board ? computePipCounts(board) : null;
+
+  return {
+    id: row.id,
+    status: row.status as BackgammonMatchView["status"],
+    wager: row.wager,
+    proposedByUserId: row.proposedByUserId,
+    white: buildPlayer(row.whiteUserId),
+    black: buildPlayer(row.blackUserId),
+    whiteReady: row.whiteReady,
+    blackReady: row.blackReady,
+    whiteRematch: row.whiteRematch,
+    blackRematch: row.blackRematch,
+    whiteScore: row.whiteScore,
+    blackScore: row.blackScore,
+    gamesPlayed: row.gamesPlayed,
+    boardState: board,
+    legalMoves,
+    pipCounts,
+    winnerUserId: row.winnerUserId,
+    winType: (row.winType as BackgammonWinType | null) ?? null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+async function settleCompletedMatch(params: {
+  db: CasinoDatabase;
+  hub: LiveBetHub;
+  match: BackgammonMatchRow;
+  winnerColor: BackgammonColor;
+  winType: BackgammonWinType;
+  finalBoard: BackgammonBoardState;
+}): Promise<{
+  updatedMatch: BackgammonMatchRow;
+  winnerBalance: number;
+  winnerUsername: string;
+}> {
+  const { db, hub, match, winnerColor, winType, finalBoard } = params;
+  const winnerUserId = winnerColor === "white" ? match.whiteUserId : match.blackUserId;
+  const loserUserId = winnerColor === "white" ? match.blackUserId : match.whiteUserId;
+  const pot = match.wager * 2;
+
+  const settled = await db.transaction(async (tx) => {
+    // Credit winner's wallet atomically
+    const walletRows = await tx.execute<{ id: string; balance: string }>(
+      sql`SELECT id, balance FROM wallets WHERE user_id = ${winnerUserId} FOR UPDATE`,
+    );
+    const winnerWallet = walletRows.rows[0];
+    if (!winnerWallet) {
+      throw new Error("Winner wallet not found");
+    }
+    const nextWinnerBalance = Number(winnerWallet.balance) + pot;
+    await tx
+      .update(wallets)
+      .set({ balance: nextWinnerBalance, updatedAt: new Date() })
+      .where(eq(wallets.id, winnerWallet.id));
+
+    await tx.insert(ledgerEntries).values({
+      walletId: winnerWallet.id,
+      userId: winnerUserId,
+      type: "BACKGAMMON_WIN",
+      amount: pot,
+      balanceAfter: nextWinnerBalance,
+      roundId: match.id,
+    });
+
+    // Ensure & update both players' ELO & leaderboard stats
+    await tx
+      .insert(backgammonStats)
+      .values([{ userId: winnerUserId }, { userId: loserUserId }])
+      .onConflictDoNothing();
+
+    const statsRows = await tx
+      .select()
+      .from(backgammonStats)
+      .where(inArray(backgammonStats.userId, [winnerUserId, loserUserId]));
+
+    const wStat = statsRows.find((s) => s.userId === winnerUserId)!;
+    const lStat = statsRows.find((s) => s.userId === loserUserId)!;
+    const { winnerNextElo, loserNextElo } = calculateEloUpdate(wStat.elo, lStat.elo);
+    const nextStreak = wStat.winStreak + 1;
+
+    await tx
+      .update(backgammonStats)
+      .set({
+        elo: winnerNextElo,
+        wins: wStat.wins + 1,
+        winStreak: nextStreak,
+        bestStreak: Math.max(wStat.bestStreak, nextStreak),
+        netProfit: wStat.netProfit + match.wager,
+        totalWagered: wStat.totalWagered + match.wager,
+        updatedAt: new Date(),
+      })
+      .where(eq(backgammonStats.userId, winnerUserId));
+
+    await tx
+      .update(backgammonStats)
+      .set({
+        elo: loserNextElo,
+        losses: lStat.losses + 1,
+        winStreak: 0,
+        netProfit: lStat.netProfit - match.wager,
+        totalWagered: lStat.totalWagered + match.wager,
+        updatedAt: new Date(),
+      })
+      .where(eq(backgammonStats.userId, loserUserId));
+
+    const [updatedMatch] = await tx
+      .update(backgammonMatches)
+      .set({
+        status: "finished",
+        boardState: finalBoard,
+        winnerUserId,
+        winType,
+        whiteScore: match.whiteScore + (winnerColor === "white" ? 1 : 0),
+        blackScore: match.blackScore + (winnerColor === "black" ? 1 : 0),
+        gamesPlayed: match.gamesPlayed + 1,
+        whiteReady: false,
+        blackReady: false,
+        whiteRematch: false,
+        blackRematch: false,
+        finishedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(backgammonMatches.id, match.id))
+      .returning();
+
+    const [winnerRow] = await tx
+      .select({ username: users.username })
+      .from(users)
+      .where(eq(users.id, winnerUserId))
+      .limit(1);
+
+    return {
+      updatedMatch: updatedMatch!,
+      winnerBalance: nextWinnerBalance,
+      winnerUsername: winnerRow?.username ?? "player",
+    };
+  });
+
+  // Notify winner's wallet balance + publish to live casino feed
+  hub.sendToUser(winnerUserId, { type: "wallet:update", balance: settled.winnerBalance });
+  hub.publishBet({
+    roundId: match.id,
+    username: settled.winnerUsername,
+    gameSlug: "backgammon",
+    wager: match.wager,
+    payout: pot,
+    multiplier: 2,
+    status: "won",
+    createdAt: new Date().toISOString(),
+  });
+
+  return settled;
+}
+
+export function registerBackgammonRoutes(
+  app: FastifyInstance,
+  db: CasinoDatabase,
+  hub: LiveBetHub,
+): void {
+  // List my active/pending/recent matches
+  app.get("/api/backgammon/matches", async (request, reply) => {
+    const me = await resolveAuthenticatedUser(db, request);
+    if (!me) return reply.code(401).send({ error: "Authentication required" });
+
+    const rows = await db
+      .select()
+      .from(backgammonMatches)
+      .where(or(eq(backgammonMatches.whiteUserId, me.id), eq(backgammonMatches.blackUserId, me.id)))
+      .orderBy(desc(backgammonMatches.updatedAt))
+      .limit(20);
+
+    const matches = await Promise.all(rows.map((r) => hydrateMatch(db, hub, r)));
+    return reply.send({ matches });
+  });
+
+  // Get single match snapshot
+  app.get("/api/backgammon/matches/:id", async (request, reply) => {
+    const me = await resolveAuthenticatedUser(db, request);
+    if (!me) return reply.code(401).send({ error: "Authentication required" });
+
+    const { id } = request.params as { id: string };
+    const [row] = await db
+      .select()
+      .from(backgammonMatches)
+      .where(eq(backgammonMatches.id, id))
+      .limit(1);
+
+    if (!row || (row.whiteUserId !== me.id && row.blackUserId !== me.id)) {
+      return reply.code(404).send({ error: "Backgammon match not found" });
+    }
+
+    const match = await hydrateMatch(db, hub, row);
+    return reply.send({ match });
+  });
+
+  // Challenge an accepted friend (default wager $50.00 = 5000 minor units)
+  app.post("/api/backgammon/matches", async (request, reply) => {
+    const me = await resolveAuthenticatedUser(db, request);
+    if (!me) return reply.code(401).send({ error: "Authentication required" });
+
+    const parsed = createMatchSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "Invalid challenge payload (min $1, max $10,000)" });
+    }
+
+    const { friendUserId, wager } = parsed.data;
+    if (friendUserId === me.id) {
+      return reply.code(400).send({ error: "You cannot challenge yourself" });
+    }
+
+    // Verify they are accepted friends first!
+    const [rel] = await db
+      .select()
+      .from(friendships)
+      .where(
+        and(
+          eq(friendships.status, "accepted"),
+          or(
+            and(eq(friendships.requesterId, me.id), eq(friendships.addresseeId, friendUserId)),
+            and(eq(friendships.requesterId, friendUserId), eq(friendships.addresseeId, me.id)),
+          ),
+        ),
+      )
+      .limit(1);
+
+    if (!rel) {
+      return reply.code(403).send({ error: "You must be friends before challenging this player" });
+    }
+
+    const [created] = await db
+      .insert(backgammonMatches)
+      .values({
+        whiteUserId: me.id,
+        blackUserId: friendUserId,
+        status: "invited",
+        wager,
+        proposedByUserId: me.id,
+        whiteReady: false,
+        blackReady: false,
+      })
+      .returning();
+
+    const match = await hydrateMatch(db, hub, created!);
+    hub.sendToUser(friendUserId, { type: "bg:invite", match });
+    hub.sendToUsers([me.id, friendUserId], { type: "bg:match", match });
+
+    return reply.code(201).send({ match });
+  });
+
+  // Invited friend accepts challenge -> enter stake negotiation room
+  app.post("/api/backgammon/matches/:id/accept", async (request, reply) => {
+    const me = await resolveAuthenticatedUser(db, request);
+    if (!me) return reply.code(401).send({ error: "Authentication required" });
+
+    const { id } = request.params as { id: string };
+    const [row] = await db
+      .select()
+      .from(backgammonMatches)
+      .where(eq(backgammonMatches.id, id))
+      .limit(1);
+
+    if (!row || row.blackUserId !== me.id) {
+      return reply.code(404).send({ error: "Match invite not found" });
+    }
+    if (row.status !== "invited") {
+      return reply.code(409).send({ error: "Invite is no longer pending" });
+    }
+
+    const [updated] = await db
+      .update(backgammonMatches)
+      .set({ status: "negotiating", updatedAt: new Date() })
+      .where(eq(backgammonMatches.id, id))
+      .returning();
+
+    const match = await hydrateMatch(db, hub, updated!);
+    hub.sendToUsers([row.whiteUserId, row.blackUserId], { type: "bg:match", match });
+    return reply.send({ match });
+  });
+
+  // Decline or cancel pending invite
+  app.post("/api/backgammon/matches/:id/decline", async (request, reply) => {
+    const me = await resolveAuthenticatedUser(db, request);
+    if (!me) return reply.code(401).send({ error: "Authentication required" });
+
+    const { id } = request.params as { id: string };
+    const [row] = await db
+      .select()
+      .from(backgammonMatches)
+      .where(eq(backgammonMatches.id, id))
+      .limit(1);
+
+    if (!row || (row.whiteUserId !== me.id && row.blackUserId !== me.id)) {
+      return reply.code(404).send({ error: "Match not found" });
+    }
+    if (row.status !== "invited" && row.status !== "negotiating") {
+      return reply.code(409).send({ error: "Match cannot be declined in its current state" });
+    }
+
+    const [updated] = await db
+      .update(backgammonMatches)
+      .set({ status: "declined", updatedAt: new Date() })
+      .where(eq(backgammonMatches.id, id))
+      .returning();
+
+    const match = await hydrateMatch(db, hub, updated!);
+    hub.sendToUsers([row.whiteUserId, row.blackUserId], { type: "bg:match", match });
+    return reply.send({ match });
+  });
+
+  // Propose/update match stake (resets ready flags so BOTH must agree!)
+  app.post("/api/backgammon/matches/:id/stake", async (request, reply) => {
+    const me = await resolveAuthenticatedUser(db, request);
+    if (!me) return reply.code(401).send({ error: "Authentication required" });
+
+    const parsed = stakeSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "Stake must be between $1.00 and $10,000.00" });
+    }
+
+    const { id } = request.params as { id: string };
+    const [row] = await db
+      .select()
+      .from(backgammonMatches)
+      .where(eq(backgammonMatches.id, id))
+      .limit(1);
+
+    if (!row || (row.whiteUserId !== me.id && row.blackUserId !== me.id)) {
+      return reply.code(404).send({ error: "Match not found" });
+    }
+    if (row.status !== "invited" && row.status !== "negotiating") {
+      return reply.code(409).send({ error: "Stake can only be changed before the game starts" });
+    }
+
+    const [updated] = await db
+      .update(backgammonMatches)
+      .set({
+        wager: parsed.data.wager,
+        proposedByUserId: me.id,
+        whiteReady: false,
+        blackReady: false,
+        updatedAt: new Date(),
+      })
+      .where(eq(backgammonMatches.id, id))
+      .returning();
+
+    const match = await hydrateMatch(db, hub, updated!);
+    hub.sendToUsers([row.whiteUserId, row.blackUserId], { type: "bg:match", match });
+    return reply.send({ match });
+  });
+
+  // Agree to stake & Ready up -> starts match atomically once BOTH are ready!
+  app.post("/api/backgammon/matches/:id/ready", async (request, reply) => {
+    const me = await resolveAuthenticatedUser(db, request);
+    if (!me) return reply.code(401).send({ error: "Authentication required" });
+
+    const parsed = readySchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "Invalid ready payload" });
+    }
+
+    const { id } = request.params as { id: string };
+
+    try {
+      const outcome = await db.transaction(async (tx) => {
+        const matchRows = await tx.execute<BackgammonMatchRow>(
+          sql`SELECT * FROM backgammon_matches WHERE id = ${id} FOR UPDATE`,
+        );
+        const raw = matchRows.rows[0] as unknown as Record<string, unknown> | undefined;
+        if (!raw) throw Object.assign(new Error("Match not found"), { statusCode: 404 });
+
+        // Fetch strongly-typed Drizzle row inside same transaction lock
+        const [row] = await tx
+          .select()
+          .from(backgammonMatches)
+          .where(eq(backgammonMatches.id, id))
+          .limit(1);
+
+        if (!row || (row.whiteUserId !== me.id && row.blackUserId !== me.id)) {
+          throw Object.assign(new Error("Match not found"), { statusCode: 404 });
+        }
+        if (row.status !== "negotiating") {
+          throw Object.assign(
+            new Error(
+              row.status === "invited"
+                ? "Waiting for friend to accept the invite first"
+                : "Match is not in the stake negotiation room",
+            ),
+            { statusCode: 409 },
+          );
+        }
+
+        const isWhite = row.whiteUserId === me.id;
+        const nextWhiteReady = isWhite ? parsed.data.ready : row.whiteReady;
+        const nextBlackReady = isWhite ? row.blackReady : parsed.data.ready;
+
+        if (!(nextWhiteReady && nextBlackReady)) {
+          const [updated] = await tx
+            .update(backgammonMatches)
+            .set({
+              whiteReady: nextWhiteReady,
+              blackReady: nextBlackReady,
+              updatedAt: new Date(),
+            })
+            .where(eq(backgammonMatches.id, id))
+            .returning();
+          return { updated: updated!, balances: null as Record<string, number> | null };
+        }
+
+        // BOTH players agreed! Lock both wallets in deterministic sorted order (zero deadlocks)
+        const sortedIds = [row.whiteUserId, row.blackUserId].sort();
+        const walletMap = new Map<string, { id: string; balance: number }>();
+
+        for (const uid of sortedIds) {
+          const wRes = await tx.execute<{ id: string; balance: string }>(
+            sql`SELECT id, balance FROM wallets WHERE user_id = ${uid} FOR UPDATE`,
+          );
+          const w = wRes.rows[0];
+          if (!w) {
+            throw Object.assign(new Error("Player wallet not found"), { statusCode: 400 });
+          }
+          walletMap.set(uid, { id: w.id, balance: Number(w.balance) });
+        }
+
+        const userRows = await tx
+          .select({ id: users.id, username: users.username })
+          .from(users)
+          .where(inArray(users.id, sortedIds));
+        const nameMap = new Map(userRows.map((u) => [u.id, u.username]));
+
+        for (const uid of sortedIds) {
+          const w = walletMap.get(uid)!;
+          if (w.balance < row.wager) {
+            const name = nameMap.get(uid) ?? "A player";
+            throw Object.assign(
+              new Error(
+                `${name} has insufficient balance for $${(row.wager / 100).toFixed(2)} — lower the stake or claim +$1K faucet`,
+              ),
+              { statusCode: 400 },
+            );
+          }
+        }
+
+        const nextBalances: Record<string, number> = {};
+        for (const uid of sortedIds) {
+          const w = walletMap.get(uid)!;
+          const nextBal = w.balance - row.wager;
+          nextBalances[uid] = nextBal;
+          await tx
+            .update(wallets)
+            .set({ balance: nextBal, updatedAt: new Date() })
+            .where(eq(wallets.id, w.id));
+          await tx.insert(ledgerEntries).values({
+            walletId: w.id,
+            userId: uid,
+            type: "BACKGAMMON_STAKE",
+            amount: -row.wager,
+            balanceAfter: nextBal,
+            roundId: row.id,
+          });
+        }
+
+        const { starter, dice } = rollOpeningTurn();
+        const board = createInitialBoard(starter, dice);
+
+        const [started] = await tx
+          .update(backgammonMatches)
+          .set({
+            status: "playing",
+            whiteReady: true,
+            blackReady: true,
+            whiteRematch: false,
+            blackRematch: false,
+            boardState: board,
+            winnerUserId: null,
+            winType: null,
+            finishedAt: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(backgammonMatches.id, id))
+          .returning();
+
+        return { updated: started!, balances: nextBalances };
+      });
+
+      const match = await hydrateMatch(db, hub, outcome.updated);
+      if (outcome.balances) {
+        for (const [uid, bal] of Object.entries(outcome.balances)) {
+          hub.sendToUser(uid, { type: "wallet:update", balance: bal });
+        }
+      }
+      hub.sendToUsers([outcome.updated.whiteUserId, outcome.updated.blackUserId], {
+        type: "bg:match",
+        match,
+      });
+
+      return reply.send({
+        match,
+        ...(outcome.balances ? { balance: outcome.balances[me.id] } : {}),
+      });
+    } catch (err) {
+      const code = (err as { statusCode?: number }).statusCode ?? 400;
+      return reply.code(code).send({ error: err instanceof Error ? err.message : "Ready failed" });
+    }
+  });
+
+  // Roll dice on your turn
+  app.post("/api/backgammon/matches/:id/roll", async (request, reply) => {
+    const me = await resolveAuthenticatedUser(db, request);
+    if (!me) return reply.code(401).send({ error: "Authentication required" });
+
+    const { id } = request.params as { id: string };
+    const [row] = await db
+      .select()
+      .from(backgammonMatches)
+      .where(eq(backgammonMatches.id, id))
+      .limit(1);
+
+    if (!row || (row.whiteUserId !== me.id && row.blackUserId !== me.id)) {
+      return reply.code(404).send({ error: "Match not found" });
+    }
+    if (row.status !== "playing" || !row.boardState) {
+      return reply.code(409).send({ error: "Match is not active" });
+    }
+
+    const myColor: BackgammonColor = row.whiteUserId === me.id ? "white" : "black";
+    const board = row.boardState as BackgammonBoardState;
+    if (board.turn !== myColor) {
+      return reply.code(403).send({ error: "Wait for your opponent's turn" });
+    }
+    if (board.phase !== "rolling") {
+      return reply.code(409).send({ error: "Dice already rolled for this turn" });
+    }
+
+    const nextBoard = rollTurnDice(board, [randomInt(1, 7), randomInt(1, 7)]);
+    const [updated] = await db
+      .update(backgammonMatches)
+      .set({ boardState: nextBoard, updatedAt: new Date() })
+      .where(eq(backgammonMatches.id, id))
+      .returning();
+
+    const match = await hydrateMatch(db, hub, updated!);
+    hub.sendToUsers([row.whiteUserId, row.blackUserId], { type: "bg:match", match });
+    return reply.send({ match });
+  });
+
+  // Make a checker move on your turn
+  app.post("/api/backgammon/matches/:id/move", async (request, reply) => {
+    const me = await resolveAuthenticatedUser(db, request);
+    if (!me) return reply.code(401).send({ error: "Authentication required" });
+
+    const parsed = moveSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "Invalid move payload" });
+    }
+
+    const { id } = request.params as { id: string };
+    const [row] = await db
+      .select()
+      .from(backgammonMatches)
+      .where(eq(backgammonMatches.id, id))
+      .limit(1);
+
+    if (!row || (row.whiteUserId !== me.id && row.blackUserId !== me.id)) {
+      return reply.code(404).send({ error: "Match not found" });
+    }
+    if (row.status !== "playing" || !row.boardState) {
+      return reply.code(409).send({ error: "Match is not active" });
+    }
+
+    const myColor: BackgammonColor = row.whiteUserId === me.id ? "white" : "black";
+    const board = row.boardState as BackgammonBoardState;
+    if (board.turn !== myColor) {
+      return reply.code(403).send({ error: "Not your turn" });
+    }
+
+    let nextBoard: BackgammonBoardState;
+    try {
+      nextBoard = applyBackgammonMove(board, parsed.data);
+    } catch (err) {
+      return reply.code(400).send({ error: err instanceof Error ? err.message : "Illegal move" });
+    }
+
+    if (nextBoard.phase === "finished" && nextBoard.winner) {
+      const settled = await settleCompletedMatch({
+        db,
+        hub,
+        match: row,
+        winnerColor: nextBoard.winner,
+        winType: nextBoard.winType ?? "normal",
+        finalBoard: nextBoard,
+      });
+      const match = await hydrateMatch(db, hub, settled.updatedMatch);
+      hub.sendToUsers([row.whiteUserId, row.blackUserId], { type: "bg:match", match });
+      return reply.send({ match, balance: settled.winnerBalance });
+    }
+
+    const [updated] = await db
+      .update(backgammonMatches)
+      .set({ boardState: nextBoard, updatedAt: new Date() })
+      .where(eq(backgammonMatches.id, id))
+      .returning();
+
+    const match = await hydrateMatch(db, hub, updated!);
+    hub.sendToUsers([row.whiteUserId, row.blackUserId], { type: "bg:match", match });
+    return reply.send({ match });
+  });
+
+  // Forfeit active match
+  app.post("/api/backgammon/matches/:id/forfeit", async (request, reply) => {
+    const me = await resolveAuthenticatedUser(db, request);
+    if (!me) return reply.code(401).send({ error: "Authentication required" });
+
+    const { id } = request.params as { id: string };
+    const [row] = await db
+      .select()
+      .from(backgammonMatches)
+      .where(eq(backgammonMatches.id, id))
+      .limit(1);
+
+    if (!row || (row.whiteUserId !== me.id && row.blackUserId !== me.id)) {
+      return reply.code(404).send({ error: "Match not found" });
+    }
+    if (row.status !== "playing" || !row.boardState) {
+      return reply.code(409).send({ error: "Only active matches can be forfeited" });
+    }
+
+    const winnerColor: BackgammonColor = row.whiteUserId === me.id ? "black" : "white";
+    const board = row.boardState as BackgammonBoardState;
+    const finalBoard: BackgammonBoardState = {
+      ...board,
+      phase: "finished",
+      remainingDice: [],
+      winner: winnerColor,
+      winType: "forfeit",
+      turnNotice: `${me.username} resigned — ${winnerColor === "white" ? "White" : "Black"} wins!`,
+    };
+
+    const settled = await settleCompletedMatch({
+      db,
+      hub,
+      match: row,
+      winnerColor,
+      winType: "forfeit",
+      finalBoard,
+    });
+
+    const match = await hydrateMatch(db, hub, settled.updatedMatch);
+    hub.sendToUsers([row.whiteUserId, row.blackUserId], { type: "bg:match", match });
+    return reply.send({ match });
+  });
+
+  // Request / accept rematch after a game finishes
+  app.post("/api/backgammon/matches/:id/rematch", async (request, reply) => {
+    const me = await resolveAuthenticatedUser(db, request);
+    if (!me) return reply.code(401).send({ error: "Authentication required" });
+
+    const { id } = request.params as { id: string };
+    const [row] = await db
+      .select()
+      .from(backgammonMatches)
+      .where(eq(backgammonMatches.id, id))
+      .limit(1);
+
+    if (!row || (row.whiteUserId !== me.id && row.blackUserId !== me.id)) {
+      return reply.code(404).send({ error: "Match not found" });
+    }
+    if (row.status !== "finished") {
+      return reply.code(409).send({ error: "Rematch is only available after a game finishes" });
+    }
+
+    const isWhite = row.whiteUserId === me.id;
+    const nextWhiteRematch = isWhite ? true : row.whiteRematch;
+    const nextBlackRematch = isWhite ? row.blackRematch : true;
+
+    const bothWantRematch = nextWhiteRematch && nextBlackRematch;
+
+    const [updated] = await db
+      .update(backgammonMatches)
+      .set(
+        bothWantRematch
+          ? {
+              status: "negotiating",
+              whiteReady: false,
+              blackReady: false,
+              whiteRematch: false,
+              blackRematch: false,
+              boardState: null,
+              winnerUserId: null,
+              winType: null,
+              updatedAt: new Date(),
+            }
+          : {
+              whiteRematch: nextWhiteRematch,
+              blackRematch: nextBlackRematch,
+              updatedAt: new Date(),
+            },
+      )
+      .where(eq(backgammonMatches.id, id))
+      .returning();
+
+    const match = await hydrateMatch(db, hub, updated!);
+    hub.sendToUsers([row.whiteUserId, row.blackUserId], { type: "bg:match", match });
+    return reply.send({ match });
+  });
+
+  // Finish match series and leave room
+  app.post("/api/backgammon/matches/:id/finish", async (request, reply) => {
+    const me = await resolveAuthenticatedUser(db, request);
+    if (!me) return reply.code(401).send({ error: "Authentication required" });
+
+    const { id } = request.params as { id: string };
+    const [row] = await db
+      .select()
+      .from(backgammonMatches)
+      .where(eq(backgammonMatches.id, id))
+      .limit(1);
+
+    if (!row || (row.whiteUserId !== me.id && row.blackUserId !== me.id)) {
+      return reply.code(404).send({ error: "Match not found" });
+    }
+    if (row.status === "playing") {
+      return reply
+        .code(409)
+        .send({ error: "Forfeit or complete the active game before finishing" });
+    }
+
+    const [updated] = await db
+      .update(backgammonMatches)
+      .set({
+        status: "closed",
+        whiteRematch: false,
+        blackRematch: false,
+        updatedAt: new Date(),
+      })
+      .where(eq(backgammonMatches.id, id))
+      .returning();
+
+    const match = await hydrateMatch(db, hub, updated!);
+    hub.sendToUsers([row.whiteUserId, row.blackUserId], { type: "bg:match", match });
+    return reply.send({ match });
+  });
+
+  // Public Backgammon ELO & Winnings Leaderboard
+  app.get("/api/backgammon/leaderboard", async (_request, reply) => {
+    const rows = await db
+      .select({
+        userId: backgammonStats.userId,
+        username: users.username,
+        elo: backgammonStats.elo,
+        wins: backgammonStats.wins,
+        losses: backgammonStats.losses,
+        winStreak: backgammonStats.winStreak,
+        bestStreak: backgammonStats.bestStreak,
+        netProfit: backgammonStats.netProfit,
+        totalWagered: backgammonStats.totalWagered,
+      })
+      .from(backgammonStats)
+      .innerJoin(users, eq(backgammonStats.userId, users.id))
+      .orderBy(
+        desc(backgammonStats.elo),
+        desc(backgammonStats.wins),
+        desc(backgammonStats.netProfit),
+      )
+      .limit(50);
+
+    const leaderboard = rows.map((r, idx) => {
+      const games = r.wins + r.losses;
+      return {
+        rank: idx + 1,
+        userId: r.userId,
+        username: r.username,
+        elo: r.elo,
+        wins: r.wins,
+        losses: r.losses,
+        gamesPlayed: games,
+        winRate: games > 0 ? Math.round((r.wins / games) * 1000) / 10 : 0,
+        winStreak: r.winStreak,
+        bestStreak: r.bestStreak,
+        netProfit: r.netProfit,
+        totalWagered: r.totalWagered,
+        online: hub.isOnline(r.userId),
+      };
+    });
+
+    return reply.send({ leaderboard });
+  });
+}

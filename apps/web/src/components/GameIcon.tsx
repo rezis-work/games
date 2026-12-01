@@ -672,6 +672,34 @@ export function GameIcon({ slug, className = "h-12 w-12" }: GameIconProps) {
         </svg>
       );
 
+    case "backgammon":
+      return (
+        <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>
+          <rect
+            x="6"
+            y="10"
+            width="52"
+            height="44"
+            rx="7"
+            fill="#3b1f14"
+            stroke="#f59e0b"
+            strokeWidth="2.6"
+          />
+          <rect x="10" y="14" width="20" height="36" rx="3" fill="#064e3b" />
+          <rect x="34" y="14" width="20" height="36" rx="3" fill="#064e3b" />
+          <polygon points="12,14 18,14 15,30" fill="#d97706" />
+          <polygon points="22,14 28,14 25,30" fill="#1e293b" />
+          <polygon points="36,14 42,14 39,30" fill="#d97706" />
+          <polygon points="46,14 52,14 49,30" fill="#1e293b" />
+          <polygon points="12,50 18,50 15,34" fill="#1e293b" />
+          <polygon points="22,50 28,50 25,34" fill="#d97706" />
+          <polygon points="36,50 42,50 39,34" fill="#1e293b" />
+          <polygon points="46,50 52,50 49,34" fill="#d97706" />
+          <circle cx="15" cy="19" r="3" fill="#fef3c7" stroke="#d97706" strokeWidth="1" />
+          <circle cx="49" cy="45" r="3" fill="#1e293b" stroke="#f43f5e" strokeWidth="1" />
+        </svg>
+      );
+
     case "dragon-tiger":
       return (
         <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>

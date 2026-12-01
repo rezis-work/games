@@ -24,10 +24,10 @@ export function AuthModal() {
     try {
       if (mode === "login") {
         const res = await casinoApi.login({ identifier, password });
-        setSession(res.user, res.balance);
+        setSession(res.user, res.balance, res.token ?? null);
       } else {
         const res = await casinoApi.register({ username, email, password });
-        setSession(res.user, res.balance);
+        setSession(res.user, res.balance, res.token ?? null);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed");

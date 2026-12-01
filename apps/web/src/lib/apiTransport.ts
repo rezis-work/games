@@ -1,3 +1,8 @@
+import type {
+  BackgammonBoardState,
+  BackgammonMove,
+  BackgammonWinType,
+} from "@casino/game-backgammon/logic";
 import type { FairnessState, GameTransport, MinorUnits, RoundOutcome } from "@casino/game-sdk";
 
 export interface AuthUser {
@@ -171,20 +176,91 @@ export class ApiCasinoTransport implements GameTransport {
   }
 }
 
+export interface FriendProfile {
+  readonly friendshipId: string;
+  readonly userId: string;
+  readonly username: string;
+  readonly online: boolean;
+  readonly elo: number;
+  readonly wins: number;
+  readonly losses: number;
+  readonly createdAt: string;
+}
+
+export interface SearchPlayerProfile {
+  readonly userId: string;
+  readonly username: string;
+  readonly online: boolean;
+  readonly elo: number;
+  readonly wins: number;
+  readonly losses: number;
+  readonly relation: "none" | "friends" | "incoming" | "outgoing";
+  readonly friendshipId: string | null;
+}
+
+export interface BackgammonPlayerView {
+  readonly id: string;
+  readonly username: string;
+  readonly elo: number;
+  readonly wins: number;
+  readonly losses: number;
+  readonly online: boolean;
+}
+
+export interface BackgammonMatchView {
+  readonly id: string;
+  readonly status: "invited" | "negotiating" | "playing" | "finished" | "declined" | "closed";
+  readonly wager: MinorUnits;
+  readonly proposedByUserId: string;
+  readonly white: BackgammonPlayerView;
+  readonly black: BackgammonPlayerView;
+  readonly whiteReady: boolean;
+  readonly blackReady: boolean;
+  readonly whiteRematch: boolean;
+  readonly blackRematch: boolean;
+  readonly whiteScore: number;
+  readonly blackScore: number;
+  readonly gamesPlayed: number;
+  readonly boardState: BackgammonBoardState | null;
+  readonly legalMoves: readonly BackgammonMove[];
+  readonly pipCounts: { readonly white: number; readonly black: number } | null;
+  readonly winnerUserId: string | null;
+  readonly winType: BackgammonWinType | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface BackgammonLeaderboardEntry {
+  readonly rank: number;
+  readonly userId: string;
+  readonly username: string;
+  readonly elo: number;
+  readonly wins: number;
+  readonly losses: number;
+  readonly gamesPlayed: number;
+  readonly winRate: number;
+  readonly winStreak: number;
+  readonly bestStreak: number;
+  readonly netProfit: MinorUnits;
+  readonly totalWagered: MinorUnits;
+  readonly online: boolean;
+}
+
 export const casinoApi = {
-  getMe: () => apiFetch<{ user: AuthUser; balance: MinorUnits }>("/api/auth/me"),
+  getMe: () =>
+    apiFetch<{ user: AuthUser; balance: MinorUnits; wsToken?: string | null }>("/api/auth/me"),
   loginGuest: () =>
-    apiFetch<{ user: AuthUser; balance: MinorUnits }>("/api/auth/guest", {
+    apiFetch<{ user: AuthUser; balance: MinorUnits; token?: string }>("/api/auth/guest", {
       method: "POST",
       body: JSON.stringify({}),
     }),
   register: (payload: { username: string; email: string; password: string }) =>
-    apiFetch<{ user: AuthUser; balance: MinorUnits }>("/api/auth/register", {
+    apiFetch<{ user: AuthUser; balance: MinorUnits; token?: string }>("/api/auth/register", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
   login: (payload: { identifier: string; password: string }) =>
-    apiFetch<{ user: AuthUser; balance: MinorUnits }>("/api/auth/login", {
+    apiFetch<{ user: AuthUser; balance: MinorUnits; token?: string }>("/api/auth/login", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -240,4 +316,98 @@ export const casinoApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+};
+
+export const friendsApi = {
+  list: () =>
+    apiFetch<{
+      friends: FriendProfile[];
+      incoming: FriendProfile[];
+      outgoing: FriendProfile[];
+    }>("/api/friends"),
+  search: (q: string) =>
+    apiFetch<{ players: SearchPlayerProfile[] }>(`/api/friends/search?q=${encodeURIComponent(q)}`),
+  sendRequest: (username: string) =>
+    apiFetch<{ autoAccepted: boolean }>("/api/friends/request", {
+      method: "POST",
+      body: JSON.stringify({ username }),
+    }),
+  accept: (friendshipId: string) =>
+    apiFetch<{ ok?: boolean }>(`/api/friends/${friendshipId}/accept`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  decline: (friendshipId: string) =>
+    apiFetch<{ ok: boolean }>(`/api/friends/${friendshipId}/decline`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  remove: (friendshipId: string) =>
+    apiFetch<{ ok: boolean }>(`/api/friends/${friendshipId}`, {
+      method: "DELETE",
+    }),
+};
+
+export const backgammonApi = {
+  listMatches: () => apiFetch<{ matches: BackgammonMatchView[] }>("/api/backgammon/matches"),
+  getMatch: (id: string) =>
+    apiFetch<{ match: BackgammonMatchView }>(`/api/backgammon/matches/${id}`),
+  challenge: (friendUserId: string, wager = 5000) =>
+    apiFetch<{ match: BackgammonMatchView }>("/api/backgammon/matches", {
+      method: "POST",
+      body: JSON.stringify({ friendUserId, wager }),
+    }),
+  accept: (id: string) =>
+    apiFetch<{ match: BackgammonMatchView }>(`/api/backgammon/matches/${id}/accept`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  decline: (id: string) =>
+    apiFetch<{ match: BackgammonMatchView }>(`/api/backgammon/matches/${id}/decline`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  setStake: (id: string, wager: MinorUnits) =>
+    apiFetch<{ match: BackgammonMatchView }>(`/api/backgammon/matches/${id}/stake`, {
+      method: "POST",
+      body: JSON.stringify({ wager }),
+    }),
+  setReady: (id: string, ready: boolean) =>
+    apiFetch<{ match: BackgammonMatchView; balance?: MinorUnits }>(
+      `/api/backgammon/matches/${id}/ready`,
+      {
+        method: "POST",
+        body: JSON.stringify({ ready }),
+      },
+    ),
+  roll: (id: string) =>
+    apiFetch<{ match: BackgammonMatchView }>(`/api/backgammon/matches/${id}/roll`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  move: (id: string, move: Pick<BackgammonMove, "from" | "to" | "die">) =>
+    apiFetch<{ match: BackgammonMatchView; balance?: MinorUnits }>(
+      `/api/backgammon/matches/${id}/move`,
+      {
+        method: "POST",
+        body: JSON.stringify(move),
+      },
+    ),
+  forfeit: (id: string) =>
+    apiFetch<{ match: BackgammonMatchView }>(`/api/backgammon/matches/${id}/forfeit`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  rematch: (id: string) =>
+    apiFetch<{ match: BackgammonMatchView }>(`/api/backgammon/matches/${id}/rematch`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  finish: (id: string) =>
+    apiFetch<{ match: BackgammonMatchView }>(`/api/backgammon/matches/${id}/finish`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  leaderboard: () =>
+    apiFetch<{ leaderboard: BackgammonLeaderboardEntry[] }>("/api/backgammon/leaderboard"),
 };

@@ -132,6 +132,58 @@ export default function CasinoLobbyPage() {
         </div>
       </section>
 
+      {/* 1v1 Multiplayer Backgammon PvP Spotlight */}
+      <section className="relative overflow-hidden rounded-3xl border border-amber-500/30 bg-gradient-to-r from-[#1c130b] via-[#131a29] to-[#0a1d19] p-6 shadow-xl sm:p-7">
+        <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-amber-500/15 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-16 left-1/4 h-48 w-48 rounded-full bg-emerald-500/10 blur-3xl" />
+
+        <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+            <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border border-amber-400/30 bg-slate-950/75 p-2 shadow-lg shadow-amber-950/40">
+              <GameIcon slug="backgammon" className="h-16 w-16" />
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-300">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                  Live 1v1 Multiplayer
+                </span>
+                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
+                  $50 Default Stake • 0% Rake
+                </span>
+              </div>
+
+              <h2 className="text-xl font-black tracking-tight text-white sm:text-2xl">
+                Backgammon PvP Arena — Challenge Friends & Climb the ELO Leaderboard
+              </h2>
+              <p className="max-w-2xl text-xs leading-relaxed text-slate-300 sm:text-sm">
+                Add friends, send an instant challenge invite, agree together on your match stake
+                (defaults to $50), play on a live interactive walnut board, then Retry for a rematch
+                or Finish anytime.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Link
+              href="/backgammon"
+              className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-5 py-3 text-xs font-black text-slate-950 shadow-lg shadow-amber-500/20 transition hover:bg-amber-300"
+            >
+              <span>Enter Backgammon Arena</span>
+              <span>→</span>
+            </Link>
+            <Link
+              href="/backgammon?tab=leaderboard"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/90 bg-slate-900/90 px-4 py-3 text-xs font-bold text-slate-200 transition hover:border-amber-400/50 hover:bg-slate-800 hover:text-white"
+            >
+              <span>🏆</span>
+              <span>Leaderboard</span>
+            </Link>
+          </div>
+        </div>
+      </section>
+
       {/* Filter & Search Bar */}
       <section className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">

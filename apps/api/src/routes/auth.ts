@@ -224,6 +224,7 @@ export function registerAuthRoutes(
     return reply.send({
       user,
       balance: wallet?.balance ?? 0,
+      wsToken: extractSessionToken(request),
     });
   });
 }

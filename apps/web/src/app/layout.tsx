@@ -1,6 +1,7 @@
 import { AuthModal } from "@/components/AuthModal";
 import { NeonVaultLogo } from "@/components/BrandLogo";
 import { CasinoProvider } from "@/components/CasinoProvider";
+import { ChallengeToast } from "@/components/ChallengeToast";
 import { Navbar } from "@/components/Navbar";
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
@@ -68,6 +69,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             </div>
           </footer>
           <AuthModal />
+          <ChallengeToast />
         </CasinoProvider>
       </body>
     </html>

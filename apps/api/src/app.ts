@@ -7,7 +7,9 @@ import websocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
 import { createCasinoGameRegistry } from "./registry.js";
 import { registerAuthRoutes } from "./routes/auth.js";
+import { registerBackgammonRoutes } from "./routes/backgammon.js";
 import { registerFairnessRoutes } from "./routes/fairness.js";
+import { registerFriendRoutes } from "./routes/friends.js";
 import { registerGameRoutes } from "./routes/games.js";
 import { registerWalletRoutes } from "./routes/wallet.js";
 import { LiveBetHub, registerWebSocketRoutes } from "./ws.js";
@@ -124,7 +126,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
   registerFairnessRoutes(app, options.db, registry);
   registerGameRoutes(app, options.db, registry, hub);
-  registerWebSocketRoutes(app, hub);
+  registerFriendRoutes(app, options.db, hub);
+  registerBackgammonRoutes(app, options.db, hub);
+  registerWebSocketRoutes(app, hub, options.db);
 
   return app;
 }

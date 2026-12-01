@@ -1,6 +1,13 @@
 "use client";
 
-import { ApiCasinoTransport, type AuthUser, casinoApi } from "@/lib/apiTransport";
+import {
+  ApiCasinoTransport,
+  type AuthUser,
+  type BackgammonMatchView,
+  backgammonApi,
+  casinoApi,
+  friendsApi,
+} from "@/lib/apiTransport";
 import type { MinorUnits } from "@casino/game-sdk";
 import {
   type ReactNode,
@@ -9,8 +16,35 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
+
+export type RealtimeEvent =
+  | { readonly type: "bg:invite"; readonly match: BackgammonMatchView }
+  | { readonly type: "bg:match"; readonly match: BackgammonMatchView }
+  | {
+      readonly type: "friend:request";
+      readonly friendshipId: string;
+      readonly fromUserId: string;
+      readonly fromUsername: string;
+    }
+  | { readonly type: "friend:updated"; readonly kind?: string; readonly fromUsername?: string }
+  | { readonly type: "presence:update"; readonly userId: string; readonly online: boolean }
+  | { readonly type: "wallet:update"; readonly balance: MinorUnits }
+  | { readonly type: "auth:ok"; readonly userId: string; readonly onlineUserIds: string[] };
+
+export type RealtimeListener = (event: RealtimeEvent) => void;
+
+function resolveWsUrl(): string {
+  if (process.env.NEXT_PUBLIC_WS_URL) {
+    return process.env.NEXT_PUBLIC_WS_URL;
+  }
+  if (typeof window !== "undefined" && window.location.protocol === "https:") {
+    return "wss://neon-vault-api.fly.dev/ws";
+  }
+  return "ws://localhost:4000/ws";
+}
 
 interface CasinoContextValue {
   user: AuthUser | null;
@@ -23,31 +57,68 @@ interface CasinoContextValue {
   setAuthModalOpen: (open: boolean) => void;
   faucetMessage: string | null;
   transport: ApiCasinoTransport;
+  pendingNoticeCount: number;
+  incomingInvite: BackgammonMatchView | null;
+  dismissIncomingInvite: () => void;
+  incomingFriendNotice: { friendshipId: string; fromUsername: string } | null;
+  dismissIncomingFriendNotice: () => void;
+  subscribeRealtime: (listener: RealtimeListener) => () => void;
+  refreshPendingCounts: () => Promise<void>;
   refreshUser: () => Promise<void>;
   loginAsGuest: () => Promise<void>;
   logout: () => Promise<void>;
   claimFaucet: () => Promise<void>;
   setBalance: (balance: MinorUnits) => void;
-  setSession: (user: AuthUser, balance: MinorUnits) => void;
+  setSession: (user: AuthUser, balance: MinorUnits, token?: string | null) => void;
 }
 
 const CasinoContext = createContext<CasinoContextValue | null>(null);
 
 export function CasinoProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [wsToken, setWsToken] = useState<string | null>(null);
   const [balance, setBalance] = useState<MinorUnits>(0);
   const [loadingAuth, setLoadingAuth] = useState(true);
   const [muted, setMuted] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [faucetMessage, setFaucetMessage] = useState<string | null>(null);
+  const [pendingNoticeCount, setPendingNoticeCount] = useState(0);
+  const [incomingInvite, setIncomingInvite] = useState<BackgammonMatchView | null>(null);
+  const [incomingFriendNotice, setIncomingFriendNotice] = useState<{
+    friendshipId: string;
+    fromUsername: string;
+  } | null>(null);
+
+  const listenersRef = useRef<Set<RealtimeListener>>(new Set());
+
+  const subscribeRealtime = useCallback((listener: RealtimeListener) => {
+    listenersRef.current.add(listener);
+    return () => {
+      listenersRef.current.delete(listener);
+    };
+  }, []);
+
+  const refreshPendingCounts = useCallback(async () => {
+    try {
+      const [fr, bg] = await Promise.all([friendsApi.list(), backgammonApi.listMatches()]);
+      const pendingInvites = bg.matches.filter(
+        (m) => m.status === "invited" && m.black.id === user?.id,
+      );
+      setPendingNoticeCount(fr.incoming.length + pendingInvites.length);
+    } catch {
+      // ignore if signed out
+    }
+  }, [user?.id]);
 
   const refreshUser = useCallback(async () => {
     try {
       const data = await casinoApi.getMe();
       setUser(data.user);
       setBalance(data.balance);
+      setWsToken(data.wsToken ?? null);
     } catch {
       setUser(null);
+      setWsToken(null);
       setBalance(0);
     } finally {
       setLoadingAuth(false);
@@ -58,20 +129,98 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
     void refreshUser();
   }, [refreshUser]);
 
-  const setSession = useCallback((nextUser: AuthUser, nextBalance: MinorUnits) => {
-    setUser(nextUser);
-    setBalance(nextBalance);
-    setAuthModalOpen(false);
-  }, []);
+  useEffect(() => {
+    if (user) {
+      void refreshPendingCounts();
+    } else {
+      setPendingNoticeCount(0);
+      setIncomingInvite(null);
+      setIncomingFriendNotice(null);
+    }
+  }, [user, refreshPendingCounts]);
+
+  // Persistent authenticated WebSocket for instant friend invites, match state & wallet sync
+  useEffect(() => {
+    if (!user || !wsToken) return;
+
+    let ws: WebSocket | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let closedByCleanup = false;
+
+    const connect = () => {
+      if (closedByCleanup) return;
+      try {
+        ws = new WebSocket(resolveWsUrl());
+        ws.onopen = () => {
+          ws?.send(JSON.stringify({ type: "auth", token: wsToken }));
+        };
+        ws.onmessage = (event) => {
+          try {
+            const parsed = JSON.parse(String(event.data)) as RealtimeEvent;
+            if (!parsed || typeof parsed.type !== "string") return;
+
+            if (parsed.type === "wallet:update") {
+              setBalance(parsed.balance);
+            } else if (parsed.type === "bg:invite") {
+              setIncomingInvite(parsed.match);
+              void refreshPendingCounts();
+            } else if (parsed.type === "friend:request") {
+              setIncomingFriendNotice({
+                friendshipId: parsed.friendshipId,
+                fromUsername: parsed.fromUsername,
+              });
+              void refreshPendingCounts();
+            } else if (parsed.type === "friend:updated" || parsed.type === "bg:match") {
+              void refreshPendingCounts();
+            }
+
+            for (const listener of listenersRef.current) {
+              listener(parsed);
+            }
+          } catch {
+            // ignore non-JSON frames
+          }
+        };
+        ws.onclose = () => {
+          if (!closedByCleanup) {
+            reconnectTimer = setTimeout(connect, 2500);
+          }
+        };
+      } catch {
+        if (!closedByCleanup) {
+          reconnectTimer = setTimeout(connect, 3000);
+        }
+      }
+    };
+
+    connect();
+
+    return () => {
+      closedByCleanup = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      ws?.close();
+    };
+  }, [user, wsToken, refreshPendingCounts]);
+
+  const setSession = useCallback(
+    (nextUser: AuthUser, nextBalance: MinorUnits, token?: string | null) => {
+      setUser(nextUser);
+      setBalance(nextBalance);
+      if (token !== undefined) setWsToken(token);
+      setAuthModalOpen(false);
+    },
+    [],
+  );
 
   const loginAsGuest = useCallback(async () => {
     const data = await casinoApi.loginGuest();
-    setSession(data.user, data.balance);
+    setSession(data.user, data.balance, data.token ?? null);
   }, [setSession]);
 
   const logout = useCallback(async () => {
     await casinoApi.logout();
     setUser(null);
+    setWsToken(null);
     setBalance(0);
   }, []);
 
@@ -101,6 +250,8 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
   );
 
   const toggleMuted = useCallback(() => setMuted((m) => !m), []);
+  const dismissIncomingInvite = useCallback(() => setIncomingInvite(null), []);
+  const dismissIncomingFriendNotice = useCallback(() => setIncomingFriendNotice(null), []);
 
   const value: CasinoContextValue = {
     user,
@@ -113,6 +264,13 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
     setAuthModalOpen,
     faucetMessage,
     transport,
+    pendingNoticeCount,
+    incomingInvite,
+    dismissIncomingInvite,
+    incomingFriendNotice,
+    dismissIncomingFriendNotice,
+    subscribeRealtime,
+    refreshPendingCounts,
     refreshUser,
     loginAsGuest,
     logout,

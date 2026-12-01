@@ -19,10 +19,11 @@ export function Navbar() {
     logout,
     claimFaucet,
     faucetMessage,
+    pendingNoticeCount,
   } = useCasino();
 
   const navLinkClass = (active: boolean) =>
-    `rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+    `inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
       active
         ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30"
         : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
@@ -39,6 +40,21 @@ export function Navbar() {
           <nav className="hidden items-center gap-1.5 md:flex">
             <Link href="/" className={navLinkClass(pathname === "/")}>
               Lobby
+            </Link>
+            <Link href="/backgammon" className={navLinkClass(pathname === "/backgammon")}>
+              <span>Backgammon PvP</span>
+              {pendingNoticeCount > 0 ? (
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 font-mono text-[10px] font-black text-slate-950">
+                  {pendingNoticeCount}
+                </span>
+              ) : (
+                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-300">
+                  1v1
+                </span>
+              )}
+            </Link>
+            <Link href="/backgammon?tab=leaderboard" className={navLinkClass(false)}>
+              Leaderboard
             </Link>
             <Link href="/account" className={navLinkClass(pathname === "/account")}>
               Wallet & History
@@ -115,6 +131,27 @@ export function Navbar() {
           </button>
         </div>
       </div>
+
+      {/* Compact mobile navigation */}
+      <nav className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-800/60 px-4 py-2 md:hidden">
+        <Link href="/" className={navLinkClass(pathname === "/")}>
+          Lobby
+        </Link>
+        <Link href="/backgammon" className={navLinkClass(pathname === "/backgammon")}>
+          <span>Backgammon PvP</span>
+          {pendingNoticeCount > 0 && (
+            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 font-mono text-[10px] font-black text-slate-950">
+              {pendingNoticeCount}
+            </span>
+          )}
+        </Link>
+        <Link href="/backgammon?tab=leaderboard" className={navLinkClass(false)}>
+          Leaderboard
+        </Link>
+        <Link href="/account" className={navLinkClass(pathname === "/account")}>
+          Wallet
+        </Link>
+      </nav>
     </header>
   );
 }
