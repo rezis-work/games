@@ -519,9 +519,12 @@ export function BuraArena() {
 
     // Hold previous hand visuals while replaying trick steps to prevent 1-frame flash
     setDisplayView(baseView);
+    // Start step 0 synchronously so Match Finished modal never flashes for 1 frame before playback starts
+    setPlayback(steps[0]!.overlay);
 
-    let elapsed = 0;
-    for (const step of steps) {
+    let elapsed = steps[0]!.delayMs;
+    for (let i = 1; i < steps.length; i++) {
+      const step = steps[i]!;
       const startAt = elapsed;
       const timerId = window.setTimeout(() => {
         if (playbackRunIdRef.current !== runId) return;
@@ -1318,8 +1321,8 @@ export function BuraArena() {
 
                 {/* Round Complete Point Reveal Modal (holds next round until user clicks Start Round #N!) */}
                 {activeRoundSummary && !isFinished && (
-                  <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/80 p-3 sm:p-4 backdrop-blur-sm">
-                    <div className="w-full max-w-md rounded-3xl border border-amber-400/60 bg-[#1a0b12]/95 p-5 shadow-2xl">
+                  <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/75 p-4 backdrop-blur-sm">
+                    <div className="my-auto max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-3xl border border-amber-400/60 bg-[#1a0b12]/95 p-5 shadow-2xl">
                       <div className="flex items-center justify-between gap-2">
                         <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-300">
                           {formatTemplate(t.bura.roundSummaryTitle, {
@@ -1524,8 +1527,8 @@ export function BuraArena() {
 
                 {/* Match Finished Overlay */}
                 {isFinished && !playback && (
-                  <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/85 p-3 sm:p-4 backdrop-blur-sm">
-                    <div className="w-full max-w-md rounded-3xl border border-amber-400/55 bg-[#180a10]/95 p-6 text-center shadow-2xl">
+                  <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/80 p-4 backdrop-blur-sm">
+                    <div className="my-auto max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-3xl border border-amber-400/55 bg-[#180a10]/95 p-6 text-center shadow-2xl">
                       <div className="text-4xl">
                         {activeMatch.winnerUserId === user.id ? "🏆" : "🎴"}
                       </div>
