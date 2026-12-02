@@ -30,7 +30,7 @@ const STAKE_PRESETS = [1000, 2500, 5000, 10_000, 25_000, 50_000]; // $10 .. $500
 export function DurakArena() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const {
     user,
     balance,
@@ -401,6 +401,44 @@ export function DurakArena() {
       if (!activeMatchIdRef.current) return;
       setError(null);
       setBusy(true);
+
+      // Instant 0ms optimistic card drop so tapping or dragging feels zero-lag!
+      let rollbackMatch: DurakMatchView | null = null;
+      if (action.type === "attack" || action.type === "defend" || action.type === "transfer") {
+        setActiveMatch((prev) => {
+          if (!prev?.view) return prev;
+          rollbackMatch = prev;
+          const v = prev.view;
+          const card = v.myHand.find((c) => c.id === action.cardId);
+          if (!card) return prev;
+          const nextHand = v.myHand.filter((c) => c.id !== action.cardId);
+          const nextTable = v.table.map((p) => ({ ...p }));
+          if (action.type === "attack" || action.type === "transfer") {
+            nextTable.push({ attack: card, defense: null });
+          } else if (action.type === "defend" && nextTable[action.attackIndex]) {
+            nextTable[action.attackIndex] = {
+              attack: nextTable[action.attackIndex]!.attack,
+              defense: card,
+            };
+          }
+          return {
+            ...prev,
+            view: {
+              ...v,
+              myHand: nextHand,
+              table: nextTable,
+              legalActions: {
+                canAttackCardIds: [],
+                canDefendPairs: [],
+                canTransferCardIds: [],
+                canPass: false,
+                canTake: false,
+              },
+            },
+          };
+        });
+      }
+
       try {
         const res = await durakApi.action(activeMatchIdRef.current, action);
         setActiveMatch(res.match);
@@ -409,6 +447,9 @@ export function DurakArena() {
           void loadLeaderboard();
         }
       } catch (err) {
+        if (rollbackMatch) {
+          setActiveMatch(rollbackMatch);
+        }
         setError(err instanceof Error ? err.message : "Move rejected");
       } finally {
         setBusy(false);
@@ -912,6 +953,7 @@ export function DurakArena() {
                   <DurakBoardCanvas
                     view={view}
                     canAct={myTurnCanAct}
+                    locale={locale}
                     muted={muted}
                     onAction={(act) => void handleDurakAction(act)}
                   />

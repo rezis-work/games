@@ -385,8 +385,10 @@ export const DICTIONARY = {
       winDesc: "You emptied your hand first and won the {pot} pot (+{profit} profit)!",
       lossDesc: "{name} won the {pot} pot. Ready for revenge?",
       tipLabel: "Tip:",
-      tipAttack: "Tap any glowing card to attack or throw in matching ranks.",
-      tipDefend: "Tap any glowing card to beat an attacking card (higher same suit or Trump).",
+      tipAttack:
+        "Tap or drag any glowing card onto the table to attack or throw in matching ranks.",
+      tipDefend:
+        "Tap or drag any glowing card onto an attacking card to beat it (higher same suit or Trump).",
       talon: "Talon",
       bita: "Bita",
       rankingsTitle: "Durak Player Rankings (ELO)",
@@ -818,8 +820,9 @@ export const DICTIONARY = {
       winDesc: "ხელი პირველმა დაცალე და მოიგე {pot} ბანკი (+{profit} მოგება)!",
       lossDesc: "{name}-მა მოიგო {pot} ბანკი. მზად ხარ რევანშისთვის?",
       tipLabel: "მინიშნება:",
-      tipAttack: "დააჭირე მწვანედ განათებულ კარტს შესატევად ან ჩასაგდებად.",
-      tipDefend: "დააჭირე განათებულ კარტს შეტევის გასაჭრელად (უფრო მაღალი მასტი ან კოზირი).",
+      tipAttack: "დააჭირე ან გადაათრიე მწვანედ განათებული კარტი მაგიდაზე შესატევად ან ჩასაგდებად.",
+      tipDefend:
+        "დააჭირე ან გადაათრიე განათებული კარტი შემტევ კარტზე გასაჭრელად (უფრო მაღალი მასტი ან კოზირი).",
       talon: "დასტა",
       bita: "ბიტა",
       rankingsTitle: "დურაკას მოთამაშეების რეიტინგი (ELO)",

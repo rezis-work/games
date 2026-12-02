@@ -6,18 +6,25 @@ import { useEffect, useRef } from "react";
 interface DurakBoardCanvasProps {
   readonly view: DurakPlayerView | null;
   readonly canAct: boolean;
+  readonly locale?: "en" | "ka";
   readonly muted: boolean;
   readonly onAction: (action: DurakAction) => void;
 }
 
-export function DurakBoardCanvas({ view, canAct, muted, onAction }: DurakBoardCanvasProps) {
+export function DurakBoardCanvas({
+  view,
+  canAct,
+  locale = "en",
+  muted,
+  onAction,
+}: DurakBoardCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const handleRef = useRef<DurakRendererHandle | null>(null);
   const onActionRef = useRef(onAction);
-  const latestRef = useRef({ view, canAct, muted });
+  const latestRef = useRef({ view, canAct, locale, muted });
 
   onActionRef.current = onAction;
-  latestRef.current = { view, canAct, muted };
+  latestRef.current = { view, canAct, locale, muted };
 
   useEffect(() => {
     const container = containerRef.current;
@@ -44,7 +51,11 @@ export function DurakBoardCanvas({ view, canAct, muted, onAction }: DurakBoardCa
 
         handleRef.current = handle;
         handle.setMuted(latestRef.current.muted);
-        handle.updateState(latestRef.current.view, latestRef.current.canAct);
+        handle.updateState(
+          latestRef.current.view,
+          latestRef.current.canAct,
+          latestRef.current.locale,
+        );
       } catch (err) {
         if (!controller.signal.aborted) {
           console.error("Failed to mount Durak Pixi renderer:", err);
@@ -61,8 +72,8 @@ export function DurakBoardCanvas({ view, canAct, muted, onAction }: DurakBoardCa
   }, []);
 
   useEffect(() => {
-    handleRef.current?.updateState(view, canAct);
-  }, [view, canAct]);
+    handleRef.current?.updateState(view, canAct, locale);
+  }, [view, canAct, locale]);
 
   useEffect(() => {
     handleRef.current?.setMuted(muted);
@@ -71,7 +82,7 @@ export function DurakBoardCanvas({ view, canAct, muted, onAction }: DurakBoardCa
   return (
     <div
       ref={containerRef}
-      className="relative h-[430px] w-full touch-manipulation select-none overflow-hidden rounded-2xl border border-rose-500/25 bg-[#071318] shadow-2xl sm:h-[500px] lg:h-[540px]"
+      className="relative h-[440px] w-full touch-none select-none overflow-hidden rounded-2xl border border-rose-500/25 bg-[#071318] shadow-2xl sm:h-[500px] lg:h-[540px]"
     />
   );
 }
