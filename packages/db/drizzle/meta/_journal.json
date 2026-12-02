@@ -36,6 +36,13 @@
       "when": 1796198737249,
       "tag": "0004_slow_whizzer",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796205516234,
+      "tag": "0005_narrow_cassandra_nova",
+      "breakpoints": true
     }
   ]
 }

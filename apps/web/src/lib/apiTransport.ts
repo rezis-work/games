@@ -5,6 +5,7 @@ import type {
 } from "@casino/game-backgammon/logic";
 import type { DurakAction, DurakPlayerView, DurakVariant } from "@casino/game-durak/logic";
 import type {
+  JokerBotProfile,
   JokerPlayMode,
   JokerPlayerView,
   JokerSeat,
@@ -557,6 +558,7 @@ export const matchChatApi = {
 export interface JokerMatchSeatInfo {
   readonly seat: JokerSeat;
   readonly type: "human" | "bot" | "invited" | "open";
+  readonly botProfile: JokerBotProfile | null;
   readonly userId: string | null;
   readonly username: string;
   readonly elo: number;
@@ -612,6 +614,8 @@ export const jokerApi = {
   create: (payload: {
     friendUserIds?: string[];
     fillBots?: boolean;
+    botProfile?: JokerBotProfile | "random";
+    botProfiles?: Array<JokerBotProfile | "random">;
     wager?: MinorUnits;
     variant?: JokerVariant;
     khishtiMode?: KhishtiMode;
@@ -635,10 +639,15 @@ export const jokerApi = {
       method: "POST",
       body: JSON.stringify({}),
     }),
-  bot: (id: string, action: "add" | "remove" | "fill", seatIndex?: number) =>
+  bot: (
+    id: string,
+    action: "add" | "remove" | "fill" | "set_profile",
+    seatIndex?: number,
+    profile?: JokerBotProfile | "random",
+  ) =>
     apiFetch<{ match: JokerMatchView }>(`/api/joker/matches/${id}/bot`, {
       method: "POST",
-      body: JSON.stringify({ action, seatIndex }),
+      body: JSON.stringify({ action, seatIndex, profile }),
     }),
   setConfig: (
     id: string,

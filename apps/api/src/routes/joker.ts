@@ -17,6 +17,7 @@ import {
 } from "@casino/db";
 import {
   DEFAULT_JOKER_WAGER,
+  type JokerBotProfile,
   type JokerGameState,
   type JokerPlayerView,
   type JokerSeat,
@@ -32,6 +33,7 @@ import {
   chooseBotPlay,
   chooseBotTrump,
   createInitialJokerState,
+  pickRandomJokerBotProfile,
 } from "@casino/game-joker/logic";
 import { JOKER_MANIFEST } from "@casino/game-joker/manifest";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -52,9 +54,29 @@ async function requireAuth(request: FastifyRequest, reply: FastifyReply, db: Cas
   return user;
 }
 
+const botProfileInputSchema = z.enum([
+  "random",
+  "beginner",
+  "intermediate",
+  "master",
+  "guru",
+  "hammer",
+  "selfish",
+  "gambler",
+]);
+
+function resolveBotProfile(input?: z.infer<typeof botProfileInputSchema>): JokerBotProfile {
+  if (!input || input === "random") {
+    return pickRandomJokerBotProfile(secureRandomFloat);
+  }
+  return input;
+}
+
 const createMatchSchema = z.object({
   friendUserIds: z.array(z.string().uuid()).max(3).optional(),
   fillBots: z.boolean().optional(),
+  botProfile: botProfileInputSchema.optional(),
+  botProfiles: z.array(botProfileInputSchema).max(3).optional(),
   wager: z.number().int().min(JOKER_MANIFEST.minBet).max(JOKER_MANIFEST.maxBet).optional(),
   variant: z.enum(["standard", "nines"]).optional(),
   khishtiMode: z.enum(["fixed", "per_trick"]).optional(),
@@ -66,8 +88,9 @@ const inviteSchema = z.object({
 });
 
 const botSchema = z.object({
-  action: z.enum(["add", "remove", "fill"]),
+  action: z.enum(["add", "remove", "fill", "set_profile"]),
   seatIndex: z.number().int().min(1).max(3).optional(),
+  profile: botProfileInputSchema.optional(),
 });
 
 const configSchema = z.object({
@@ -98,6 +121,7 @@ interface RawSeatInfo {
   seat: JokerSeat;
   userId: string | null;
   type: SeatType;
+  botProfile: JokerBotProfile;
   ready: boolean;
   rematch: boolean;
   seriesWins: number;
@@ -109,6 +133,7 @@ function getRawSeats(row: JokerMatchRow): [RawSeatInfo, RawSeatInfo, RawSeatInfo
       seat: 0,
       userId: row.seat0UserId,
       type: row.seat0Type as SeatType,
+      botProfile: "intermediate",
       ready: row.seat0Ready,
       rematch: row.seat0Rematch,
       seriesWins: row.seat0SeriesWins,
@@ -117,6 +142,7 @@ function getRawSeats(row: JokerMatchRow): [RawSeatInfo, RawSeatInfo, RawSeatInfo
       seat: 1,
       userId: row.seat1UserId,
       type: row.seat1Type as SeatType,
+      botProfile: (row.seat1BotProfile as JokerBotProfile) ?? "intermediate",
       ready: row.seat1Ready,
       rematch: row.seat1Rematch,
       seriesWins: row.seat1SeriesWins,
@@ -125,6 +151,7 @@ function getRawSeats(row: JokerMatchRow): [RawSeatInfo, RawSeatInfo, RawSeatInfo
       seat: 2,
       userId: row.seat2UserId,
       type: row.seat2Type as SeatType,
+      botProfile: (row.seat2BotProfile as JokerBotProfile) ?? "intermediate",
       ready: row.seat2Ready,
       rematch: row.seat2Rematch,
       seriesWins: row.seat2SeriesWins,
@@ -133,6 +160,7 @@ function getRawSeats(row: JokerMatchRow): [RawSeatInfo, RawSeatInfo, RawSeatInfo
       seat: 3,
       userId: row.seat3UserId,
       type: row.seat3Type as SeatType,
+      botProfile: (row.seat3BotProfile as JokerBotProfile) ?? "intermediate",
       ready: row.seat3Ready,
       rematch: row.seat3Rematch,
       seriesWins: row.seat3SeriesWins,
@@ -160,6 +188,7 @@ function seatUpdateFields(
   patch: Partial<{
     userId: string | null;
     type: SeatType;
+    botProfile: JokerBotProfile;
     ready: boolean;
     rematch: boolean;
     seriesWins: number;
@@ -177,6 +206,7 @@ function seatUpdateFields(
     return {
       ...(patch.userId !== undefined ? { seat1UserId: patch.userId } : {}),
       ...(patch.type !== undefined ? { seat1Type: patch.type } : {}),
+      ...(patch.botProfile !== undefined ? { seat1BotProfile: patch.botProfile } : {}),
       ...(patch.ready !== undefined ? { seat1Ready: patch.ready } : {}),
       ...(patch.rematch !== undefined ? { seat1Rematch: patch.rematch } : {}),
       ...(patch.seriesWins !== undefined ? { seat1SeriesWins: patch.seriesWins } : {}),
@@ -186,6 +216,7 @@ function seatUpdateFields(
     return {
       ...(patch.userId !== undefined ? { seat2UserId: patch.userId } : {}),
       ...(patch.type !== undefined ? { seat2Type: patch.type } : {}),
+      ...(patch.botProfile !== undefined ? { seat2BotProfile: patch.botProfile } : {}),
       ...(patch.ready !== undefined ? { seat2Ready: patch.ready } : {}),
       ...(patch.rematch !== undefined ? { seat2Rematch: patch.rematch } : {}),
       ...(patch.seriesWins !== undefined ? { seat2SeriesWins: patch.seriesWins } : {}),
@@ -194,6 +225,7 @@ function seatUpdateFields(
   return {
     ...(patch.userId !== undefined ? { seat3UserId: patch.userId } : {}),
     ...(patch.type !== undefined ? { seat3Type: patch.type } : {}),
+    ...(patch.botProfile !== undefined ? { seat3BotProfile: patch.botProfile } : {}),
     ...(patch.ready !== undefined ? { seat3Ready: patch.ready } : {}),
     ...(patch.rematch !== undefined ? { seat3Rematch: patch.rematch } : {}),
     ...(patch.seriesWins !== undefined ? { seat3SeriesWins: patch.seriesWins } : {}),
@@ -203,6 +235,7 @@ function seatUpdateFields(
 export interface SerializedJokerSeat {
   seat: JokerSeat;
   type: SeatType;
+  botProfile: JokerBotProfile | null;
   userId: string | null;
   username: string;
   elo: number;
@@ -270,6 +303,7 @@ async function serializeJokerMatchForViewer(
       return {
         seat: s.seat,
         type: "bot",
+        botProfile: s.botProfile,
         userId: null,
         username: BOT_NAMES[s.seat],
         elo: 1200,
@@ -283,6 +317,7 @@ async function serializeJokerMatchForViewer(
       return {
         seat: s.seat,
         type: "open",
+        botProfile: null,
         userId: null,
         username: "Open Seat",
         elo: 1200,
@@ -295,6 +330,7 @@ async function serializeJokerMatchForViewer(
     return {
       seat: s.seat,
       type: s.type,
+      botProfile: null,
       userId: s.userId,
       username: userMap.get(s.userId) ?? "Player",
       elo: eloMap.get(s.userId) ?? 1200,
@@ -364,14 +400,15 @@ function runPendingBotTurns(row: JokerMatchRow, initialState: JokerGameState): J
       break;
     }
     guard += 1;
+    const profile = seatMeta.botProfile;
     if (state.phase === "calling_trump") {
-      const chosen = chooseBotTrump(state.hands[activeSeat]!);
+      const chosen = chooseBotTrump(state.hands[activeSeat]!, profile, secureRandomFloat);
       state = applyCallTrump(state, activeSeat, chosen);
     } else if (state.phase === "bidding") {
-      const bid = chooseBotBid(state, activeSeat);
+      const bid = chooseBotBid(state, activeSeat, profile, secureRandomFloat);
       state = applyBid(state, activeSeat, bid);
     } else if (state.phase === "playing") {
-      const play = chooseBotPlay(state, activeSeat);
+      const play = chooseBotPlay(state, activeSeat, profile, secureRandomFloat);
       state = applyPlayCard(state, activeSeat, play, secureRandomFloat);
     }
   }
@@ -799,11 +836,25 @@ export function registerJokerRoutes(
     const fillBots = parsed.data.fillBots ?? false;
     const seatSpec = (
       idx: 1 | 2 | 3,
-    ): { userId: string | null; type: SeatType; ready: boolean } => {
+    ): {
+      userId: string | null;
+      type: SeatType;
+      botProfile: JokerBotProfile;
+      ready: boolean;
+    } => {
       const fid = friendIds[idx - 1];
-      if (fid) return { userId: fid, type: "invited", ready: false };
-      if (fillBots) return { userId: null, type: "bot", ready: true };
-      return { userId: null, type: "open", ready: false };
+      if (fid) return { userId: fid, type: "invited", botProfile: "intermediate", ready: false };
+      if (fillBots) {
+        const chosenInput =
+          parsed.data.botProfiles?.[idx - 1] ?? parsed.data.botProfile ?? "random";
+        return {
+          userId: null,
+          type: "bot",
+          botProfile: resolveBotProfile(chosenInput),
+          ready: true,
+        };
+      }
+      return { userId: null, type: "open", botProfile: "intermediate", ready: false };
     };
 
     const s1 = seatSpec(1);
@@ -824,14 +875,17 @@ export function registerJokerRoutes(
         seat0Ready: false,
         seat1UserId: s1.userId,
         seat1Type: s1.type,
+        seat1BotProfile: s1.botProfile,
         seat1Ready: s1.ready,
         seat1Rematch: s1.type === "bot",
         seat2UserId: s2.userId,
         seat2Type: s2.type,
+        seat2BotProfile: s2.botProfile,
         seat2Ready: s2.ready,
         seat2Rematch: s2.type === "bot",
         seat3UserId: s3.userId,
         seat3Type: s3.type,
+        seat3BotProfile: s3.botProfile,
         seat3Ready: s3.ready,
         seat3Rematch: s3.type === "bot",
       })
@@ -1028,7 +1082,13 @@ export function registerJokerRoutes(
         if (s.seat > 0 && s.type === "open") {
           Object.assign(
             updates,
-            seatUpdateFields(s.seat, { userId: null, type: "bot", ready: true, rematch: true }),
+            seatUpdateFields(s.seat, {
+              userId: null,
+              type: "bot",
+              botProfile: resolveBotProfile(parsed.data.profile ?? "random"),
+              ready: true,
+              rematch: true,
+            }),
           );
         }
       }
@@ -1042,7 +1102,24 @@ export function registerJokerRoutes(
       }
       Object.assign(
         updates,
-        seatUpdateFields(target.seat, { userId: null, type: "bot", ready: true, rematch: true }),
+        seatUpdateFields(target.seat, {
+          userId: null,
+          type: "bot",
+          botProfile: resolveBotProfile(parsed.data.profile ?? "random"),
+          ready: true,
+          rematch: true,
+        }),
+      );
+    } else if (parsed.data.action === "set_profile") {
+      const target = parsed.data.seatIndex !== undefined ? seats[parsed.data.seatIndex] : null;
+      if (!target || target.seat === 0 || target.type !== "bot") {
+        return reply.code(400).send({ error: "Select a bot seat to change its NPC personality" });
+      }
+      Object.assign(
+        updates,
+        seatUpdateFields(target.seat, {
+          botProfile: resolveBotProfile(parsed.data.profile ?? "random"),
+        }),
       );
     } else if (parsed.data.action === "remove") {
       const target =

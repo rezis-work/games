@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  JOKER_BOT_PROFILE_IDS,
+  type JokerBotProfile,
   type JokerCard,
   type JokerHandRow,
   type JokerSeat,
@@ -19,6 +21,7 @@ import {
   getForbiddenDealerBid,
   getHandSchedule,
   getLegalCardIds,
+  pickRandomJokerBotProfile,
   scoreSingleHand,
 } from "../src/logic.js";
 
@@ -365,5 +368,85 @@ describe("@casino/game-joker rules & engine", () => {
     expect(hand1.currentTrick).toEqual([]);
     expect(hand1.lastCompletedTrick).toBeNull();
     expect(hand1.recentActions?.some((e) => e.type === "play" && e.handCompleted)).toBe(true);
+  });
+
+  it("runs all 7 NPC personalities (beginner, intermediate, master, guru, hammer, selfish, gambler) legally across full matches", () => {
+    expect(JOKER_BOT_PROFILE_IDS).toEqual([
+      "beginner",
+      "intermediate",
+      "master",
+      "guru",
+      "hammer",
+      "selfish",
+      "gambler",
+    ]);
+    expect(JOKER_BOT_PROFILE_IDS).toContain(pickRandomJokerBotProfile(() => 0.6));
+
+    // Match 1: Beginner + Master + Guru + Hammer
+    // Match 2: Intermediate + Selfish + Gambler + Hammer
+    const lineups: Array<[JokerBotProfile, JokerBotProfile, JokerBotProfile, JokerBotProfile]> = [
+      ["beginner", "master", "guru", "hammer"],
+      ["intermediate", "selfish", "gambler", "hammer"],
+    ];
+
+    for (let lIdx = 0; lIdx < lineups.length; lIdx++) {
+      const profiles = lineups[lIdx]!;
+      let seed = 4242 + lIdx * 777;
+      const rng = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+      let st = createInitialJokerState("nines", "fixed", rng, 0);
+      let steps = 0;
+      while (st.phase !== "finished" && steps < 3000) {
+        steps++;
+        const seat = st.activeSeat;
+        const prof = profiles[seat]!;
+        if (st.phase === "calling_trump") {
+          st = applyCallTrump(st, seat, chooseBotTrump(st.hands[seat]!, prof, rng));
+        } else if (st.phase === "bidding") {
+          st = applyBid(st, seat, chooseBotBid(st, seat, prof, rng));
+        } else if (st.phase === "playing") {
+          st = applyPlayCard(st, seat, chooseBotPlay(st, seat, prof, rng), rng);
+        }
+      }
+      expect(st.phase).toBe("finished");
+      expect(st.history).toHaveLength(16);
+    }
+  });
+
+  it("Hammer NPC actively sabotages the leading rival (steals needed tricks & forces over-tricks when full)", () => {
+    const base = createInitialJokerState("nines", "fixed", () => 0.25, 0);
+    // Seat 0 is the leading target (score +500), Seat 1 is Hammer (has Ace & 7 of Hearts)
+    const sabotageStealState = {
+      ...base,
+      phase: "playing" as const,
+      trumpSuit: null,
+      activeSeat: 1 as JokerSeat,
+      totals: [500, 0, 100, 100] as [number, number, number, number],
+      bids: [3, 0, 2, 2] as [number | null, number | null, number | null, number | null],
+      tricksTaken: [1, 0, 0, 0] as [number, number, number, number], // Target Seat 0 still NEEDS tricks, Hammer bid 0!
+      hands: [
+        [card("clubs", "9")],
+        [card("hearts", "A"), card("hearts", "7")],
+        [card("clubs", "10")],
+        [card("clubs", "J")],
+      ] as [JokerCard[], JokerCard[], JokerCard[], JokerCard[]],
+      currentTrick: [{ seat: 0 as JokerSeat, card: card("hearts", "K") }],
+    };
+
+    // Even though Hammer bid 0, Hammer STEALS the trick from Seat 0 with A♥ to wreck Seat 0!
+    const stealPlay = chooseBotPlay(sabotageStealState, 1, "hammer");
+    expect(stealPlay.cardId).toBe("A_hearts");
+
+    // Now flip it: Target Seat 0 ALREADY HIT their bid (3/3) and is accidentally winning with K♥ ->
+    // Hammer plays 7♥ underneath to FORCE an unwanted over-trick onto Seat 0!
+    const forceOverState = {
+      ...sabotageStealState,
+      bids: [3, 4, 2, 2] as [number | null, number | null, number | null, number | null],
+      tricksTaken: [3, 0, 0, 0] as [number, number, number, number],
+    };
+    const dumpPlay = chooseBotPlay(forceOverState, 1, "hammer");
+    expect(dumpPlay.cardId).toBe("7_hearts");
   });
 });

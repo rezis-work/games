@@ -308,6 +308,10 @@ export const jokerMatches = pgTable(
     seat1Type: varchar("seat1_type", { length: 12 }).notNull().default("open"),
     seat2Type: varchar("seat2_type", { length: 12 }).notNull().default("open"),
     seat3Type: varchar("seat3_type", { length: 12 }).notNull().default("open"),
+    /** NPC personality when seat is a bot: beginner | intermediate | master | guru | hammer | selfish | gambler */
+    seat1BotProfile: varchar("seat1_bot_profile", { length: 16 }).notNull().default("intermediate"),
+    seat2BotProfile: varchar("seat2_bot_profile", { length: 16 }).notNull().default("intermediate"),
+    seat3BotProfile: varchar("seat3_bot_profile", { length: 16 }).notNull().default("intermediate"),
     seat0Ready: boolean("seat0_ready").notNull().default(false),
     seat1Ready: boolean("seat1_ready").notNull().default(false),
     seat2Ready: boolean("seat2_ready").notNull().default(false),

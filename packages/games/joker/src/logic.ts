@@ -993,16 +993,106 @@ export function buildJokerPlayerView(state: JokerGameState, seat: JokerSeat): Jo
 }
 
 // ============================================================================
-// SMART BOT AI & AFK AUTO-PLAY (100% Legal Rules-Compliant)
+// NPC PERSONALITY ENGINE (7 Distinct Georgian Joker AI Profiles)
 // ============================================================================
 
-export function chooseBotTrump(hand3: readonly JokerCard[]): JokerSuit | null {
-  const scores: Record<JokerSuit, number> = { spades: 0, hearts: 0, diamonds: 0, clubs: 0 };
-  for (const c of hand3) {
-    if (!c.isJoker) {
-      scores[c.suit] += c.value >= 12 ? 3 : 1.5;
+export type JokerBotProfile =
+  | "beginner"
+  | "intermediate"
+  | "master"
+  | "guru"
+  | "hammer"
+  | "selfish"
+  | "gambler";
+
+export interface JokerBotProfileInfo {
+  readonly id: JokerBotProfile;
+  readonly icon: string;
+  readonly defaultName: string;
+  readonly tier: number; // 1..5
+}
+
+export const JOKER_BOT_PROFILES: readonly JokerBotProfileInfo[] = [
+  { id: "beginner", icon: "🐣", defaultName: "Beginner", tier: 1 },
+  { id: "intermediate", icon: "🎯", defaultName: "Intermediate", tier: 2 },
+  { id: "master", icon: "🎩", defaultName: "Master", tier: 3 },
+  { id: "guru", icon: "🧠", defaultName: "Guru", tier: 4 },
+  { id: "hammer", icon: "🔨", defaultName: "Hammer", tier: 4 },
+  { id: "selfish", icon: "👑", defaultName: "Selfish Guru", tier: 4 },
+  { id: "gambler", icon: "🎲", defaultName: "Tbilisi Gambler", tier: 3 },
+] as const;
+
+export const JOKER_BOT_PROFILE_IDS: readonly JokerBotProfile[] = JOKER_BOT_PROFILES.map(
+  (p) => p.id,
+);
+
+export function pickRandomJokerBotProfile(rng: () => number = Math.random): JokerBotProfile {
+  const idx = Math.floor(rng() * JOKER_BOT_PROFILE_IDS.length);
+  return JOKER_BOT_PROFILE_IDS[idx] ?? "intermediate";
+}
+
+export function getJokerBotProfileInfo(profile: JokerBotProfile): JokerBotProfileInfo {
+  return JOKER_BOT_PROFILES.find((p) => p.id === profile) ?? JOKER_BOT_PROFILES[1]!;
+}
+
+function cardPower(card: JokerCard, trumpSuit: JokerSuit | null): number {
+  if (card.isJoker) return 1000;
+  return (trumpSuit && card.suit === trumpSuit ? 100 : 0) + card.value;
+}
+
+/** Collects card IDs already played during the current hand (for Guru/Master card counting). */
+function getPlayedCardIdsThisHand(state: JokerGameState): Set<string> {
+  const seen = new Set<string>();
+  for (const p of state.currentTrick) seen.add(p.card.id);
+  for (const ev of state.recentActions ?? []) {
+    if (ev.type === "play" && ev.handIndex === state.handIndex) {
+      seen.add(ev.play.card.id);
     }
   }
+  return seen;
+}
+
+/** Picks the rival seat that The Hammer most wants to sabotage (Pulka Premium threat > score leader). */
+function pickHammerTarget(state: JokerGameState, mySeat: JokerSeat): JokerSeat {
+  const pulkaRows = state.history.filter((r) => r.pulkaIndex === state.pulkaIndex);
+  let bestSeat: JokerSeat = ((mySeat + 1) % 4) as JokerSeat;
+  let bestPriority = Number.NEGATIVE_INFINITY;
+
+  for (let s = 0; s < 4; s++) {
+    if (s === mySeat) continue;
+    const isPerfectSoFar = pulkaRows.length > 0 && pulkaRows.every((r) => r.bids[s] === r.taken[s]);
+    const priority = (isPerfectSoFar ? 10_000 : 0) + (state.totals[s] ?? 0);
+    if (priority > bestPriority) {
+      bestPriority = priority;
+      bestSeat = s as JokerSeat;
+    }
+  }
+  return bestSeat;
+}
+
+export function chooseBotTrump(
+  hand3: readonly JokerCard[],
+  profile: JokerBotProfile = "intermediate",
+  rng: () => number = Math.random,
+): JokerSuit | null {
+  if (profile === "beginner") {
+    const nonJokers = hand3.filter((c) => !c.isJoker);
+    if (nonJokers.length === 0 || rng() < 0.15) return null;
+    return nonJokers[Math.floor(rng() * nonJokers.length)]!.suit;
+  }
+
+  const scores: Record<JokerSuit, number> = { spades: 0, hearts: 0, diamonds: 0, clubs: 0 };
+  let highHonorCount = 0;
+  let jokerCount = 0;
+  for (const c of hand3) {
+    if (c.isJoker) {
+      jokerCount += 1;
+    } else {
+      if (c.value >= 13) highHonorCount += 1;
+      scores[c.suit] += c.value === 14 ? 4 : c.value === 13 ? 3 : c.value >= 11 ? 2 : 1.2;
+    }
+  }
+
   let bestSuit: JokerSuit | null = null;
   let bestVal = 0;
   for (const s of JOKER_SUITS) {
@@ -1011,28 +1101,99 @@ export function chooseBotTrump(hand3: readonly JokerCard[]): JokerSuit | null {
       bestSuit = s;
     }
   }
+
+  if (profile === "gambler") {
+    // Tbilisi Gambler loves bold No-Trump hands when holding Aces/Jokers
+    if (jokerCount >= 1 || highHonorCount >= 2) return null;
+    return bestSuit;
+  }
+
+  if (profile === "guru" || profile === "master" || profile === "selfish") {
+    // If holding 2 Jokers or strong spread Aces without a 2-card suit, No Trump is deadly
+    if (jokerCount >= 2 || (jokerCount === 1 && highHonorCount >= 2 && bestVal < 5.5)) {
+      return null;
+    }
+    return bestVal >= 3.5 ? bestSuit : null;
+  }
+
+  if (profile === "hammer") {
+    // Hammer picks chaotic No Trump when weak, or longest suit to bleed rivals' trumps
+    return bestVal >= 4.2 ? bestSuit : null;
+  }
+
   return bestVal >= 3 ? bestSuit : null;
 }
 
-export function chooseBotBid(state: JokerGameState, seat: JokerSeat): number {
+export function chooseBotBid(
+  state: JokerGameState,
+  seat: JokerSeat,
+  profile: JokerBotProfile = "intermediate",
+  rng: () => number = Math.random,
+): number {
   const hand = state.hands[seat]!;
+  const suitCounts: Record<JokerSuit, number> = { spades: 0, hearts: 0, diamonds: 0, clubs: 0 };
+  let trumpCount = 0;
+  for (const c of hand) {
+    if (!c.isJoker) {
+      suitCounts[c.suit] += 1;
+      if (state.trumpSuit && c.suit === state.trumpSuit) trumpCount += 1;
+    }
+  }
+
   let est = 0;
   for (const c of hand) {
     if (c.isJoker) {
-      est += 0.95;
+      est += profile === "selfish" ? 0.85 : 0.95;
     } else if (state.trumpSuit && c.suit === state.trumpSuit) {
-      est += c.value >= 13 ? 0.9 : c.value >= 10 ? 0.55 : 0.25;
+      est += c.value === 14 ? 0.98 : c.value === 13 ? 0.85 : c.value >= 11 ? 0.58 : 0.3;
     } else if (c.value === 14) {
-      est += 0.7;
+      est += state.trumpSuit === null ? 0.92 : 0.72;
     } else if (c.value === 13) {
-      est += 0.35;
+      est += state.trumpSuit === null ? 0.62 : 0.38;
+    } else if (c.value === 12 && state.trumpSuit === null) {
+      est += 0.28;
     }
   }
+
+  // Master / Guru / Selfish factor in voids (ruffing power when holding trumps!)
+  if (
+    (profile === "master" || profile === "guru" || profile === "selfish") &&
+    state.trumpSuit !== null &&
+    state.cardsDealt >= 4 &&
+    trumpCount >= 2
+  ) {
+    for (const s of JOKER_SUITS) {
+      if (s !== state.trumpSuit && suitCounts[s] === 0) {
+        est += 0.35;
+      }
+    }
+  }
+
+  // Personality bidding biases
+  if (profile === "beginner") {
+    est += (rng() - 0.5) * 1.4;
+  } else if (profile === "selfish") {
+    // Slightly conservative to protect own Perfect Pulka (პრემია)
+    est -= 0.25;
+  } else if (profile === "gambler") {
+    // Aggressive sweep-chaser
+    est += 0.45;
+  } else if (profile === "hammer") {
+    // Disruptive overbid to warp table math & put pressure on rivals
+    est += state.cardsDealt >= 3 ? 0.85 : 0.35;
+  }
+
   let bid = Math.max(0, Math.min(state.cardsDealt, Math.round(est)));
+
+  // Respect Golden Rule (Dealer Restriction)
   if (seat === state.dealer) {
     const forbidden = getForbiddenDealerBid(state.bids, state.dealer, state.cardsDealt);
     if (forbidden !== null && bid === forbidden) {
-      bid = bid > 0 ? bid - 1 : Math.min(state.cardsDealt, bid + 1);
+      if (profile === "gambler" || profile === "hammer") {
+        bid = bid < state.cardsDealt ? bid + 1 : Math.max(0, bid - 1);
+      } else {
+        bid = bid > 0 ? bid - 1 : Math.min(state.cardsDealt, bid + 1);
+      }
     }
   }
   return bid;
@@ -1041,43 +1202,310 @@ export function chooseBotBid(state: JokerGameState, seat: JokerSeat): number {
 export function chooseBotPlay(
   state: JokerGameState,
   seat: JokerSeat,
+  profile: JokerBotProfile = "intermediate",
+  rng: () => number = Math.random,
 ): { cardId: string; jokerMode?: JokerPlayMode; declaredSuit?: JokerSuit } {
   const hand = state.hands[seat]!;
   const legalIds = getLegalCardIds(hand, state.currentTrick, state.trumpSuit);
   const legalCards = hand.filter((c) => legalIds.includes(c.id));
-  const wantToWin = (state.tricksTaken[seat] ?? 0) < (state.bids[seat] ?? 0);
-
-  // Pick longest non-trump suit (or trump suit) for Joker declaration
-  const pickBestSuit = (): JokerSuit => {
-    if (wantToWin && state.trumpSuit) return state.trumpSuit;
-    const counts: Record<JokerSuit, number> = { spades: 0, hearts: 0, diamonds: 0, clubs: 0 };
-    for (const c of hand) {
-      if (!c.isJoker) counts[c.suit]++;
-    }
-    let best: JokerSuit = "spades";
-    for (const s of JOKER_SUITS) {
-      if (counts[s] > counts[best]) best = s;
-    }
-    return best;
-  };
-
   const nonJokers = legalCards.filter((c) => !c.isJoker);
   const jokers = legalCards.filter((c) => c.isJoker);
+  const isLeading = state.currentTrick.length === 0;
+  const tricksLeft = state.cardsDealt - state.trickNumber + 1;
+  const myNeeded = (state.bids[seat] ?? 0) - (state.tricksTaken[seat] ?? 0);
+  const wantToWin = myNeeded > 0;
 
-  if (wantToWin) {
-    // Try strongest non-joker card first (prefer trump or high card), or Joker High!
+  // Helper: pick best declared suit when leading with a Joker
+  const pickJokerLeadSuit = (mode: JokerPlayMode): JokerSuit => {
+    if (mode === "high") {
+      if (state.trumpSuit) return state.trumpSuit; // Calling Trump High guarantees win unless 2nd High Joker!
+      // In No Trump, call longest suit to strip enemies' highest honors
+      const counts: Record<JokerSuit, number> = { spades: 0, hearts: 0, diamonds: 0, clubs: 0 };
+      for (const c of hand) if (!c.isJoker) counts[c.suit] += 1;
+      return JOKER_SUITS.reduce((best, s) => (counts[s] > counts[best] ? s : best), "spades");
+    }
+    // For LOW lead: pick a non-trump suit we have FEW cards in so opponents surely hold it and beat our Low Joker!
+    const counts: Record<JokerSuit, number> = { spades: 0, hearts: 0, diamonds: 0, clubs: 0 };
+    for (const c of hand) if (!c.isJoker) counts[c.suit] += 1;
+    const candidates = JOKER_SUITS.filter((s) => s !== state.trumpSuit);
+    const pool = candidates.length > 0 ? candidates : JOKER_SUITS;
+    return pool.reduce((best, s) => (counts[s] < counts[best] ? s : best), pool[0]!);
+  };
+
+  // Helper: simulate whether a candidate play currently wins the partial/full trick
+  const wouldWinCurrentTrick = (
+    card: JokerCard,
+    jokerMode?: JokerPlayMode,
+    declaredSuit?: JokerSuit,
+  ): boolean => {
+    const simulated: JokerTrickPlay[] = [
+      ...state.currentTrick,
+      { seat, card, jokerMode, declaredSuit },
+    ];
+    return evaluateTrickWinner(simulated, state.trumpSuit) === seat;
+  };
+
+  // =========================================================================
+  // 1. BEGINNER: Casual, slightly noisy play
+  // =========================================================================
+  if (profile === "beginner") {
+    if (rng() < 0.45) {
+      const picked = legalCards[Math.floor(rng() * legalCards.length)]!;
+      if (picked.isJoker) {
+        const mode: JokerPlayMode = wantToWin ? "high" : "low";
+        return {
+          cardId: picked.id,
+          jokerMode: mode,
+          declaredSuit: isLeading ? pickJokerLeadSuit(mode) : undefined,
+        };
+      }
+      return { cardId: picked.id };
+    }
+  }
+
+  // =========================================================================
+  // 2. THE HAMMER (🔨): Dedicated Master Saboteur — Ruins Rivals' Bids/Premiums!
+  // =========================================================================
+  if (profile === "hammer") {
+    const targetSeat = pickHammerTarget(state, seat);
+    const targetBid = state.bids[targetSeat] ?? 0;
+    const targetTaken = state.tricksTaken[targetSeat] ?? 0;
+    const targetNeedsMore = targetTaken < targetBid;
+    const targetAlreadyFull = targetTaken >= targetBid;
+
+    if (!isLeading) {
+      const currentWinner = evaluateTrickWinner(state.currentTrick, state.trumpSuit);
+
+      // CASE A: Target is currently winning and ALREADY FULL -> let them get stuck with an Over-trick!
+      if (currentWinner === targetSeat && targetAlreadyFull) {
+        const losingNonJokers = nonJokers.filter((c) => !wouldWinCurrentTrick(c));
+        if (losingNonJokers.length > 0) {
+          losingNonJokers.sort(
+            (a, b) => cardPower(a, state.trumpSuit) - cardPower(b, state.trumpSuit),
+          );
+          return { cardId: losingNonJokers[0]!.id };
+        }
+        if (jokers.length > 0) {
+          return { cardId: jokers[0]!.id, jokerMode: "low" };
+        }
+      }
+
+      // CASE B: Target is currently winning and NEEDS this trick -> CRUSH THEM! Steal it at all costs!
+      if (currentWinner === targetSeat && targetNeedsMore) {
+        const winningNonJokers = nonJokers.filter((c) => wouldWinCurrentTrick(c));
+        if (winningNonJokers.length > 0) {
+          winningNonJokers.sort(
+            (a, b) => cardPower(a, state.trumpSuit) - cardPower(b, state.trumpSuit),
+          );
+          return { cardId: winningNonJokers[0]!.id };
+        }
+        if (jokers.length > 0) {
+          return { cardId: jokers[0]!.id, jokerMode: "high" };
+        }
+      }
+    } else {
+      // Leading as Hammer:
+      // If target is already full -> lead LOW Joker or low card to force target to win!
+      if (targetAlreadyFull) {
+        if (jokers.length > 0) {
+          return {
+            cardId: jokers[0]!.id,
+            jokerMode: "low",
+            declaredSuit: pickJokerLeadSuit("low"),
+          };
+        }
+        if (nonJokers.length > 0) {
+          const sortedLow = [...nonJokers].sort(
+            (a, b) => cardPower(a, state.trumpSuit) - cardPower(b, state.trumpSuit),
+          );
+          return { cardId: sortedLow[0]!.id };
+        }
+      }
+      // If target still needs tricks -> lead High Joker or biggest power card to bleed & steal!
+      if (targetNeedsMore) {
+        if (jokers.length > 0) {
+          return {
+            cardId: jokers[0]!.id,
+            jokerMode: "high",
+            declaredSuit: pickJokerLeadSuit("high"),
+          };
+        }
+        if (nonJokers.length > 0) {
+          const sortedHigh = [...nonJokers].sort(
+            (a, b) => cardPower(b, state.trumpSuit) - cardPower(a, state.trumpSuit),
+          );
+          return { cardId: sortedHigh[0]!.id };
+        }
+      }
+    }
+    // Otherwise fall through to Master precision!
+  }
+
+  // =========================================================================
+  // 3. TBILISI GAMBLER (🎲): High-momentum aggressive leads!
+  // =========================================================================
+  if (profile === "gambler" && wantToWin) {
+    if (isLeading && jokers.length > 0) {
+      return {
+        cardId: jokers[0]!.id,
+        jokerMode: "high",
+        declaredSuit: pickJokerLeadSuit("high"),
+      };
+    }
     if (nonJokers.length > 0) {
-      const sortedHigh = [...nonJokers].sort((a, b) => {
-        const aT = state.trumpSuit && a.suit === state.trumpSuit ? 100 : 0;
-        const bT = state.trumpSuit && b.suit === state.trumpSuit ? 100 : 0;
-        return bT + b.value - (aT + a.value);
-      });
-      // If leading and holding a Joker & still need tricks, or if strongest card is weak, use Joker High
+      const sortedHigh = [...nonJokers].sort(
+        (a, b) => cardPower(b, state.trumpSuit) - cardPower(a, state.trumpSuit),
+      );
+      if (isLeading || wouldWinCurrentTrick(sortedHigh[0]!)) {
+        return { cardId: sortedHigh[0]!.id };
+      }
+    }
+  }
+
+  // =========================================================================
+  // 4. MASTER / GURU / SELFISH GURU: Exact Trick Evaluation & Card Counting!
+  // =========================================================================
+  if (profile === "master" || profile === "guru" || profile === "selfish" || profile === "hammer") {
+    const playedIds = getPlayedCardIdsThisHand(state);
+
+    // Check if a card is a "boss card" (highest unplayed card remaining in its suit!)
+    const isBossCard = (c: JokerCard): boolean => {
+      for (let val = c.value + 1; val <= 14; val++) {
+        const rankEntry = JOKER_RANKS.find((r) => r.value === val);
+        if (!rankEntry) continue;
+        const higherId = `${rankEntry.rank}_${c.suit}`;
+        if (!playedIds.has(higherId) && !hand.some((h) => h.id === higherId)) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    if (wantToWin) {
+      if (isLeading) {
+        // Guru/Selfish: Save Jokers unless late game or we hold exact Jokers == needed tricks
+        const shouldLeadHighJoker =
+          jokers.length > 0 &&
+          (myNeeded >= tricksLeft ||
+            (profile === "guru" && state.trumpSuit !== null && tricksLeft <= myNeeded + 1));
+
+        if (shouldLeadHighJoker) {
+          return {
+            cardId: jokers[0]!.id,
+            jokerMode: "high",
+            declaredSuit: pickJokerLeadSuit("high"),
+          };
+        }
+
+        // Lead a guaranteed Boss Card (e.g. Ace or King after Ace was played!)
+        const bossCards = nonJokers.filter(isBossCard);
+        if (bossCards.length > 0) {
+          // Prefer non-trump boss first so we keep trump control, unless trump boss is safe
+          bossCards.sort((a, b) => cardPower(a, state.trumpSuit) - cardPower(b, state.trumpSuit));
+          return { cardId: bossCards[0]!.id };
+        }
+
+        if (nonJokers.length > 0) {
+          const sortedHigh = [...nonJokers].sort(
+            (a, b) => cardPower(b, state.trumpSuit) - cardPower(a, state.trumpSuit),
+          );
+          return { cardId: sortedHigh[0]!.id };
+        }
+
+        return {
+          cardId: jokers[0]!.id,
+          jokerMode: "high",
+          declaredSuit: pickJokerLeadSuit("high"),
+        };
+      }
+
+      // Following & wanting to win: play the CHEAPEST non-Joker that beats the current trick!
+      const winningNonJokers = nonJokers.filter((c) => wouldWinCurrentTrick(c));
+      if (winningNonJokers.length > 0) {
+        winningNonJokers.sort(
+          (a, b) => cardPower(a, state.trumpSuit) - cardPower(b, state.trumpSuit),
+        );
+        // If 4th seat (last to play) -> guaranteed win with cheapest winner!
+        // If 2nd/3rd seat -> Guru plays a boss/high winner when affordable, else cheapest winner
+        const pick =
+          state.currentTrick.length === 3
+            ? winningNonJokers[0]!
+            : winningNonJokers[winningNonJokers.length - 1]!;
+        return { cardId: pick.id };
+      }
+
+      // Cannot beat with normal cards: use High Joker if clutch (or last seat / urgent need)
+      if (
+        jokers.length > 0 &&
+        (state.currentTrick.length === 3 || myNeeded >= tricksLeft || profile === "selfish")
+      ) {
+        return { cardId: jokers[0]!.id, jokerMode: "high" };
+      }
+
+      // Impossible to win -> dump absolute lowest trash card!
+      if (nonJokers.length > 0) {
+        const sortedLow = [...nonJokers].sort(
+          (a, b) => cardPower(a, state.trumpSuit) - cardPower(b, state.trumpSuit),
+        );
+        return { cardId: sortedLow[0]!.id };
+      }
+      return { cardId: jokers[0]!.id, jokerMode: "high" };
+    }
+
+    // ---- ALREADY MET BID (!wantToWin): DO NOT TAKE ANY MORE TRICKS! ----
+    if (isLeading) {
+      // Lead Low Joker if we have one (guarantees dodging a trick unless everyone is void!)
+      if (jokers.length > 0 && (profile === "guru" || profile === "selfish")) {
+        return {
+          cardId: jokers[0]!.id,
+          jokerMode: "low",
+          declaredSuit: pickJokerLeadSuit("low"),
+        };
+      }
+      // Lead lowest non-trump card
+      if (nonJokers.length > 0) {
+        const sortedLow = [...nonJokers].sort(
+          (a, b) => cardPower(a, state.trumpSuit) - cardPower(b, state.trumpSuit),
+        );
+        return { cardId: sortedLow[0]!.id };
+      }
+      return {
+        cardId: jokers[0]!.id,
+        jokerMode: "low",
+        declaredSuit: pickJokerLeadSuit("low"),
+      };
+    }
+
+    // Following & trying to LOSE: "Safe Ducking" -> play the HIGHEST card that STILL LOSES!
+    const losingNonJokers = nonJokers.filter((c) => !wouldWinCurrentTrick(c));
+    if (losingNonJokers.length > 0) {
+      losingNonJokers.sort((a, b) => cardPower(b, state.trumpSuit) - cardPower(a, state.trumpSuit));
+      return { cardId: losingNonJokers[0]!.id };
+    }
+    // Every normal card would accidentally win -> play Joker LOW to dodge cleanly!
+    if (jokers.length > 0) {
+      return { cardId: jokers[0]!.id, jokerMode: "low" };
+    }
+    // Forced to win -> play lowest winning card
+    const sortedLow = [...nonJokers].sort(
+      (a, b) => cardPower(a, state.trumpSuit) - cardPower(b, state.trumpSuit),
+    );
+    return { cardId: sortedLow[0]!.id };
+  }
+
+  // =========================================================================
+  // 5. INTERMEDIATE (Baseline Solid Heuristic)
+  // =========================================================================
+  if (wantToWin) {
+    if (nonJokers.length > 0) {
+      const sortedHigh = [...nonJokers].sort(
+        (a, b) => cardPower(b, state.trumpSuit) - cardPower(a, state.trumpSuit),
+      );
       if (jokers.length > 0 && (sortedHigh[0]!.value < 12 || state.currentTrick.length === 3)) {
         return {
           cardId: jokers[0]!.id,
           jokerMode: "high",
-          declaredSuit: state.currentTrick.length === 0 ? pickBestSuit() : undefined,
+          declaredSuit: isLeading ? pickJokerLeadSuit("high") : undefined,
         };
       }
       return { cardId: sortedHigh[0]!.id };
@@ -1085,23 +1513,20 @@ export function chooseBotPlay(
     return {
       cardId: jokers[0]!.id,
       jokerMode: "high",
-      declaredSuit: state.currentTrick.length === 0 ? pickBestSuit() : undefined,
+      declaredSuit: isLeading ? pickJokerLeadSuit("high") : undefined,
     };
   }
 
-  // Already met bid -> try to LOSE tricks! Play lowest non-trump card, or Joker Low!
   if (nonJokers.length > 0) {
-    const sortedLow = [...nonJokers].sort((a, b) => {
-      const aT = state.trumpSuit && a.suit === state.trumpSuit ? 100 : 0;
-      const bT = state.trumpSuit && b.suit === state.trumpSuit ? 100 : 0;
-      return aT + a.value - (bT + b.value);
-    });
+    const sortedLow = [...nonJokers].sort(
+      (a, b) => cardPower(a, state.trumpSuit) - cardPower(b, state.trumpSuit),
+    );
     return { cardId: sortedLow[0]!.id };
   }
   return {
     cardId: jokers[0]!.id,
     jokerMode: "low",
-    declaredSuit: state.currentTrick.length === 0 ? pickBestSuit() : undefined,
+    declaredSuit: isLeading ? pickJokerLeadSuit("low") : undefined,
   };
 }
 

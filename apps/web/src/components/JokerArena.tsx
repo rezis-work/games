@@ -13,6 +13,7 @@ import {
   DEFAULT_JOKER_WAGER,
   JOKER_SUITS,
   JOKER_SUIT_SYMBOL,
+  type JokerBotProfile,
   type JokerCard,
   type JokerHandRow,
   type JokerPlayMode,
@@ -22,6 +23,7 @@ import {
   type JokerSuit,
   type JokerVariant,
   type KhishtiMode,
+  getJokerBotProfileInfo,
 } from "@casino/game-joker/logic";
 import type { JokerPlaybackOverlay } from "@casino/game-joker/renderer";
 import { type MinorUnits, formatMoney } from "@casino/game-sdk";
@@ -76,9 +78,34 @@ export function JokerArena() {
   const [createVariant, setCreateVariant] = useState<JokerVariant>("standard");
   const [createKhishti, setCreateKhishti] = useState<KhishtiMode>("fixed");
   const [createWager, setCreateWager] = useState<MinorUnits>(DEFAULT_JOKER_WAGER);
+  const [createBotProfile, setCreateBotProfile] = useState<JokerBotProfile | "random">("random");
   const [selectedFriendIds, setSelectedFriendIds] = useState<string[]>([]);
   const [autoFillBots, setAutoFillBots] = useState(true);
   const [customStakeInput, setCustomStakeInput] = useState("50");
+
+  const npcOptions: ReadonlyArray<{
+    id: JokerBotProfile | "random";
+    label: string;
+    desc: string;
+  }> = useMemo(
+    () => [
+      { id: "random", label: t.joker.npcRandom, desc: t.joker.npcRandomDesc },
+      { id: "beginner", label: t.joker.npcBeginner, desc: t.joker.npcBeginnerDesc },
+      { id: "intermediate", label: t.joker.npcIntermediate, desc: t.joker.npcIntermediateDesc },
+      { id: "master", label: t.joker.npcMaster, desc: t.joker.npcMasterDesc },
+      { id: "guru", label: t.joker.npcGuru, desc: t.joker.npcGuruDesc },
+      { id: "hammer", label: t.joker.npcHammer, desc: t.joker.npcHammerDesc },
+      { id: "selfish", label: t.joker.npcSelfish, desc: t.joker.npcSelfishDesc },
+      { id: "gambler", label: t.joker.npcGambler, desc: t.joker.npcGamblerDesc },
+    ],
+    [t],
+  );
+
+  const getNpcLabel = useCallback(
+    (profile: JokerBotProfile | null | undefined) =>
+      npcOptions.find((o) => o.id === (profile ?? "intermediate"))?.label ?? t.joker.botBadge,
+    [npcOptions, t.joker.botBadge],
+  );
 
   // Live Joker card modal & sequential playback state
   const [pendingJokerCard, setPendingJokerCard] = useState<JokerCard | null>(null);
@@ -437,6 +464,7 @@ export function JokerArena() {
     try {
       const created = await jokerApi.create({
         fillBots: true,
+        botProfile: createBotProfile,
         variant: createVariant,
         khishtiMode: createKhishti,
         wager: createWager,
@@ -459,6 +487,7 @@ export function JokerArena() {
       const res = await jokerApi.create({
         friendUserIds: selectedFriendIds,
         fillBots: autoFillBots,
+        botProfile: createBotProfile,
         variant: createVariant,
         khishtiMode: createKhishti,
         wager: createWager,
@@ -576,6 +605,7 @@ export function JokerArena() {
       seat: s.seat,
       label: s.username,
       isBot: s.type === "bot",
+      botIcon: s.botProfile ? getJokerBotProfileInfo(s.botProfile).icon : undefined,
     }));
   }, [activeMatch]);
 
@@ -821,7 +851,9 @@ export function JokerArena() {
                         type="button"
                         disabled={busy}
                         onClick={() =>
-                          void runMatchAction(() => jokerApi.bot(activeMatch.id, "fill"))
+                          void runMatchAction(() =>
+                            jokerApi.bot(activeMatch.id, "fill", undefined, createBotProfile),
+                          )
                         }
                         className="cursor-pointer rounded-xl bg-purple-500/25 px-3 py-1.5 text-xs font-black text-purple-200 ring-1 ring-purple-400/40 hover:bg-purple-500/35"
                       >
@@ -870,8 +902,8 @@ export function JokerArena() {
                               </span>
                             )}
                             {s.type === "bot" && (
-                              <span className="rounded-full bg-sky-500/20 px-2 py-0.5 text-[10px] font-black text-sky-300">
-                                {t.joker.botBadge}
+                              <span className="rounded-full bg-sky-500/20 px-2 py-0.5 text-[10px] font-black text-sky-200">
+                                {getNpcLabel(s.botProfile)}
                               </span>
                             )}
                             {s.type === "invited" && (
@@ -884,14 +916,14 @@ export function JokerArena() {
 
                         {/* Host controls per seat */}
                         {isHost && s.seat > 0 && (
-                          <div className="mt-3 flex flex-wrap gap-1.5">
+                          <div className="mt-3 flex flex-wrap items-center gap-1.5">
                             {s.type === "open" && (
                               <button
                                 type="button"
                                 disabled={busy}
                                 onClick={() =>
                                   void runMatchAction(() =>
-                                    jokerApi.bot(activeMatch.id, "add", s.seat),
+                                    jokerApi.bot(activeMatch.id, "add", s.seat, createBotProfile),
                                   )
                                 }
                                 className="cursor-pointer rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-500/25"
@@ -900,18 +932,41 @@ export function JokerArena() {
                               </button>
                             )}
                             {s.type === "bot" && (
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() =>
-                                  void runMatchAction(() =>
-                                    jokerApi.bot(activeMatch.id, "remove", s.seat),
-                                  )
-                                }
-                                className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-slate-300 hover:text-white"
-                              >
-                                {t.joker.removeBot}
-                              </button>
+                              <>
+                                <select
+                                  disabled={busy}
+                                  value={s.botProfile ?? "intermediate"}
+                                  onChange={(e) =>
+                                    void runMatchAction(() =>
+                                      jokerApi.bot(
+                                        activeMatch.id,
+                                        "set_profile",
+                                        s.seat,
+                                        e.target.value as JokerBotProfile | "random",
+                                      ),
+                                    )
+                                  }
+                                  className="cursor-pointer rounded-lg border border-purple-400/40 bg-slate-900 px-2 py-1 text-[11px] font-bold text-purple-100 outline-none"
+                                >
+                                  {npcOptions.map((opt) => (
+                                    <option key={opt.id} value={opt.id}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void runMatchAction(() =>
+                                      jokerApi.bot(activeMatch.id, "remove", s.seat),
+                                    )
+                                  }
+                                  className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-slate-300 hover:text-white"
+                                >
+                                  {t.joker.removeBot}
+                                </button>
+                              </>
                             )}
                           </div>
                         )}
@@ -1687,6 +1742,32 @@ export function JokerArena() {
                     </button>
                   ))}
                 </div>
+              </div>
+
+              {/* NPC Personality Selector (Select Specific or Random!) */}
+              <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+                <div className="text-xs font-bold text-purple-200">{t.joker.npcSectionTitle}</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {npcOptions.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setCreateBotProfile(opt.id)}
+                      className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                        createBotProfile === opt.id
+                          ? opt.id === "hammer"
+                            ? "border-rose-400 bg-rose-500/25 text-rose-100"
+                            : "border-purple-400 bg-purple-500/30 text-white"
+                          : "border-slate-700 bg-slate-900 text-slate-300 hover:border-purple-400/50"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  {npcOptions.find((o) => o.id === createBotProfile)?.desc}
+                </p>
               </div>
 
               {/* Pre-invite friends picker */}

@@ -823,6 +823,7 @@ describe("@casino/api integration (PostgreSQL + Fastify)", () => {
       payload: {
         friendUserIds: [p2.user.id],
         fillBots: true,
+        botProfile: "hammer",
         variant: "nines",
         khishtiMode: "fixed",
       },
@@ -832,7 +833,19 @@ describe("@casino/api integration (PostgreSQL + Fastify)", () => {
     expect(created.json().match.wager).toBe(5000);
     expect(created.json().match.seats[1].type).toBe("invited");
     expect(created.json().match.seats[2].type).toBe("bot");
+    expect(created.json().match.seats[2].botProfile).toBe("hammer");
     expect(created.json().match.seats[3].type).toBe("bot");
+    expect(created.json().match.seats[3].botProfile).toBe("hammer");
+
+    // Host switches Seat 3 NPC personality to Selfish Guru
+    const switchNpc = await app.inject({
+      method: "POST",
+      url: `/api/joker/matches/${matchId}/bot`,
+      headers: auth1,
+      payload: { action: "set_profile", seatIndex: 3, profile: "selfish" },
+    });
+    expect(switchNpc.statusCode).toBe(200);
+    expect(switchNpc.json().match.seats[3].botProfile).toBe("selfish");
 
     // 2. Friend joins seat 1
     const joined = await app.inject({

@@ -20,6 +20,7 @@ export interface JokerSeatMeta {
   seat: JokerSeat;
   label: string;
   isBot?: boolean;
+  botIcon?: string;
 }
 
 export interface JokerPlaybackOverlay {
@@ -555,7 +556,7 @@ export async function mountJokerRenderer(
     if (!found) return `P${seat + 1}`;
     const clean = found.label.replace(" Bot", "");
     const trimmed = clean.length > 10 ? `${clean.slice(0, 9)}…` : clean;
-    return found.isBot ? `🤖 ${trimmed}` : trimmed;
+    return found.isBot ? `${found.botIcon ?? "🤖"} ${trimmed}` : trimmed;
   }
 
   function relPos(seat: JokerSeat, mySeat: JokerSeat): 0 | 1 | 2 | 3 {
