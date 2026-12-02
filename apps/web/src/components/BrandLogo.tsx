@@ -1,3 +1,6 @@
+"use client";
+
+import { useI18n } from "@/lib/i18n";
 import { useId } from "react";
 
 interface BrandMarkProps {
@@ -96,6 +99,7 @@ interface BrandLogoProps {
 }
 
 export function NeonVaultLogo({ size = "md", showSubtitle = true }: BrandLogoProps) {
+  const { t } = useI18n();
   const iconClass =
     size === "sm"
       ? "h-8 w-8 drop-shadow-[0_0_10px_rgba(16,185,129,0.35)]"
@@ -120,8 +124,8 @@ export function NeonVaultLogo({ size = "md", showSubtitle = true }: BrandLogoPro
           NEON VAULT
         </span>
         {showSubtitle && (
-          <span className="block text-[9.5px] font-bold tracking-[0.24em] text-emerald-400/90">
-            ONLINE CASINO
+          <span className="block text-[9.5px] font-bold tracking-[0.2em] text-emerald-400/90">
+            {t.common.brandSub}
           </span>
         )}
       </span>

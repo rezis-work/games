@@ -1,6 +1,7 @@
 "use client";
 
 import { type LiveBetRecord, casinoApi } from "@/lib/apiTransport";
+import { useI18n } from "@/lib/i18n";
 import { formatMoney } from "@casino/game-sdk";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -16,6 +17,7 @@ function resolveWsUrl(): string {
 }
 
 export function LiveBetsTable() {
+  const { t, gameInfo } = useI18n();
   const [bets, setBets] = useState<LiveBetRecord[]>([]);
   const [tab, setTab] = useState<"all" | "high">("all");
   const [connected, setConnected] = useState(false);
@@ -64,13 +66,13 @@ export function LiveBetsTable() {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <h2 className="text-sm font-black uppercase tracking-wider text-white">
-            Live Casino Feed
+            {t.liveFeed.title}
           </h2>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-300">
             <span
               className={`h-2 w-2 rounded-full ${connected ? "animate-pulse bg-emerald-400" : "bg-slate-500"}`}
             />
-            {connected ? "Live WS" : "Synced"}
+            {connected ? t.liveFeed.liveWs : t.liveFeed.synced}
           </span>
         </div>
 
@@ -82,7 +84,7 @@ export function LiveBetsTable() {
               tab === "all" ? "bg-slate-700 text-white" : "text-slate-400 hover:text-white"
             }`}
           >
-            All Bets
+            {t.liveFeed.allBets}
           </button>
           <button
             type="button"
@@ -91,7 +93,7 @@ export function LiveBetsTable() {
               tab === "high" ? "bg-amber-500/20 text-amber-300" : "text-slate-400 hover:text-white"
             }`}
           >
-            High Rollers
+            {t.liveFeed.highRollers}
           </button>
         </div>
       </div>
@@ -100,31 +102,35 @@ export function LiveBetsTable() {
         <table className="w-full text-left text-xs">
           <thead>
             <tr className="border-b border-slate-800 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              <th className="pb-2.5">Game</th>
-              <th className="pb-2.5">Player</th>
-              <th className="pb-2.5 text-right">Wager</th>
-              <th className="pb-2.5 text-right">Multiplier</th>
-              <th className="pb-2.5 text-right">Payout</th>
+              <th className="pb-2.5">{t.liveFeed.colGame}</th>
+              <th className="pb-2.5">{t.liveFeed.colPlayer}</th>
+              <th className="pb-2.5 text-right">{t.liveFeed.colWager}</th>
+              <th className="pb-2.5 text-right">{t.liveFeed.colMultiplier}</th>
+              <th className="pb-2.5 text-right">{t.liveFeed.colPayout}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/60 font-mono">
             {visibleBets.length === 0 ? (
               <tr>
                 <td colSpan={5} className="py-8 text-center font-sans text-slate-500">
-                  No settled bets yet — jump into any game above to light up the live feed!
+                  {t.liveFeed.empty}
                 </td>
               </tr>
             ) : (
               visibleBets.slice(0, 12).map((b) => {
                 const win = b.payout > 0;
+                const href =
+                  b.gameSlug === "durak"
+                    ? "/durak"
+                    : b.gameSlug === "backgammon"
+                      ? "/backgammon"
+                      : `/games/${b.gameSlug}`;
+                const displayName = gameInfo(b.gameSlug, b.gameSlug.replace("-", " ")).name;
                 return (
                   <tr key={b.roundId} className="transition hover:bg-slate-800/30">
                     <td className="py-2.5 font-sans font-semibold capitalize">
-                      <Link
-                        href={`/games/${b.gameSlug}`}
-                        className="text-slate-200 hover:text-emerald-300"
-                      >
-                        {b.gameSlug.replace("-", " ")}
+                      <Link href={href} className="text-slate-200 hover:text-emerald-300">
+                        {displayName}
                       </Link>
                     </td>
                     <td className="py-2.5 text-slate-400">{b.username}</td>

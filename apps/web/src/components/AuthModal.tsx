@@ -1,12 +1,14 @@
 "use client";
 
 import { casinoApi } from "@/lib/apiTransport";
+import { useI18n } from "@/lib/i18n";
 import { type FormEvent, useState } from "react";
 import { NeonVaultMark } from "./BrandLogo";
 import { useCasino } from "./CasinoProvider";
 
 export function AuthModal() {
   const { authModalOpen, setAuthModalOpen, setSession, loginAsGuest } = useCasino();
+  const { t } = useI18n();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [identifier, setIdentifier] = useState("");
   const [username, setUsername] = useState("");
@@ -55,10 +57,8 @@ export function AuthModal() {
           <div className="flex items-center gap-3">
             <NeonVaultMark className="h-10 w-10 shrink-0 drop-shadow-[0_0_12px_rgba(16,185,129,0.4)]" />
             <div>
-              <h2 className="text-lg font-black text-white">Welcome to Neon Vault</h2>
-              <p className="text-xs text-slate-400">
-                Play-money casino with $1,000 starting credits
-              </p>
+              <h2 className="text-lg font-black text-white">{t.auth.welcomeTitle}</h2>
+              <p className="text-xs text-slate-400">{t.auth.welcomeSub}</p>
             </div>
           </div>
           <button
@@ -76,7 +76,7 @@ export function AuthModal() {
           onClick={() => void handleGuest()}
           className="mb-5 w-full cursor-pointer rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 py-3 text-sm font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:brightness-110 disabled:opacity-50"
         >
-          Play Instantly as Guest ($1,000 Credits)
+          {t.auth.guestCta}
         </button>
 
         <div className="mb-4 flex rounded-xl bg-slate-900 p-1">
@@ -90,7 +90,7 @@ export function AuthModal() {
               mode === "login" ? "bg-slate-700 text-white" : "text-slate-400 hover:text-white"
             }`}
           >
-            Sign In
+            {t.auth.signInTab}
           </button>
           <button
             type="button"
@@ -102,7 +102,7 @@ export function AuthModal() {
               mode === "register" ? "bg-slate-700 text-white" : "text-slate-400 hover:text-white"
             }`}
           >
-            Create Account
+            {t.auth.registerTab}
           </button>
         </div>
 
@@ -110,14 +110,14 @@ export function AuthModal() {
           {mode === "login" ? (
             <div>
               <label htmlFor="auth-id" className="mb-1 block text-xs font-semibold text-slate-300">
-                Username or Email
+                {t.auth.usernameOrEmail}
               </label>
               <input
                 id="auth-id"
                 required
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-base text-white outline-none focus:border-emerald-500 sm:text-sm"
                 placeholder="player_one"
               />
             </div>
@@ -128,14 +128,14 @@ export function AuthModal() {
                   htmlFor="auth-user"
                   className="mb-1 block text-xs font-semibold text-slate-300"
                 >
-                  Username
+                  {t.auth.username}
                 </label>
                 <input
                   id="auth-user"
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-base text-white outline-none focus:border-emerald-500 sm:text-sm"
                   placeholder="high_roller"
                 />
               </div>
@@ -144,7 +144,7 @@ export function AuthModal() {
                   htmlFor="auth-email"
                   className="mb-1 block text-xs font-semibold text-slate-300"
                 >
-                  Email
+                  {t.auth.email}
                 </label>
                 <input
                   id="auth-email"
@@ -152,7 +152,7 @@ export function AuthModal() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-base text-white outline-none focus:border-emerald-500 sm:text-sm"
                   placeholder="you@example.com"
                 />
               </div>
@@ -161,7 +161,7 @@ export function AuthModal() {
 
           <div>
             <label htmlFor="auth-pass" className="mb-1 block text-xs font-semibold text-slate-300">
-              Password
+              {t.auth.password}
             </label>
             <input
               id="auth-pass"
@@ -170,7 +170,7 @@ export function AuthModal() {
               minLength={6}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-base text-white outline-none focus:border-emerald-500 sm:text-sm"
               placeholder="••••••"
             />
           </div>
@@ -187,10 +187,10 @@ export function AuthModal() {
             className="w-full cursor-pointer rounded-xl bg-slate-100 py-2.5 text-sm font-black text-slate-950 transition hover:bg-white disabled:opacity-50"
           >
             {busy
-              ? "Please wait..."
+              ? t.auth.pleaseWait
               : mode === "login"
-                ? "Sign In"
-                : "Create Account ($1,000 Bonus)"}
+                ? t.auth.signInTab
+                : t.auth.createAccountBonus}
           </button>
         </form>
       </div>

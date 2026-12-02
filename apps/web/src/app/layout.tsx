@@ -1,12 +1,21 @@
 import { AuthModal } from "@/components/AuthModal";
-import { NeonVaultLogo } from "@/components/BrandLogo";
 import { CasinoProvider } from "@/components/CasinoProvider";
 import { ChallengeToast } from "@/components/ChallengeToast";
 import { Navbar } from "@/components/Navbar";
+import { PwaProvider } from "@/components/PwaInstallPrompt";
+import { SiteFooter } from "@/components/SiteFooter";
+import { I18nProvider } from "@/lib/i18n";
 import type { Metadata, Viewport } from "next";
-import Link from "next/link";
+import { Noto_Sans_Georgian } from "next/font/google";
 import type { ReactNode } from "react";
 import "./globals.css";
+
+const notoGeorgian = Noto_Sans_Georgian({
+  subsets: ["georgian", "latin"],
+  weight: ["400", "500", "600", "700", "800", "900"],
+  variable: "--font-georgian",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   metadataBase: new URL(
@@ -20,8 +29,16 @@ export const metadata: Metadata = {
     template: "%s | Neon Vault Casino",
   },
   description:
-    "Play 21 luxury casino originals, cascading & retro video slots, and classic VIP table games with 60fps gameplay and instant virtual play-money payouts.",
-  applicationName: "Neon Vault Casino",
+    "Play 1v1 Multiplayer Durak & Backgammon plus 21 luxury casino originals, cascading & retro video slots, and classic VIP table games.",
+  applicationName: "Neon Vault",
+  appleWebApp: {
+    capable: true,
+    title: "Neon Vault",
+    statusBarStyle: "black-translucent",
+  },
+  formatDetection: {
+    telephone: false,
+  },
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" },
@@ -34,43 +51,44 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: "Neon Vault Casino",
-    title: "Neon Vault — 21 Casino Originals, Slots & VIP Tables",
+    title: "Neon Vault — 1v1 Durak, Backgammon & 21 Casino Games",
     description:
-      "Play 21 fast-paced casino originals, 6×5 cascading & 3×3 retro slots, and classic Vegas VIP table games in one sleek vault.",
+      "Play 1v1 Multiplayer Durak & Backgammon with friends plus 21 fast-paced casino originals, video slots, and VIP tables.",
   },
   twitter: {
     card: "summary_large_image",
     title: "Neon Vault — Online Casino",
     description:
-      "21 casino originals, video slots, and classic VIP tables powered by 60fps PixiJS.",
+      "1v1 Durak & Backgammon PvP + 21 casino originals, video slots, and classic VIP tables powered by 60fps PixiJS.",
   },
 };
 
 export const viewport: Viewport = {
   themeColor: "#070b14",
   colorScheme: "dark",
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className="dark">
-      <body className="flex min-h-screen flex-col bg-[#070b14] text-slate-100 antialiased selection:bg-emerald-500/30">
-        <CasinoProvider>
-          <Navbar />
-          <main className="flex-1">{children}</main>
-          <footer className="border-t border-slate-800/80 bg-[#0b1120] py-8">
-            <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 sm:flex-row sm:px-6">
-              <Link href="/" className="transition hover:opacity-90">
-                <NeonVaultLogo size="sm" />
-              </Link>
-              <div className="text-center text-xs text-slate-500 sm:text-right">
-                <div>Neon Vault Casino • 21 Live Games • Virtual Play-Money Entertainment</div>
-              </div>
-            </div>
-          </footer>
-          <AuthModal />
-          <ChallengeToast />
-        </CasinoProvider>
+    <html lang="en" className={`dark ${notoGeorgian.variable}`}>
+      <body
+        className="flex min-h-screen flex-col bg-[#070b14] text-slate-100 antialiased selection:bg-emerald-500/30"
+        style={{ fontFamily: "var(--font-georgian), Inter, ui-sans-serif, system-ui, sans-serif" }}
+      >
+        <I18nProvider>
+          <PwaProvider>
+            <CasinoProvider>
+              <Navbar />
+              <main className="flex-1">{children}</main>
+              <SiteFooter />
+              <AuthModal />
+              <ChallengeToast />
+            </CasinoProvider>
+          </PwaProvider>
+        </I18nProvider>
       </body>
     </html>
   );

@@ -8,6 +8,7 @@ import {
   backgammonApi,
   friendsApi,
 } from "@/lib/apiTransport";
+import { formatTemplate, useI18n } from "@/lib/i18n";
 import type { BackgammonColor, BackgammonMove } from "@casino/game-backgammon/logic";
 import { formatMoney, toMinorUnits } from "@casino/game-sdk";
 import dynamic from "next/dynamic";
@@ -36,6 +37,7 @@ const STAKE_PRESETS = [10, 25, 50, 100, 250] as const;
 export function BackgammonArena() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { t } = useI18n();
   const {
     user,
     balance,
@@ -484,13 +486,13 @@ export function BackgammonArena() {
               onClick={leaveRoomView}
               className="min-h-[36px] shrink-0 cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-slate-300 hover:bg-slate-800 hover:text-white sm:px-3"
             >
-              ← Arena
+              {t.pvp.arenaBack}
             </button>
             <GameIcon slug="backgammon" className="hidden h-8 w-8 shrink-0 sm:block" />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 sm:gap-2">
                 <h1 className="truncate text-xs font-black text-white sm:text-sm">
-                  Backgammon Room
+                  {t.backgammon.roomTitle}
                 </h1>
                 <span className="shrink-0 rounded-md bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-amber-300 sm:px-2 sm:text-[10px]">
                   {activeMatch.status}
@@ -508,7 +510,7 @@ export function BackgammonArena() {
           <div className="flex shrink-0 items-center gap-2">
             <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/30 px-2.5 py-1 text-right sm:px-3.5 sm:py-1.5">
               <div className="text-[8px] font-bold uppercase tracking-widest text-emerald-400 sm:text-[9px]">
-                Match Pot
+                {t.pvp.matchPot}
               </div>
               <div className="font-mono text-xs font-black text-white sm:text-sm">
                 {formatMoney(activeMatch.wager * 2)}
@@ -533,12 +535,12 @@ export function BackgammonArena() {
           <div className="min-w-0 space-y-4">
             {/* PRE-GAME STAKE AGREEMENT LOBBY */}
             {(activeMatch.status === "invited" || activeMatch.status === "negotiating") && (
-              <div className="space-y-6 rounded-3xl border border-amber-500/30 bg-gradient-to-br from-[#121a2f] via-[#0d1424] to-[#1a120d] p-6 shadow-2xl sm:p-8">
+              <div className="space-y-6 rounded-3xl border border-amber-500/30 bg-gradient-to-br from-[#121a2f] via-[#0d1424] to-[#1a120d] p-5 shadow-2xl sm:p-8">
                 <div className="text-center">
                   <div className="text-[11px] font-black uppercase tracking-widest text-amber-400">
                     {activeMatch.status === "invited"
-                      ? "Waiting for Friend to Accept Challenge"
-                      : "Both Players In Room • Agree on Stake to Start"}
+                      ? t.backgammon.waitingFriendAccept
+                      : t.backgammon.bothInRoomAgree}
                   </div>
                   <h2 className="mt-1 text-2xl font-black text-white">
                     {activeMatch.white.username} <span className="text-amber-400">vs</span>{" "}
@@ -551,14 +553,14 @@ export function BackgammonArena() {
                   {[
                     {
                       player: activeMatch.white,
-                      colorLabel: "White Checkers (Ivory)",
+                      colorLabel: t.backgammon.whiteLabel,
                       ready: activeMatch.whiteReady,
                       score: activeMatch.whiteScore,
                       dot: "bg-amber-200 border-amber-500",
                     },
                     {
                       player: activeMatch.black,
-                      colorLabel: "Black Checkers (Obsidian)",
+                      colorLabel: t.backgammon.blackLabel,
                       ready: activeMatch.blackReady,
                       score: activeMatch.blackScore,
                       dot: "bg-slate-800 border-rose-500",
@@ -579,12 +581,12 @@ export function BackgammonArena() {
                             <span>{side.player.username}</span>
                             {side.player.id === user.id && (
                               <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-emerald-300">
-                                YOU
+                                {t.common.you}
                               </span>
                             )}
                           </div>
                           <div className="text-[11px] text-slate-400">
-                            {side.colorLabel} • ELO{" "}
+                            {side.colorLabel} • {t.pvp.elo}{" "}
                             <span className="font-mono text-amber-300">{side.player.elo}</span>
                           </div>
                         </div>
@@ -597,7 +599,7 @@ export function BackgammonArena() {
                               : "bg-slate-800 text-slate-400"
                           }`}
                         >
-                          {side.ready ? "✓ AGREED & READY" : "Choosing Stake..."}
+                          {side.ready ? t.backgammon.agreedReady : t.backgammon.choosingStake}
                         </div>
                       </div>
                     </div>
@@ -609,14 +611,12 @@ export function BackgammonArena() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <div className="text-xs font-black uppercase tracking-wider text-slate-300">
-                        Agreed Stake Per Player (Default $50)
+                        {t.backgammon.agreedStakeTitle}
                       </div>
                       <div className="text-[11px] text-slate-400">
-                        Winner takes the full{" "}
-                        <span className="font-mono font-bold text-emerald-400">
-                          {formatMoney(activeMatch.wager * 2)}
-                        </span>{" "}
-                        pot (0% house rake). Changing the stake resets Ready status.
+                        {formatTemplate(t.backgammon.agreedStakeSub, {
+                          pot: formatMoney(activeMatch.wager * 2),
+                        })}
                       </div>
                     </div>
                     <div className="font-mono text-2xl font-black text-amber-300">
@@ -713,7 +713,7 @@ export function BackgammonArena() {
                         type="button"
                         disabled={busy || balance < activeMatch.wager}
                         onClick={() => void handleToggleReady(!myReady)}
-                        className={`cursor-pointer rounded-xl px-8 py-3.5 text-sm font-black uppercase tracking-wider transition disabled:opacity-50 ${
+                        className={`cursor-pointer rounded-xl px-6 py-3.5 text-sm font-black uppercase tracking-wider transition disabled:opacity-50 sm:px-8 ${
                           myReady
                             ? "border border-emerald-400/50 bg-emerald-950/50 text-emerald-300 hover:bg-emerald-950"
                             : "bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/25 hover:bg-emerald-400"
@@ -721,9 +721,9 @@ export function BackgammonArena() {
                       >
                         {myReady
                           ? oppReady
-                            ? "Starting Game..."
-                            : `✓ Ready — Waiting for ${opp.username}... (Click to Cancel)`
-                          : `Agree on ${formatMoney(activeMatch.wager)} & Ready Up`}
+                            ? t.common.loading
+                            : `${t.pvp.readyWaiting} ${opp.username}...`
+                          : `${t.pvp.agreeReadyPrefix} ${formatMoney(activeMatch.wager)} ${t.pvp.agreeReadySuffix}`}
                       </button>
                       <button
                         type="button"
@@ -731,7 +731,7 @@ export function BackgammonArena() {
                         onClick={() => void handleFinishSeries()}
                         className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-5 py-3.5 text-xs font-bold text-slate-300 hover:bg-slate-800"
                       >
-                        Leave Room
+                        {t.pvp.leaveRoom}
                       </button>
                     </>
                   )}
@@ -772,17 +772,17 @@ export function BackgammonArena() {
                   <div className="col-span-2 order-first flex flex-col items-center justify-center rounded-2xl border border-slate-800 bg-[#0d1424] px-3 py-2 text-center md:order-none md:col-span-1">
                     {activeMatch.status === "finished" ? (
                       <div className="text-xs font-black uppercase tracking-wider text-amber-300">
-                        🏆 {winnerName} Wins {formatMoney(activeMatch.wager * 2)}!
+                        🏆 {winnerName} • {formatMoney(activeMatch.wager * 2)}
                       </div>
                     ) : isMyTurn ? (
                       <div className="text-xs font-black uppercase tracking-wider text-emerald-400">
                         {canRoll
-                          ? "⚡ Your Turn — Roll Dice!"
-                          : `⚡ Your Turn — Move (${board?.remainingDice.join(", ")})`}
+                          ? t.backgammon.yourTurnRoll
+                          : `${t.backgammon.yourTurnMove} (${board?.remainingDice.join(", ")})`}
                       </div>
                     ) : (
                       <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                        ⏳ Waiting for {opp.username}...
+                        {t.backgammon.waitingForTurn} {opp.username}...
                       </div>
                     )}
                     {board?.turnNotice && (
@@ -840,23 +840,29 @@ export function BackgammonArena() {
                               : ""}
                           </div>
                           <h3 className="mt-1 text-2xl font-black text-white">
-                            {iWon ? "You Won!" : `${winnerName} Won!`}
+                            {iWon
+                              ? t.backgammon.youWon
+                              : formatTemplate(t.backgammon.opponentWon, { name: winnerName })}
                           </h3>
                           <p className="mt-1 font-mono text-sm font-bold text-emerald-400">
                             {iWon
-                              ? `+${formatMoney(activeMatch.wager * 2)} Pot Credited`
-                              : `Lost ${formatMoney(activeMatch.wager)} Stake`}
+                              ? formatTemplate(t.backgammon.potCredited, {
+                                  pot: formatMoney(activeMatch.wager * 2),
+                                })
+                              : formatTemplate(t.backgammon.lostStake, {
+                                  stake: formatMoney(activeMatch.wager),
+                                })}
                           </p>
                         </div>
 
                         <div className="rounded-2xl border border-slate-800 bg-slate-900/80 px-4 py-3 font-mono text-sm font-black text-white">
-                          Series: {activeMatch.white.username} {activeMatch.whiteScore} –{" "}
+                          {activeMatch.white.username} {activeMatch.whiteScore} –{" "}
                           {activeMatch.blackScore} {activeMatch.black.username}
                         </div>
 
                         {oppRematch && !myRematch && (
                           <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/40 px-3 py-2 text-xs font-bold text-emerald-300">
-                            {opp.username} wants a rematch! Click Retry to play again.
+                            {formatTemplate(t.backgammon.wantsRematch, { name: opp.username })}
                           </div>
                         )}
 
@@ -865,17 +871,17 @@ export function BackgammonArena() {
                             type="button"
                             disabled={busy || myRematch}
                             onClick={() => void handleRematch()}
-                            className="cursor-pointer rounded-xl bg-emerald-500 py-3 text-sm font-black uppercase tracking-wider text-slate-950 transition hover:bg-emerald-400 disabled:opacity-60"
+                            className="cursor-pointer rounded-xl bg-emerald-500 py-3 text-xs font-black uppercase tracking-wider text-slate-950 transition hover:bg-emerald-400 disabled:opacity-60 sm:text-sm"
                           >
-                            {myRematch ? "Waiting..." : "🔄 Retry (Rematch)"}
+                            {myRematch ? t.pvp.waitingBadge : t.pvp.retryRematch}
                           </button>
                           <button
                             type="button"
                             disabled={busy}
                             onClick={() => void handleFinishSeries()}
-                            className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 py-3 text-sm font-black uppercase tracking-wider text-white transition hover:bg-slate-700 disabled:opacity-50"
+                            className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 py-3 text-xs font-black uppercase tracking-wider text-white transition hover:bg-slate-700 disabled:opacity-50 sm:text-sm"
                           >
-                            🏁 Finish
+                            {t.pvp.finishShort}
                           </button>
                         </div>
                       </div>
@@ -888,10 +894,10 @@ export function BackgammonArena() {
                   <div className="flex flex-col gap-3 rounded-2xl border border-slate-800 bg-[#0d1424] px-3.5 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5 sm:py-3.5">
                     <div className="text-xs text-slate-400">
                       {canRoll
-                        ? "Tap Roll Dice to start your turn."
+                        ? t.backgammon.tapToRoll
                         : isMyTurn
-                          ? "Tap any green-highlighted checker, then tap a highlighted point or tray to move."
-                          : `Watching ${opp.username}'s move live...`}
+                          ? t.backgammon.tapToMove
+                          : formatTemplate(t.backgammon.watchingLive, { name: opp.username })}
                     </div>
                     <div className="flex items-center gap-2">
                       {canRoll && (
@@ -901,7 +907,7 @@ export function BackgammonArena() {
                           onClick={() => void handleRollDice()}
                           className="min-h-[44px] flex-1 cursor-pointer rounded-xl bg-emerald-500 px-5 py-2.5 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-emerald-400 active:scale-[0.98] disabled:opacity-50 sm:flex-none"
                         >
-                          🎲 Roll Dice
+                          {t.backgammon.rollDice}
                         </button>
                       )}
                       <button
@@ -910,7 +916,7 @@ export function BackgammonArena() {
                         onClick={() => void handleForfeit()}
                         className="min-h-[44px] cursor-pointer rounded-xl border border-rose-500/40 bg-rose-950/30 px-4 py-2.5 text-xs font-bold text-rose-300 hover:bg-rose-950/50 disabled:opacity-40"
                       >
-                        Resign
+                        {t.pvp.resign}
                       </button>
                     </div>
                   </div>
@@ -922,19 +928,19 @@ export function BackgammonArena() {
               <div className="rounded-3xl border border-slate-800 bg-[#0d1424] p-8 text-center">
                 <h3 className="text-xl font-black text-white">
                   {activeMatch.status === "declined"
-                    ? "Challenge Declined"
-                    : "Match Series Finished"}
+                    ? t.backgammon.challengeDeclined
+                    : t.backgammon.seriesFinished}
                 </h3>
                 <p className="mt-2 text-xs text-slate-400">
-                  Final Series Score: {activeMatch.white.username} {activeMatch.whiteScore} –{" "}
-                  {activeMatch.blackScore} {activeMatch.black.username}
+                  {activeMatch.white.username} {activeMatch.whiteScore} – {activeMatch.blackScore}{" "}
+                  {activeMatch.black.username}
                 </p>
                 <button
                   type="button"
                   onClick={leaveRoomView}
                   className="mt-5 cursor-pointer rounded-xl bg-emerald-500 px-6 py-2.5 text-xs font-black uppercase text-slate-950 hover:bg-emerald-400"
                 >
-                  Back to Backgammon Arena
+                  {t.backgammon.backToArena}
                 </button>
               </div>
             )}
@@ -965,13 +971,10 @@ export function BackgammonArena() {
             <GameIcon slug="backgammon" className="h-14 w-14 shrink-0" />
             <div>
               <div className="text-[10px] font-black uppercase tracking-widest text-amber-400">
-                1v1 Real-Time Multiplayer • 0% House Rake
+                {t.backgammon.eyebrow}
               </div>
-              <h1 className="text-2xl font-black text-white sm:text-3xl">Backgammon PvP Arena</h1>
-              <p className="mt-0.5 text-xs text-slate-300">
-                Add friends, send live challenges, agree on stakes (default $50), play live, rematch
-                instantly, and climb the ELO leaderboard.
-              </p>
+              <h1 className="text-2xl font-black text-white sm:text-3xl">{t.backgammon.title}</h1>
+              <p className="mt-0.5 text-xs text-slate-300">{t.backgammon.subtitle}</p>
             </div>
           </div>
 
@@ -986,11 +989,9 @@ export function BackgammonArena() {
               className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900/90 px-4 py-2.5 text-left transition hover:border-emerald-500/50"
             >
               <div className="text-[9px] font-bold uppercase tracking-widest text-slate-400">
-                Your Friend Tag (Click to Copy)
+                {copiedName ? t.pvp.copiedFriendTag : t.pvp.copyFriendTag}
               </div>
-              <div className="font-mono text-sm font-black text-emerald-300">
-                {copiedName ? "✓ Copied!" : user.username}
-              </div>
+              <div className="font-mono text-sm font-black text-emerald-300">{user.username}</div>
             </button>
           ) : (
             <div className="flex gap-2">
@@ -999,14 +1000,14 @@ export function BackgammonArena() {
                 onClick={() => void loginAsGuest()}
                 className="cursor-pointer rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-black text-slate-950 hover:bg-emerald-400"
               >
-                Instant Guest ($1,000)
+                {t.account.guestBtn}
               </button>
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
                 className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-800"
               >
-                Sign In
+                {t.common.signIn}
               </button>
             </div>
           )}
@@ -1018,17 +1019,17 @@ export function BackgammonArena() {
             [
               {
                 id: "play",
-                label: "Play & Challenges",
+                label: t.pvp.tabPlay,
                 badge: incomingInvites.length,
               },
               {
                 id: "friends",
-                label: `Friends (${friends.length})`,
+                label: `${t.pvp.tabFriends} (${friends.length})`,
                 badge: incomingReqs.length,
               },
               {
                 id: "leaderboard",
-                label: "Leaderboard",
+                label: t.pvp.tabLeaderboard,
                 badge: 0,
               },
             ] as const
@@ -1073,17 +1074,14 @@ export function BackgammonArena() {
         <div className="space-y-6">
           {!user ? (
             <div className="rounded-2xl border border-slate-800 bg-[#0d1424] p-8 text-center">
-              <h2 className="text-lg font-black text-white">Sign in to challenge friends</h2>
-              <p className="mt-1 text-xs text-slate-400">
-                Start with a 1-click Guest session ($1,000 credits) or sign in to add friends and
-                play Backgammon PvP.
-              </p>
+              <h2 className="text-lg font-black text-white">{t.backgammon.signInTitle}</h2>
+              <p className="mt-1 text-xs text-slate-400">{t.backgammon.signInSub}</p>
               <button
                 type="button"
                 onClick={() => void loginAsGuest()}
                 className="mt-4 cursor-pointer rounded-xl bg-emerald-500 px-6 py-2.5 text-xs font-black text-slate-950 hover:bg-emerald-400"
               >
-                Start Instant Guest ($1,000)
+                {t.account.guestBtn}
               </button>
             </div>
           ) : (
@@ -1092,7 +1090,7 @@ export function BackgammonArena() {
               {incomingInvites.length > 0 && (
                 <div className="space-y-3 rounded-2xl border border-amber-400/40 bg-amber-950/20 p-5">
                   <div className="text-xs font-black uppercase tracking-wider text-amber-300">
-                    Incoming Game Challenges ({incomingInvites.length})
+                    {t.backgammon.incomingChallenges} ({incomingInvites.length})
                   </div>
                   <div className="space-y-2">
                     {incomingInvites.map((m) => (
@@ -1104,11 +1102,11 @@ export function BackgammonArena() {
                           <div className="text-sm font-black text-white">
                             {m.white.username}{" "}
                             <span className="font-mono text-xs text-amber-300">
-                              (ELO {m.white.elo})
+                              ({t.pvp.elo} {m.white.elo})
                             </span>
                           </div>
                           <div className="text-xs text-slate-400">
-                            Proposed stake:{" "}
+                            {t.toast.proposedStake}{" "}
                             <span className="font-mono font-bold text-emerald-300">
                               {formatMoney(m.wager)}
                             </span>
@@ -1121,7 +1119,7 @@ export function BackgammonArena() {
                             onClick={() => void handleAcceptInvite(m.id)}
                             className="cursor-pointer rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950 hover:bg-emerald-400"
                           >
-                            Accept & Enter Room
+                            {t.pvp.acceptEnterRoom}
                           </button>
                           <button
                             type="button"
@@ -1129,7 +1127,7 @@ export function BackgammonArena() {
                             onClick={() => void handleDeclineInvite(m.id)}
                             className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-300 hover:bg-slate-700"
                           >
-                            Decline
+                            {t.common.decline}
                           </button>
                         </div>
                       </div>
@@ -1142,7 +1140,7 @@ export function BackgammonArena() {
               {activeRooms.length > 0 && (
                 <div className="space-y-3 rounded-2xl border border-slate-800 bg-[#0d1424] p-5">
                   <div className="text-xs font-black uppercase tracking-wider text-slate-300">
-                    Your Active Match Rooms
+                    {t.pvp.activeRooms}
                   </div>
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                     {activeRooms.map((m) => {
@@ -1150,25 +1148,25 @@ export function BackgammonArena() {
                       return (
                         <div
                           key={m.id}
-                          className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/80 p-4"
+                          className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/80 p-4"
                         >
-                          <div>
+                          <div className="min-w-0">
                             <div className="flex items-center gap-2 text-sm font-black text-white">
-                              <span>vs {opp.username}</span>
-                              <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] uppercase text-emerald-300">
+                              <span className="truncate">vs {opp.username}</span>
+                              <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] uppercase text-emerald-300">
                                 {m.status}
                               </span>
                             </div>
                             <div className="mt-0.5 font-mono text-xs text-slate-400">
-                              Stake {formatMoney(m.wager)} • Score {m.whiteScore}–{m.blackScore}
+                              {formatMoney(m.wager)} • {m.whiteScore}–{m.blackScore}
                             </div>
                           </div>
                           <button
                             type="button"
                             onClick={() => openMatchRoom(m)}
-                            className="cursor-pointer rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950 hover:bg-amber-300"
+                            className="shrink-0 cursor-pointer rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950 hover:bg-amber-300"
                           >
-                            Enter Room →
+                            {t.pvp.enterRoom}
                           </button>
                         </div>
                       );
@@ -1182,33 +1180,30 @@ export function BackgammonArena() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-xs font-black uppercase tracking-wider text-white">
-                      Challenge a Friend (Default $50 Stake)
+                      {t.backgammon.challengeFriendTitle}
                     </div>
-                    <div className="text-xs text-slate-400">
-                      Pick any friend below to send a live match invite — you can adjust the stake
-                      together in the room.
-                    </div>
+                    <div className="text-xs text-slate-400">{t.backgammon.challengeFriendSub}</div>
                   </div>
                   <button
                     type="button"
                     onClick={() => setTab("friends")}
                     className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-bold text-emerald-300 hover:bg-slate-800"
                   >
-                    + Add Friends
+                    {t.pvp.addFriendsBtn}
                   </button>
                 </div>
 
                 {friends.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-slate-700 p-6 text-center text-xs text-slate-400">
-                    You don&apos;t have any friends added yet. Go to the{" "}
+                    {t.pvp.noFriendsCtaPrefix}{" "}
                     <button
                       type="button"
                       onClick={() => setTab("friends")}
                       className="cursor-pointer font-bold text-emerald-400 underline"
                     >
-                      Friends tab
+                      {t.pvp.noFriendsCtaLink}
                     </button>{" "}
-                    to search players by username and send a friend request first!
+                    {t.pvp.noFriendsCtaSuffix}
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -1227,7 +1222,7 @@ export function BackgammonArena() {
                             <span className="truncate">{f.username}</span>
                           </div>
                           <div className="mt-0.5 font-mono text-[11px] text-slate-400">
-                            ELO {f.elo} • {f.wins}W–{f.losses}L
+                            {t.pvp.elo} {f.elo} • {f.wins}W–{f.losses}L
                           </div>
                         </div>
                         <button
@@ -1236,7 +1231,7 @@ export function BackgammonArena() {
                           onClick={() => void handleChallengeFriend(f.userId, 5000)}
                           className="cursor-pointer rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950 transition hover:bg-amber-300 disabled:opacity-50"
                         >
-                          Challenge $50
+                          {t.pvp.challenge50}
                         </button>
                       </div>
                     ))}
@@ -1253,7 +1248,7 @@ export function BackgammonArena() {
         <div className="space-y-6">
           {!user ? (
             <div className="rounded-2xl border border-slate-800 bg-[#0d1424] p-8 text-center text-xs text-slate-400">
-              Sign in or start a Guest session to add friends.
+              {t.backgammon.signInTitle}
             </div>
           ) : (
             <>
@@ -1261,7 +1256,7 @@ export function BackgammonArena() {
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <div className="space-y-3 rounded-2xl border border-slate-800 bg-[#0d1424] p-5">
                   <div className="text-xs font-black uppercase tracking-wider text-white">
-                    Add Friend by Exact Username
+                    {t.pvp.addFriend}
                   </div>
                   <form
                     onSubmit={(e) => {
@@ -1273,29 +1268,29 @@ export function BackgammonArena() {
                     <input
                       value={directUsername}
                       onChange={(e) => setDirectUsername(e.target.value)}
-                      placeholder="e.g. guest_a1b2c3d4"
-                      className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-xs text-white outline-none focus:border-emerald-400"
+                      placeholder="guest_a1b2c3d4"
+                      className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-base text-white outline-none focus:border-emerald-400 sm:text-xs"
                     />
                     <button
                       type="submit"
                       disabled={busy || !directUsername.trim()}
                       className="cursor-pointer rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-black text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
                     >
-                      Send Request
+                      {t.pvp.addFriend}
                     </button>
                   </form>
                 </div>
 
                 <div className="space-y-3 rounded-2xl border border-slate-800 bg-[#0d1424] p-5">
                   <div className="text-xs font-black uppercase tracking-wider text-white">
-                    Discover Players
+                    {t.pvp.findAddFriends}
                   </div>
                   <input
                     type="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search player usernames..."
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-white outline-none focus:border-emerald-400"
+                    placeholder={t.pvp.searchUserPlaceholder}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-base text-white outline-none focus:border-emerald-400 sm:text-xs"
                   />
                   <div className="max-h-48 space-y-1.5 overflow-y-auto">
                     {searchResults.map((p) => (
@@ -1310,7 +1305,9 @@ export function BackgammonArena() {
                             }`}
                           />
                           <span className="font-bold text-white">{p.username}</span>
-                          <span className="font-mono text-[10px] text-amber-300">ELO {p.elo}</span>
+                          <span className="font-mono text-[10px] text-amber-300">
+                            {t.pvp.elo} {p.elo}
+                          </span>
                         </div>
                         {p.relation === "friends" ? (
                           <button
@@ -1318,7 +1315,7 @@ export function BackgammonArena() {
                             onClick={() => void handleChallengeFriend(p.userId, 5000)}
                             className="cursor-pointer rounded-lg bg-amber-400 px-2.5 py-1 text-[11px] font-black text-slate-950 hover:bg-amber-300"
                           >
-                            Challenge
+                            {t.pvp.challenge50}
                           </button>
                         ) : p.relation === "incoming" && p.friendshipId ? (
                           <button
@@ -1326,10 +1323,12 @@ export function BackgammonArena() {
                             onClick={() => void handleAcceptFriend(p.friendshipId!)}
                             className="cursor-pointer rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-black text-slate-950"
                           >
-                            Accept
+                            {t.common.accept}
                           </button>
                         ) : p.relation === "outgoing" ? (
-                          <span className="font-mono text-[10px] text-slate-400">Pending</span>
+                          <span className="font-mono text-[10px] text-slate-400">
+                            {t.pvp.requestSent}
+                          </span>
                         ) : (
                           <button
                             type="button"
@@ -1337,7 +1336,7 @@ export function BackgammonArena() {
                             onClick={() => void handleSendFriendRequest(p.username)}
                             className="cursor-pointer rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/25"
                           >
-                            + Add
+                            + {t.pvp.addFriend}
                           </button>
                         )}
                       </div>
@@ -1352,7 +1351,7 @@ export function BackgammonArena() {
                   {incomingReqs.length > 0 && (
                     <div className="space-y-2 rounded-2xl border border-emerald-500/30 bg-emerald-950/15 p-4">
                       <div className="text-xs font-black uppercase tracking-wider text-emerald-300">
-                        Incoming Requests ({incomingReqs.length})
+                        {t.pvp.incomingFriendReqs} ({incomingReqs.length})
                       </div>
                       {incomingReqs.map((r) => (
                         <div
@@ -1366,14 +1365,14 @@ export function BackgammonArena() {
                               onClick={() => void handleAcceptFriend(r.friendshipId)}
                               className="cursor-pointer rounded-lg bg-emerald-500 px-3 py-1 text-xs font-black text-slate-950"
                             >
-                              Accept
+                              {t.common.accept}
                             </button>
                             <button
                               type="button"
                               onClick={() => void handleDeclineFriend(r.friendshipId)}
                               className="cursor-pointer rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-bold text-slate-400 hover:text-white"
                             >
-                              Decline
+                              {t.common.decline}
                             </button>
                           </div>
                         </div>
@@ -1384,7 +1383,7 @@ export function BackgammonArena() {
                   {outgoingReqs.length > 0 && (
                     <div className="space-y-2 rounded-2xl border border-slate-800 bg-[#0d1424] p-4">
                       <div className="text-xs font-black uppercase tracking-wider text-slate-400">
-                        Sent Requests ({outgoingReqs.length})
+                        {t.pvp.sentRequests} ({outgoingReqs.length})
                       </div>
                       {outgoingReqs.map((r) => (
                         <div
@@ -1397,7 +1396,7 @@ export function BackgammonArena() {
                             onClick={() => void handleDeclineFriend(r.friendshipId)}
                             className="cursor-pointer rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] font-bold text-slate-400 hover:text-white"
                           >
-                            Cancel
+                            {t.common.remove}
                           </button>
                         </div>
                       ))}
@@ -1409,12 +1408,10 @@ export function BackgammonArena() {
               {/* Friends List */}
               <div className="space-y-3 rounded-2xl border border-slate-800 bg-[#0d1424] p-5">
                 <div className="text-xs font-black uppercase tracking-wider text-white">
-                  Your Friends ({friends.length})
+                  {t.pvp.yourFriends} ({friends.length})
                 </div>
                 {friends.length === 0 ? (
-                  <p className="text-xs text-slate-400">
-                    No friends yet — search a player above or share your username!
-                  </p>
+                  <p className="text-xs text-slate-400">{t.pvp.noFriendsYet}</p>
                 ) : (
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                     {friends.map((f) => (
@@ -1431,11 +1428,11 @@ export function BackgammonArena() {
                             />
                             <span>{f.username}</span>
                             <span className="text-[10px] font-semibold text-slate-400">
-                              {f.online ? "Online" : "Offline"}
+                              {f.online ? t.common.online : t.common.offline}
                             </span>
                           </div>
                           <div className="mt-0.5 font-mono text-[11px] text-slate-400">
-                            ELO {f.elo} • {f.wins}W – {f.losses}L
+                            {t.pvp.elo} {f.elo} • {f.wins}W – {f.losses}L
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
@@ -1444,7 +1441,7 @@ export function BackgammonArena() {
                             onClick={() => void handleChallengeFriend(f.userId, 5000)}
                             className="cursor-pointer rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950 hover:bg-amber-300"
                           >
-                            Play ($50)
+                            {t.pvp.challenge50}
                           </button>
                           <button
                             type="button"
@@ -1522,34 +1519,31 @@ export function BackgammonArena() {
           <div className="overflow-hidden rounded-2xl border border-slate-800 bg-[#0d1424]">
             <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
               <div className="text-xs font-black uppercase tracking-wider text-white">
-                Backgammon Player Rankings (ELO)
+                {t.backgammon.rankingsTitle}
               </div>
               <button
                 type="button"
                 onClick={() => void loadHubData()}
                 className="cursor-pointer rounded-lg border border-slate-700 bg-slate-900 px-3 py-1 text-[11px] font-bold text-slate-300 hover:text-white"
               >
-                Refresh
+                {t.common.refresh}
               </button>
             </div>
 
             {leaderboard.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-400">
-                No ranked Backgammon matches completed yet — challenge a friend to claim #1 on the
-                leaderboard!
-              </div>
+              <div className="p-8 text-center text-xs text-slate-400">{t.pvp.noRankedGames}</div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-slate-800/80 bg-slate-950/60 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                     <tr>
-                      <th className="px-4 py-3">Rank</th>
-                      <th className="px-4 py-3">Player</th>
-                      <th className="px-4 py-3 text-right">ELO</th>
-                      <th className="px-4 py-3 text-right">W – L</th>
-                      <th className="px-4 py-3 text-right">Win %</th>
-                      <th className="px-4 py-3 text-right">Streak</th>
-                      <th className="px-4 py-3 text-right">Net Profit</th>
+                      <th className="px-4 py-3">{t.pvp.rank}</th>
+                      <th className="px-4 py-3">{t.pvp.player}</th>
+                      <th className="px-4 py-3 text-right">{t.pvp.elo}</th>
+                      <th className="px-4 py-3 text-right">{t.pvp.record}</th>
+                      <th className="px-4 py-3 text-right">{t.pvp.winPct}</th>
+                      <th className="px-4 py-3 text-right">{t.pvp.streak}</th>
+                      <th className="px-4 py-3 text-right">{t.pvp.netProfit}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/60 font-mono">
@@ -1575,7 +1569,7 @@ export function BackgammonArena() {
                               <span>{row.username}</span>
                               {isMe && (
                                 <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
-                                  YOU
+                                  {t.common.you}
                                 </span>
                               )}
                             </span>

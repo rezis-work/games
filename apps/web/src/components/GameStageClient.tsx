@@ -1,10 +1,11 @@
 "use client";
 
 import { CASINO_CATALOG, type CatalogGame } from "@/lib/catalog";
+import { translateSoloUiText, useI18n } from "@/lib/i18n";
 import { type RoundOutcome, formatMoney } from "@casino/game-sdk";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useCasino } from "./CasinoProvider";
 import { GameIcon } from "./GameIcon";
 import { LiveBetsTable } from "./LiveBetsTable";
@@ -102,7 +103,38 @@ const VideoPokerPanel = dynamic(
 
 export function GameStageClient({ game }: { game: CatalogGame }) {
   const { user, transport, muted, loginAsGuest, setAuthModalOpen } = useCasino();
+  const { locale, t, gameInfo } = useI18n();
   const [sessionBets, setSessionBets] = useState<RoundOutcome[]>([]);
+  const stageWrapRef = useRef<HTMLDivElement | null>(null);
+  const originalTextMapRef = useRef<WeakMap<Text, string>>(new WeakMap());
+  const currentGame = gameInfo(game.slug, game.name, game.tagline);
+
+  useEffect(() => {
+    const root = stageWrapRef.current;
+    if (!root) return;
+    const originals = originalTextMapRef.current;
+
+    const applyTree = () => {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let node = walker.nextNode() as Text | null;
+      while (node) {
+        if (!originals.has(node)) {
+          originals.set(node, node.nodeValue ?? "");
+        }
+        const orig = originals.get(node) ?? "";
+        const desired = locale === "ka" ? translateSoloUiText(orig) : orig;
+        if (node.nodeValue !== desired) {
+          node.nodeValue = desired;
+        }
+        node = walker.nextNode() as Text | null;
+      }
+    };
+
+    applyTree();
+    const observer = new MutationObserver(() => applyTree());
+    observer.observe(root, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [locale]);
 
   const handleRound = useCallback((round: RoundOutcome) => {
     if (round.status !== "active") {
@@ -170,12 +202,8 @@ export function GameStageClient({ game }: { game: CatalogGame }) {
       {!user && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-950/25 px-5 py-3.5">
           <div>
-            <div className="text-sm font-bold text-emerald-200">
-              Sign in or start a 1-click Guest session to place bets
-            </div>
-            <div className="text-xs text-slate-400">
-              Every player starts with $1,000.00 play-money credits.
-            </div>
+            <div className="text-sm font-bold text-emerald-200">{t.gameStage.guestBannerTitle}</div>
+            <div className="text-xs text-slate-400">{t.gameStage.guestBannerSub}</div>
           </div>
           <div className="flex gap-2">
             <button
@@ -183,14 +211,14 @@ export function GameStageClient({ game }: { game: CatalogGame }) {
               onClick={() => void loginAsGuest()}
               className="cursor-pointer rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950 hover:bg-emerald-400"
             >
-              Instant Guest ($1,000)
+              {t.account.guestBtn}
             </button>
             <button
               type="button"
               onClick={() => setAuthModalOpen(true)}
               className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
             >
-              Sign In
+              {t.common.signIn}
             </button>
           </div>
         </div>
@@ -200,10 +228,12 @@ export function GameStageClient({ game }: { game: CatalogGame }) {
         {/* Quick Game Switcher Sidebar */}
         <aside className="hidden space-y-1.5 rounded-2xl border border-slate-800/80 bg-[#0d1424] p-3 lg:block">
           <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-widest text-slate-400">
-            All {CASINO_CATALOG.length} Games
+            {t.gameStage.allGamesCountPrefix} {CASINO_CATALOG.length}{" "}
+            {t.gameStage.allGamesCountSuffix}
           </div>
           {CASINO_CATALOG.map((item) => {
             const active = item.slug === game.slug;
+            const locItem = gameInfo(item.slug, item.name, item.tagline);
             return (
               <Link
                 key={item.slug}
@@ -216,7 +246,7 @@ export function GameStageClient({ game }: { game: CatalogGame }) {
               >
                 <span className="flex items-center gap-2 truncate">
                   <GameIcon slug={item.slug} className="h-5 w-5 shrink-0" />
-                  <span className="truncate">{item.name}</span>
+                  <span className="truncate">{locItem.name}</span>
                 </span>
                 <span className="font-mono text-[10px] text-slate-400">
                   {(item.rtp * 100).toFixed(1)}%
@@ -236,29 +266,29 @@ export function GameStageClient({ game }: { game: CatalogGame }) {
               </span>
               <div>
                 <div className="flex items-center gap-2">
-                  <h1 className="text-base font-black text-white">{game.name}</h1>
+                  <h1 className="text-base font-black text-white">{currentGame.name}</h1>
                   <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
                     {(game.rtp * 100).toFixed(2)}% RTP
                   </span>
                 </div>
-                <p className="text-xs text-slate-400">{game.tagline}</p>
+                <p className="text-xs text-slate-400">{currentGame.tagline}</p>
               </div>
             </div>
 
             <div className="flex items-center gap-2">
               <span className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 font-mono text-[11px] font-semibold text-amber-300">
-                Max Win {game.maxPayoutMultiplier.toLocaleString()}x
+                {t.gameStage.maxWin} {game.maxPayoutMultiplier.toLocaleString()}x
               </span>
             </div>
           </div>
 
-          {renderGame()}
+          <div ref={stageWrapRef}>{renderGame()}</div>
 
           {/* Recent Session Rounds */}
           {sessionBets.length > 0 && (
             <div className="rounded-2xl border border-slate-800/80 bg-[#0d1424] p-4">
               <div className="mb-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Your Recent Plays
+                {t.gameStage.recentPlays}
               </div>
               <div className="flex flex-wrap gap-2">
                 {sessionBets.map((b) => {

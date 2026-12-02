@@ -8,6 +8,7 @@ import {
   durakApi,
   friendsApi,
 } from "@/lib/apiTransport";
+import { formatTemplate, useI18n } from "@/lib/i18n";
 import {
   DEFAULT_DURAK_WAGER,
   type DurakAction,
@@ -29,6 +30,7 @@ const STAKE_PRESETS = [1000, 2500, 5000, 10_000, 25_000, 50_000]; // $10 .. $500
 export function DurakArena() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { t } = useI18n();
   const {
     user,
     balance,
@@ -459,16 +461,18 @@ export function DurakArena() {
               onClick={leaveMatchRoom}
               className="min-h-[36px] shrink-0 cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-slate-300 hover:bg-slate-800 hover:text-white sm:px-3"
             >
-              ← Arena
+              {t.pvp.arenaBack}
             </button>
             <GameIcon slug="durak" className="hidden h-8 w-8 shrink-0 sm:block" />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 sm:gap-2">
                 <h1 className="truncate text-xs font-black text-white sm:text-sm">
-                  Durak PvP Room
+                  {t.durak.roomTitle}
                 </h1>
                 <span className="shrink-0 rounded-md bg-rose-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-rose-300 sm:px-2 sm:text-[10px]">
-                  {activeMatch.variant === "perevodnoy" ? "Perevodnoy" : "Podkidnoy"}
+                  {activeMatch.variant === "perevodnoy"
+                    ? t.durak.perevodnoyTitle.split(" ")[0]
+                    : t.durak.podkidnoyTitle.split(" ")[0]}
                 </span>
               </div>
               <div className="truncate font-mono text-[10px] text-slate-400 sm:text-[11px]">
@@ -486,7 +490,7 @@ export function DurakArena() {
           <div className="flex shrink-0 items-center gap-2">
             <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/40 px-2.5 py-1 text-right sm:px-3 sm:py-1.5">
               <div className="text-[8px] font-bold uppercase tracking-widest text-emerald-300/80 sm:text-[9px]">
-                Pot (0% Rake)
+                {t.pvp.potNoRake}
               </div>
               <div className="font-mono text-xs font-black text-emerald-400 sm:text-sm">
                 {formatMoney(pot)}
@@ -544,7 +548,7 @@ export function DurakArena() {
                         </span>
                         {isMe && (
                           <span className="rounded bg-emerald-500/20 px-1 py-0.5 text-[8px] font-black text-emerald-300 sm:px-1.5 sm:text-[9px]">
-                            YOU
+                            {t.common.you}
                           </span>
                         )}
                         {role && (
@@ -555,12 +559,12 @@ export function DurakArena() {
                                 : "bg-sky-400/20 text-sky-300"
                             }`}
                           >
-                            {role}
+                            {role === "ATTACKER" ? t.durak.attacker : t.durak.defender}
                           </span>
                         )}
                       </div>
                       <div className="font-mono text-[10px] text-slate-400 sm:text-[11px]">
-                        {seat.elo} ELO • {seat.score}W
+                        {seat.elo} {t.pvp.elo} • {seat.score}W
                       </div>
                     </div>
                   </div>
@@ -573,7 +577,7 @@ export function DurakArena() {
                           : "bg-slate-800 text-slate-400"
                       }`}
                     >
-                      {seat.ready ? "✓ READY" : "Waiting"}
+                      {seat.ready ? t.pvp.readyBadge : t.pvp.waitingBadge}
                     </span>
                   )}
                 </div>
@@ -589,18 +593,18 @@ export function DurakArena() {
                 {isP1 ? (
                   <>
                     <h2 className="text-xl font-black text-white">
-                      Waiting for {opp.username} to accept your Durak challenge...
+                      {formatTemplate(t.durak.waitingAccept, { name: opp.username })}
                     </h2>
                     <p className="mt-2 text-xs text-slate-400">
-                      Proposed Stake:{" "}
+                      {t.toast.proposedStake}{" "}
                       <span className="font-mono font-bold text-emerald-400">
                         {formatMoney(activeMatch.wager)}
                       </span>{" "}
-                      • Rules:{" "}
+                      •{" "}
                       <span className="font-bold text-rose-300">
                         {activeMatch.variant === "perevodnoy"
-                          ? "Perevodnoy (Transfer)"
-                          : "Podkidnoy (Throw-in)"}
+                          ? t.durak.perevodnoyTitle
+                          : t.durak.podkidnoyTitle}
                       </span>
                     </p>
                     <div className="mt-5 flex justify-center">
@@ -610,25 +614,25 @@ export function DurakArena() {
                         onClick={() => void handleDeclineInvite(activeMatch.id)}
                         className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-bold text-slate-300 hover:bg-slate-800"
                       >
-                        Cancel Challenge
+                        {t.pvp.cancelChallenge}
                       </button>
                     </div>
                   </>
                 ) : (
                   <>
                     <h2 className="text-xl font-black text-white">
-                      {opp.username} challenged you to 1v1 Durak!
+                      {formatTemplate(t.durak.challengedYouTitle, { name: opp.username })}
                     </h2>
                     <p className="mt-2 text-xs text-slate-300">
-                      Proposed Stake:{" "}
+                      {t.toast.proposedStake}{" "}
                       <span className="font-mono font-bold text-emerald-400">
                         {formatMoney(activeMatch.wager)}
                       </span>{" "}
-                      • Variant:{" "}
+                      •{" "}
                       <span className="font-bold text-rose-300">
                         {activeMatch.variant === "perevodnoy"
-                          ? "Perevodnoy (Transfer)"
-                          : "Podkidnoy (Throw-in)"}
+                          ? t.durak.perevodnoyTitle
+                          : t.durak.podkidnoyTitle}
                       </span>
                     </p>
                     <div className="mt-5 flex justify-center gap-3">
@@ -638,7 +642,7 @@ export function DurakArena() {
                         onClick={() => void handleAcceptInvite(activeMatch.id)}
                         className="cursor-pointer rounded-xl bg-rose-500 px-6 py-2.5 text-xs font-black text-white shadow-lg hover:bg-rose-400"
                       >
-                        Accept & Enter Room
+                        {t.pvp.acceptEnterRoom}
                       </button>
                       <button
                         type="button"
@@ -646,7 +650,7 @@ export function DurakArena() {
                         onClick={() => void handleDeclineInvite(activeMatch.id)}
                         className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-5 py-2.5 text-xs font-bold text-slate-300 hover:bg-slate-800"
                       >
-                        Decline
+                        {t.common.decline}
                       </button>
                     </div>
                   </>
@@ -656,29 +660,26 @@ export function DurakArena() {
 
             {/* PHASE 2: STAKE & RULES NEGOTIATION */}
             {activeMatch.status === "negotiating" && (
-              <div className="rounded-3xl border border-rose-500/30 bg-gradient-to-br from-[#161020] via-[#0d1424] to-[#0a1b1b] p-6 shadow-2xl sm:p-8">
+              <div className="rounded-3xl border border-rose-500/30 bg-gradient-to-br from-[#161020] via-[#0d1424] to-[#0a1b1b] p-5 shadow-2xl sm:p-8">
                 <div className="flex flex-col justify-between gap-4 border-b border-slate-800 pb-5 sm:flex-row sm:items-center">
                   <div>
                     <div className="text-[11px] font-black uppercase tracking-widest text-rose-400">
-                      Step 1 • Agree on Stake & Rules
+                      {t.durak.stepAgree}
                     </div>
-                    <h2 className="mt-1 text-2xl font-black text-white">
-                      Set Your Stake (Default $50.00)
+                    <h2 className="mt-1 text-xl font-black text-white sm:text-2xl">
+                      {t.durak.setStakeTitle}
                     </h2>
-                    <p className="mt-1 text-xs text-slate-400">
-                      Either player can adjust the wager or rules. Both players must click Ready to
-                      deal the 36-card deck.
-                    </p>
+                    <p className="mt-1 text-xs text-slate-400">{t.durak.setStakeSub}</p>
                   </div>
                   <div className="rounded-2xl border border-emerald-500/30 bg-slate-950/80 px-5 py-3 text-center">
                     <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Winner Takes All
+                      {t.pvp.winnerTakesAll}
                     </div>
                     <div className="font-mono text-2xl font-black text-emerald-400">
                       {formatMoney(pot)}
                     </div>
                     <div className="font-mono text-[10px] text-slate-500">
-                      {formatMoney(activeMatch.wager)} each • 0% rake
+                      {formatMoney(activeMatch.wager)} {t.pvp.eachZeroRake}
                     </div>
                   </div>
                 </div>
@@ -686,20 +687,20 @@ export function DurakArena() {
                 {/* Variant Selector */}
                 <div className="mt-5">
                   <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Durak Rules Variant
+                    {t.durak.rulesVariant}
                   </div>
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                     {(
                       [
                         {
                           id: "podkidnoy",
-                          title: "Podkidnoy (Throw-in)",
-                          desc: "Classic Durak — throw in matching ranks to overload the defender.",
+                          title: t.durak.podkidnoyTitle,
+                          desc: t.durak.podkidnoyDesc,
                         },
                         {
                           id: "perevodnoy",
-                          title: "Perevodnoy (Transfer)",
-                          desc: "Defender can pass an undefended attack back by playing the same rank!",
+                          title: t.durak.perevodnoyTitle,
+                          desc: t.durak.perevodnoyDesc,
                         },
                       ] as const
                     ).map((opt) => {
@@ -720,7 +721,7 @@ export function DurakArena() {
                             <span className="text-xs font-black text-white">{opt.title}</span>
                             {selected && (
                               <span className="rounded bg-rose-500 px-1.5 py-0.5 text-[9px] font-black text-white">
-                                ACTIVE
+                                {t.durak.activeBadge}
                               </span>
                             )}
                           </div>
@@ -734,7 +735,7 @@ export function DurakArena() {
                 {/* Stake Presets + Custom Input */}
                 <div className="mt-5 space-y-3">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Stake Per Player
+                    {t.pvp.stakePerPlayer}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {STAKE_PRESETS.map((amt) => (
@@ -764,7 +765,7 @@ export function DurakArena() {
                         step={1}
                         value={customStakeDollars}
                         onChange={(e) => setCustomStakeDollars(e.target.value)}
-                        className="w-28 bg-transparent py-2 pr-3 font-mono text-xs font-bold text-white outline-none"
+                        className="w-28 bg-transparent py-2 pr-3 font-mono text-base font-bold text-white outline-none sm:text-xs"
                       />
                     </div>
                     <button
@@ -778,10 +779,10 @@ export function DurakArena() {
                       }}
                       className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-700"
                     >
-                      Propose Amount
+                      {t.pvp.proposeAmount}
                     </button>
                     <span className="text-[11px] text-slate-400">
-                      Your Balance:{" "}
+                      {t.pvp.yourBalance}{" "}
                       <span className="font-mono font-bold text-emerald-400">
                         {formatMoney(balance)}
                       </span>
@@ -797,7 +798,7 @@ export function DurakArena() {
                     onClick={() => void handleFinishSeries()}
                     className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-bold text-slate-400 hover:bg-slate-800 hover:text-white"
                   >
-                    Leave & Finish Match
+                    {t.pvp.leaveFinish}
                   </button>
 
                   <button
@@ -811,8 +812,8 @@ export function DurakArena() {
                     }`}
                   >
                     {me.ready
-                      ? `✓ Ready! Waiting for ${opp.username}...`
-                      : `Agree on ${formatMoney(activeMatch.wager)} & Ready Up`}
+                      ? `${t.pvp.readyWaiting} ${opp.username}...`
+                      : `${t.pvp.agreeReadyPrefix} ${formatMoney(activeMatch.wager)} ${t.pvp.agreeReadySuffix}`}
                   </button>
                 </div>
               </div>
@@ -843,14 +844,22 @@ export function DurakArena() {
                             isDraw ? "text-sky-300" : iWon ? "text-emerald-400" : "text-rose-400"
                           }`}
                         >
-                          {isDraw ? "DRAW!" : iWon ? "VICTORY!" : "DURAK!"}
+                          {isDraw ? t.durak.draw : iWon ? t.durak.victory : t.durak.durakLost}
                         </h2>
                         <p className="mt-1.5 text-xs text-slate-300">
                           {isDraw
-                            ? `Both hands emptied simultaneously — ${formatMoney(activeMatch.wager)} refunded to each player.`
+                            ? formatTemplate(t.durak.drawDesc, {
+                                stake: formatMoney(activeMatch.wager),
+                              })
                             : iWon
-                              ? `You emptied your hand first and won the ${formatMoney(pot)} pot (+${formatMoney(activeMatch.wager)} profit)!`
-                              : `${opp.username} won the ${formatMoney(pot)} pot. Ready for revenge?`}
+                              ? formatTemplate(t.durak.winDesc, {
+                                  pot: formatMoney(pot),
+                                  profit: formatMoney(activeMatch.wager),
+                                })
+                              : formatTemplate(t.durak.lossDesc, {
+                                  name: opp.username,
+                                  pot: formatMoney(pot),
+                                })}
                         </p>
 
                         <div className="mt-4 rounded-2xl border border-slate-800 bg-slate-950/70 px-4 py-3 font-mono text-sm font-black text-white">
@@ -866,10 +875,10 @@ export function DurakArena() {
                             className="flex-1 cursor-pointer rounded-xl bg-emerald-500 px-4 py-3 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 disabled:opacity-60"
                           >
                             {me.rematch
-                              ? `✓ Waiting for ${opp.username}...`
+                              ? `${t.pvp.readyWaiting} ${opp.username}...`
                               : opp.rematch
-                                ? "🔄 Accept Retry (Rematch)"
-                                : "🔄 Retry (Rematch)"}
+                                ? t.pvp.acceptRetry
+                                : t.pvp.retryRematch}
                           </button>
                           <button
                             type="button"
@@ -877,7 +886,7 @@ export function DurakArena() {
                             onClick={() => void handleFinishSeries()}
                             className="flex-1 cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-xs font-bold text-slate-200 transition hover:bg-slate-800"
                           >
-                            🏁 Finish Match
+                            {t.pvp.finishMatch}
                           </button>
                         </div>
                       </div>
@@ -889,7 +898,7 @@ export function DurakArena() {
                 <div className="flex flex-col gap-3 rounded-2xl border border-slate-800 bg-[#0d1424] px-3.5 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-4">
                   <div className="flex items-center gap-2">
                     <span className="shrink-0 rounded-lg border border-amber-500/30 bg-amber-950/40 px-2 py-1 font-mono text-xs font-black text-amber-300">
-                      Trump {SUIT_SYMBOL[view.trumpSuit]}
+                      {t.durak.trump} {SUIT_SYMBOL[view.trumpSuit]}
                     </span>
                     <span className="text-xs font-semibold text-slate-200">{view.lastEvent}</span>
                   </div>
@@ -902,9 +911,7 @@ export function DurakArena() {
                         onClick={() => void handleDurakAction({ type: "pass" })}
                         className="min-h-[44px] flex-1 cursor-pointer rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 active:scale-[0.98] disabled:opacity-50 sm:flex-none"
                       >
-                        {view.phase === "taking"
-                          ? "✓ Done Throwing In (Let Take)"
-                          : "✓ End Bout (Bita)"}
+                        {view.phase === "taking" ? t.durak.doneThrowingIn : t.durak.endBoutBita}
                       </button>
                     )}
 
@@ -915,7 +922,7 @@ export function DurakArena() {
                         onClick={() => void handleDurakAction({ type: "take" })}
                         className="min-h-[44px] flex-1 cursor-pointer rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950 shadow-lg shadow-amber-500/20 transition hover:bg-amber-300 active:scale-[0.98] disabled:opacity-50 sm:flex-none"
                       >
-                        📥 Take Cards
+                        {t.durak.takeCards}
                       </button>
                     )}
 
@@ -926,7 +933,7 @@ export function DurakArena() {
                         onClick={() => void handleForfeit()}
                         className="min-h-[44px] cursor-pointer rounded-xl border border-rose-500/40 bg-rose-950/40 px-3.5 py-2 text-xs font-bold text-rose-300 transition hover:bg-rose-900/50"
                       >
-                        Resign
+                        {t.pvp.resign}
                       </button>
                     )}
                   </div>
@@ -935,14 +942,11 @@ export function DurakArena() {
                 {/* Subtle quick rules bar */}
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/70 bg-slate-950/60 px-3.5 py-2 text-[11px] text-slate-400 sm:px-4">
                   <span>
-                    <strong className="text-slate-200">Tip:</strong> Tap any glowing card to{" "}
-                    {view.attacker === mySeat
-                      ? "attack or throw in matching ranks"
-                      : "beat an attacking card (higher same suit or Trump)"}
-                    .
+                    <strong className="text-slate-200">{t.durak.tipLabel}</strong>{" "}
+                    {view.attacker === mySeat ? t.durak.tipAttack : t.durak.tipDefend}
                   </span>
                   <span className="font-mono text-slate-500">
-                    {view.deckCount} Talon • {view.discardCount} Bita
+                    {view.deckCount} {t.durak.talon} • {view.discardCount} {t.durak.bita}
                   </span>
                 </div>
               </div>
@@ -988,15 +992,12 @@ export function DurakArena() {
             </div>
             <div>
               <div className="text-[11px] font-black uppercase tracking-widest text-rose-400">
-                1v1 Real-Time 36-Card PvP • 0% House Rake
+                {t.durak.eyebrow}
               </div>
               <h1 className="mt-0.5 text-2xl font-black tracking-tight text-white sm:text-3xl">
-                Durak PvP Arena
+                {t.durak.title}
               </h1>
-              <p className="mt-1 max-w-xl text-xs text-slate-300 sm:text-sm">
-                Add friends, challenge them to Podkidnoy or Perevodnoy Durak, agree on stakes
-                (default $50), play live, rematch anytime, and climb the ELO leaderboard.
-              </p>
+              <p className="mt-1 max-w-xl text-xs text-slate-300 sm:text-sm">{t.durak.subtitle}</p>
             </div>
           </div>
 
@@ -1007,7 +1008,7 @@ export function DurakArena() {
               className="cursor-pointer rounded-2xl border border-slate-700/80 bg-slate-950/75 px-4 py-3 text-left transition hover:border-rose-400/50"
             >
               <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
-                {copiedTag ? "✓ Copied Friend Tag!" : "Your Friend Tag (Click to Copy)"}
+                {copiedTag ? t.pvp.copiedFriendTag : t.pvp.copyFriendTag}
               </div>
               <div className="mt-0.5 font-mono text-sm font-black text-emerald-400">
                 {user.username}
@@ -1020,14 +1021,14 @@ export function DurakArena() {
                 onClick={() => void loginAsGuest()}
                 className="cursor-pointer rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-black text-slate-950 hover:bg-emerald-400"
               >
-                Instant Play ($1,000)
+                {t.common.instantPlay}
               </button>
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
                 className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-800"
               >
-                Sign In
+                {t.common.signIn}
               </button>
             </div>
           )}
@@ -1039,40 +1040,40 @@ export function DurakArena() {
             [
               {
                 id: "play",
-                label: "Play & Challenges",
+                label: t.pvp.tabPlay,
                 badge: incomingChallenges.length,
               },
               {
                 id: "friends",
-                label: `Friends (${friends.length})`,
+                label: `${t.pvp.tabFriends} (${friends.length})`,
                 badge: incomingFriends.length,
               },
               {
                 id: "leaderboard",
-                label: "Leaderboard",
+                label: t.pvp.tabLeaderboard,
                 badge: 0,
               },
             ] as const
-          ).map((t) => (
+          ).map((item) => (
             <button
-              key={t.id}
+              key={item.id}
               type="button"
               onClick={() => {
-                setTab(t.id);
-                router.replace(t.id === "play" ? "/durak" : `/durak?tab=${t.id}`, {
+                setTab(item.id);
+                router.replace(item.id === "play" ? "/durak" : `/durak?tab=${item.id}`, {
                   scroll: false,
                 });
               }}
               className={`inline-flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-xs font-black transition ${
-                tab === t.id
+                tab === item.id
                   ? "bg-rose-500 text-white shadow-lg shadow-rose-500/20"
                   : "border border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-700 hover:text-white"
               }`}
             >
-              <span>{t.label}</span>
-              {t.badge > 0 && (
+              <span>{item.label}</span>
+              {item.badge > 0 && (
                 <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 font-mono text-[10px] font-black text-slate-950">
-                  {t.badge}
+                  {item.badge}
                 </span>
               )}
             </button>
@@ -1096,25 +1097,22 @@ export function DurakArena() {
         <div className="space-y-6">
           {!user ? (
             <div className="rounded-2xl border border-slate-800 bg-[#0d1424] p-8 text-center">
-              <h2 className="text-lg font-black text-white">Sign in to play Durak with friends</h2>
-              <p className="mt-1 text-xs text-slate-400">
-                Create an account or start Instant Play with $1,000 credits to add friends and
-                challenge them.
-              </p>
-              <div className="mt-4 flex justify-center gap-3">
+              <h2 className="text-lg font-black text-white">{t.durak.signInTitle}</h2>
+              <p className="mt-1 text-xs text-slate-400">{t.durak.signInSub}</p>
+              <div className="mt-4 flex flex-wrap justify-center gap-3">
                 <button
                   type="button"
                   onClick={() => void loginAsGuest()}
                   className="cursor-pointer rounded-xl bg-emerald-500 px-5 py-2.5 text-xs font-black text-slate-950 hover:bg-emerald-400"
                 >
-                  Start Instant Play ($1,000)
+                  {t.common.instantPlay}
                 </button>
                 <button
                   type="button"
                   onClick={() => setAuthModalOpen(true)}
                   className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-5 py-2.5 text-xs font-bold text-white hover:bg-slate-800"
                 >
-                  Sign In / Register
+                  {t.common.signInRegister}
                 </button>
               </div>
             </div>
@@ -1124,24 +1122,27 @@ export function DurakArena() {
               {incomingChallenges.length > 0 && (
                 <div className="space-y-2.5">
                   <h2 className="text-xs font-black uppercase tracking-widest text-rose-400">
-                    Incoming Durak Challenges ({incomingChallenges.length})
+                    {t.durak.incomingChallenges} ({incomingChallenges.length})
                   </h2>
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                     {incomingChallenges.map((m) => (
                       <div
                         key={m.id}
-                        className="flex items-center justify-between gap-4 rounded-2xl border border-rose-500/40 bg-rose-950/20 p-4"
+                        className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-rose-500/40 bg-rose-950/20 p-4"
                       >
                         <div>
                           <div className="text-sm font-black text-white">
-                            {m.p1.username} challenged you!
+                            {m.p1.username} {t.toast.challengedYou}
                           </div>
                           <div className="mt-0.5 text-xs text-slate-300">
-                            Stake:{" "}
+                            {t.toast.proposedStake}{" "}
                             <span className="font-mono font-bold text-emerald-400">
                               {formatMoney(m.wager)}
                             </span>{" "}
-                            • {m.variant === "perevodnoy" ? "Perevodnoy" : "Podkidnoy"}
+                            •{" "}
+                            {m.variant === "perevodnoy"
+                              ? t.durak.perevodnoyTitle.split(" ")[0]
+                              : t.durak.podkidnoyTitle.split(" ")[0]}
                           </div>
                         </div>
                         <div className="flex gap-2">
@@ -1151,7 +1152,7 @@ export function DurakArena() {
                             onClick={() => void handleAcceptInvite(m.id)}
                             className="cursor-pointer rounded-xl bg-rose-500 px-3.5 py-2 text-xs font-black text-white hover:bg-rose-400"
                           >
-                            Accept & Enter Room
+                            {t.pvp.acceptEnterRoom}
                           </button>
                           <button
                             type="button"
@@ -1159,7 +1160,7 @@ export function DurakArena() {
                             onClick={() => void handleDeclineInvite(m.id)}
                             className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-slate-300 hover:bg-slate-800"
                           >
-                            Decline
+                            {t.common.decline}
                           </button>
                         </div>
                       </div>
@@ -1172,7 +1173,7 @@ export function DurakArena() {
               {activeRooms.length > 0 && (
                 <div className="space-y-2.5">
                   <h2 className="text-xs font-black uppercase tracking-widest text-emerald-400">
-                    Active Match Rooms ({activeRooms.length})
+                    {t.pvp.activeRooms} ({activeRooms.length})
                   </h2>
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                     {activeRooms.map((m) => {
@@ -1197,8 +1198,7 @@ export function DurakArena() {
                               </span>
                             </div>
                             <div className="mt-1 font-mono text-xs text-slate-400">
-                              Stake {formatMoney(m.wager)} • {m.variant} • Score {m.p1.score}–
-                              {m.p2.score}
+                              {formatMoney(m.wager)} • {m.variant} • {m.p1.score}–{m.p2.score}
                             </div>
                           </div>
                           <button
@@ -1206,7 +1206,7 @@ export function DurakArena() {
                             onClick={() => openMatchRoom(m)}
                             className="cursor-pointer rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950 hover:bg-emerald-400"
                           >
-                            Open Table
+                            {t.pvp.openTable}
                           </button>
                         </div>
                       );
@@ -1217,34 +1217,33 @@ export function DurakArena() {
 
               {/* Quick Challenge Friends List */}
               <div className="space-y-3 rounded-2xl border border-slate-800 bg-[#0d1424] p-5">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="text-sm font-black text-white">Challenge a Friend to Durak</h2>
-                    <p className="text-xs text-slate-400">
-                      Starts at $50.00 default stake — you can negotiate the stake & rules together
-                      in the room.
-                    </p>
+                    <h2 className="text-sm font-black text-white">
+                      {t.durak.challengeFriendTitle}
+                    </h2>
+                    <p className="text-xs text-slate-400">{t.durak.challengeFriendSub}</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setTab("friends")}
                     className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-800"
                   >
-                    + Add Friends
+                    {t.pvp.addFriendsBtn}
                   </button>
                 </div>
 
                 {friends.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-slate-800 bg-slate-950/50 p-6 text-center text-xs text-slate-400">
-                    You haven&apos;t added any friends yet. Head to the{" "}
+                    {t.pvp.noFriendsCtaPrefix}{" "}
                     <button
                       type="button"
                       onClick={() => setTab("friends")}
                       className="cursor-pointer font-bold text-rose-400 underline"
                     >
-                      Friends tab
+                      {t.pvp.noFriendsCtaLink}
                     </button>{" "}
-                    to find players and add them first!
+                    {t.pvp.noFriendsCtaSuffix}
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -1262,7 +1261,7 @@ export function DurakArena() {
                           <div>
                             <div className="text-sm font-bold text-white">{f.username}</div>
                             <div className="text-[11px] text-slate-400">
-                              {f.online ? "Online now" : "Offline"}
+                              {f.online ? t.common.onlineNow : t.common.offline}
                             </div>
                           </div>
                         </div>
@@ -1276,7 +1275,7 @@ export function DurakArena() {
                             }
                             className="cursor-pointer rounded-xl bg-rose-500 px-3.5 py-2 text-xs font-black text-white shadow hover:bg-rose-400 disabled:opacity-50"
                           >
-                            Challenge ($50)
+                            {t.pvp.challenge50}
                           </button>
                         </div>
                       </div>
@@ -1289,7 +1288,7 @@ export function DurakArena() {
               {pastMatches.length > 0 && (
                 <div className="space-y-2">
                   <h2 className="text-xs font-black uppercase tracking-widest text-slate-500">
-                    Recent Completed Series
+                    {t.pvp.recentSeries}
                   </h2>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {pastMatches.slice(0, 6).map((m) => {
@@ -1321,29 +1320,26 @@ export function DurakArena() {
         <div className="space-y-6">
           {!user ? (
             <div className="rounded-2xl border border-slate-800 bg-[#0d1424] p-8 text-center text-sm text-slate-300">
-              Sign in to search players and manage your friends list.
+              {t.durak.signInTitle}
             </div>
           ) : (
             <>
               {/* Search Players */}
               <div className="rounded-2xl border border-slate-800 bg-[#0d1424] p-5">
-                <h2 className="text-sm font-black text-white">Find & Add Friends</h2>
-                <p className="mt-0.5 text-xs text-slate-400">
-                  Search any Neon Vault player by username (friends work across both Durak and
-                  Backgammon!).
-                </p>
+                <h2 className="text-sm font-black text-white">{t.pvp.findAddFriends}</h2>
+                <p className="mt-0.5 text-xs text-slate-400">{t.pvp.findFriendsSub}</p>
                 <div className="mt-3 flex gap-2">
                   <input
                     type="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Type at least 2 letters of username..."
-                    className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-4 py-2.5 text-xs text-white outline-none focus:border-rose-500"
+                    placeholder={t.pvp.searchUserPlaceholder}
+                    className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-4 py-2.5 text-base text-white outline-none focus:border-rose-500 sm:text-xs"
                   />
                 </div>
 
                 {searching && (
-                  <div className="mt-3 text-xs text-slate-400">Searching players...</div>
+                  <div className="mt-3 text-xs text-slate-400">{t.pvp.searchingPlayers}</div>
                 )}
 
                 {searchResults.length > 0 && (
@@ -1362,9 +1358,13 @@ export function DurakArena() {
                           <span className="text-xs font-bold text-white">{p.username}</span>
                         </div>
                         {p.relation === "friends" ? (
-                          <span className="text-[11px] font-bold text-emerald-400">✓ Friends</span>
+                          <span className="text-[11px] font-bold text-emerald-400">
+                            {t.pvp.alreadyFriends}
+                          </span>
                         ) : p.relation === "outgoing" ? (
-                          <span className="text-[11px] font-bold text-amber-300">Request Sent</span>
+                          <span className="text-[11px] font-bold text-amber-300">
+                            {t.pvp.requestSent}
+                          </span>
                         ) : (
                           <button
                             type="button"
@@ -1372,7 +1372,7 @@ export function DurakArena() {
                             onClick={() => void handleSendFriendRequest(p.username)}
                             className="cursor-pointer rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-black text-slate-950 hover:bg-emerald-400"
                           >
-                            {p.relation === "incoming" ? "Accept Friend" : "Add Friend"}
+                            {p.relation === "incoming" ? t.pvp.acceptFriend : t.pvp.addFriend}
                           </button>
                         )}
                       </div>
@@ -1385,7 +1385,7 @@ export function DurakArena() {
               {incomingFriends.length > 0 && (
                 <div className="rounded-2xl border border-emerald-500/35 bg-emerald-950/20 p-5">
                   <h2 className="text-xs font-black uppercase tracking-widest text-emerald-300">
-                    Incoming Friend Requests ({incomingFriends.length})
+                    {t.pvp.incomingFriendReqs} ({incomingFriends.length})
                   </h2>
                   <div className="mt-3 space-y-2">
                     {incomingFriends.map((f) => (
@@ -1401,7 +1401,7 @@ export function DurakArena() {
                             onClick={() => void handleAcceptFriend(f.friendshipId, f.username)}
                             className="cursor-pointer rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-black text-slate-950 hover:bg-emerald-400"
                           >
-                            Accept
+                            {t.common.accept}
                           </button>
                           <button
                             type="button"
@@ -1409,7 +1409,7 @@ export function DurakArena() {
                             onClick={() => void handleDeclineOrRemoveFriend(f.friendshipId, true)}
                             className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-300"
                           >
-                            Decline
+                            {t.common.decline}
                           </button>
                         </div>
                       </div>
@@ -1422,7 +1422,7 @@ export function DurakArena() {
               {outgoingFriends.length > 0 && (
                 <div className="rounded-2xl border border-slate-800 bg-[#0d1424] p-5">
                   <h2 className="text-xs font-black uppercase tracking-widest text-slate-400">
-                    Sent Requests ({outgoingFriends.length})
+                    {t.pvp.sentRequests} ({outgoingFriends.length})
                   </h2>
                   <div className="mt-3 space-y-2">
                     {outgoingFriends.map((f) => (
@@ -1431,7 +1431,9 @@ export function DurakArena() {
                         className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-2.5"
                       >
                         <span className="text-xs font-bold text-slate-200">{f.username}</span>
-                        <span className="text-[11px] text-amber-300">Pending acceptance...</span>
+                        <span className="text-[11px] text-amber-300">
+                          {t.pvp.pendingAcceptance}
+                        </span>
                       </div>
                     ))}
                   </div>
@@ -1441,10 +1443,10 @@ export function DurakArena() {
               {/* Friends List */}
               <div className="rounded-2xl border border-slate-800 bg-[#0d1424] p-5">
                 <h2 className="text-xs font-black uppercase tracking-widest text-slate-400">
-                  Your Friends ({friends.length})
+                  {t.pvp.yourFriends} ({friends.length})
                 </h2>
                 {friends.length === 0 ? (
-                  <p className="mt-3 text-xs text-slate-400">No friends yet — search above!</p>
+                  <p className="mt-3 text-xs text-slate-400">{t.pvp.noFriendsYet}</p>
                 ) : (
                   <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
                     {friends.map((f) => (
@@ -1467,7 +1469,7 @@ export function DurakArena() {
                             onClick={() => void handleChallengeFriend(f.userId)}
                             className="cursor-pointer rounded-lg bg-rose-500 px-3 py-1.5 text-xs font-black text-white hover:bg-rose-400"
                           >
-                            Challenge $50
+                            {t.pvp.challenge50}
                           </button>
                           <button
                             type="button"
@@ -1475,7 +1477,7 @@ export function DurakArena() {
                             onClick={() => void handleDeclineOrRemoveFriend(f.friendshipId, false)}
                             className="cursor-pointer rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 hover:text-rose-300"
                           >
-                            Remove
+                            {t.common.remove}
                           </button>
                         </div>
                       </div>
@@ -1536,33 +1538,31 @@ export function DurakArena() {
           <div className="overflow-hidden rounded-2xl border border-slate-800 bg-[#0d1424]">
             <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
               <h2 className="text-xs font-black uppercase tracking-widest text-white">
-                Durak Player Rankings (ELO)
+                {t.durak.rankingsTitle}
               </h2>
               <button
                 type="button"
                 onClick={() => void loadLeaderboard()}
                 className="cursor-pointer rounded-lg border border-slate-700 bg-slate-900 px-3 py-1 text-[11px] font-bold text-slate-300 hover:text-white"
               >
-                Refresh
+                {t.common.refresh}
               </button>
             </div>
 
             {leaderboard.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-400">
-                No ranked Durak games completed yet — challenge a friend to claim #1!
-              </div>
+              <div className="p-8 text-center text-xs text-slate-400">{t.pvp.noRankedGames}</div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-slate-800/80 bg-slate-950/60 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                     <tr>
-                      <th className="px-5 py-3">Rank</th>
-                      <th className="px-5 py-3">Player</th>
-                      <th className="px-5 py-3 text-right">ELO</th>
-                      <th className="px-5 py-3 text-right">W – L – D</th>
-                      <th className="px-5 py-3 text-right">Win %</th>
-                      <th className="px-5 py-3 text-right">Streak</th>
-                      <th className="px-5 py-3 text-right">Net Profit</th>
+                      <th className="px-5 py-3">{t.pvp.rank}</th>
+                      <th className="px-5 py-3">{t.pvp.player}</th>
+                      <th className="px-5 py-3 text-right">{t.pvp.elo}</th>
+                      <th className="px-5 py-3 text-right">{t.pvp.recordDraws}</th>
+                      <th className="px-5 py-3 text-right">{t.pvp.winPct}</th>
+                      <th className="px-5 py-3 text-right">{t.pvp.streak}</th>
+                      <th className="px-5 py-3 text-right">{t.pvp.netProfit}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/60">
@@ -1586,7 +1586,7 @@ export function DurakArena() {
                               <span className="font-bold text-white">{row.username}</span>
                               {isMe && (
                                 <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-black text-emerald-300">
-                                  YOU
+                                  {t.common.you}
                                 </span>
                               )}
                             </div>

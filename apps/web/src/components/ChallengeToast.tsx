@@ -1,6 +1,7 @@
 "use client";
 
 import { backgammonApi, durakApi, friendsApi } from "@/lib/apiTransport";
+import { useI18n } from "@/lib/i18n";
 import { formatMoney } from "@casino/game-sdk";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -9,6 +10,7 @@ import { GameIcon } from "./GameIcon";
 
 export function ChallengeToast() {
   const router = useRouter();
+  const { t } = useI18n();
   const {
     incomingInvite,
     dismissIncomingInvite,
@@ -89,21 +91,24 @@ export function ChallengeToast() {
   };
 
   return (
-    <div className="fixed bottom-5 right-5 z-50 flex w-80 flex-col gap-3">
+    <div className="fixed bottom-20 right-4 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3 sm:bottom-5 sm:right-5">
       {incomingDurakInvite && (
         <div className="rounded-2xl border border-rose-400/50 bg-[#111827]/95 p-4 shadow-2xl shadow-rose-500/20 backdrop-blur-md">
           <div className="flex items-start gap-3">
             <GameIcon slug="durak" className="h-10 w-10 shrink-0" />
             <div className="min-w-0 flex-1">
               <div className="text-[10px] font-black uppercase tracking-widest text-rose-400">
-                Durak PvP Challenge (
-                {incomingDurakInvite.variant === "perevodnoy" ? "Perevodnoy" : "Podkidnoy"})
+                {t.toast.durakTitle} (
+                {incomingDurakInvite.variant === "perevodnoy"
+                  ? t.durak.perevodnoyTitle.split(" ")[0]
+                  : t.durak.podkidnoyTitle.split(" ")[0]}
+                )
               </div>
               <div className="mt-0.5 truncate text-sm font-black text-white">
-                {incomingDurakInvite.p1.username} challenged you!
+                {incomingDurakInvite.p1.username} {t.toast.challengedYou}
               </div>
               <div className="text-xs text-slate-300">
-                Proposed Stake:{" "}
+                {t.toast.proposedStake}{" "}
                 <span className="font-mono font-bold text-emerald-400">
                   {formatMoney(incomingDurakInvite.wager)}
                 </span>
@@ -117,7 +122,7 @@ export function ChallengeToast() {
               onClick={() => void handleAcceptDurak()}
               className="flex-1 cursor-pointer rounded-xl bg-rose-500 py-2 text-xs font-black text-white transition hover:bg-rose-400 disabled:opacity-50"
             >
-              Accept & Join
+              {t.toast.acceptJoin}
             </button>
             <button
               type="button"
@@ -125,7 +130,7 @@ export function ChallengeToast() {
               onClick={() => void handleDeclineDurak()}
               className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-300 hover:bg-slate-700"
             >
-              Decline
+              {t.common.decline}
             </button>
           </div>
         </div>
@@ -137,13 +142,13 @@ export function ChallengeToast() {
             <GameIcon slug="backgammon" className="h-10 w-10 shrink-0" />
             <div className="min-w-0 flex-1">
               <div className="text-[10px] font-black uppercase tracking-widest text-amber-400">
-                Backgammon Challenge
+                {t.toast.bgTitle}
               </div>
               <div className="mt-0.5 truncate text-sm font-black text-white">
-                {incomingInvite.white.username} challenged you!
+                {incomingInvite.white.username} {t.toast.challengedYou}
               </div>
               <div className="text-xs text-slate-300">
-                Proposed Stake:{" "}
+                {t.toast.proposedStake}{" "}
                 <span className="font-mono font-bold text-emerald-400">
                   {formatMoney(incomingInvite.wager)}
                 </span>
@@ -157,7 +162,7 @@ export function ChallengeToast() {
               onClick={() => void handleAcceptBackgammon()}
               className="flex-1 cursor-pointer rounded-xl bg-emerald-500 py-2 text-xs font-black text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
             >
-              Accept & Join
+              {t.toast.acceptJoin}
             </button>
             <button
               type="button"
@@ -165,7 +170,7 @@ export function ChallengeToast() {
               onClick={() => void handleDeclineBackgammon()}
               className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-300 hover:bg-slate-700"
             >
-              Decline
+              {t.common.decline}
             </button>
           </div>
         </div>
@@ -174,10 +179,10 @@ export function ChallengeToast() {
       {incomingFriendNotice && (
         <div className="rounded-2xl border border-emerald-400/40 bg-[#111827]/95 p-4 shadow-2xl backdrop-blur-md">
           <div className="text-[10px] font-black uppercase tracking-widest text-emerald-400">
-            New Friend Request
+            {t.toast.newFriendReq}
           </div>
           <div className="mt-0.5 text-sm font-bold text-white">
-            {incomingFriendNotice.fromUsername} wants to be friends
+            {incomingFriendNotice.fromUsername} {t.toast.wantsFriends}
           </div>
           <div className="mt-3 flex gap-2">
             <button
@@ -186,14 +191,14 @@ export function ChallengeToast() {
               onClick={() => void handleAcceptFriend()}
               className="flex-1 cursor-pointer rounded-xl bg-emerald-500 py-1.5 text-xs font-black text-slate-950 hover:bg-emerald-400"
             >
-              Accept
+              {t.common.accept}
             </button>
             <button
               type="button"
               onClick={dismissIncomingFriendNotice}
               className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-300 hover:bg-slate-700"
             >
-              Later
+              {t.common.later}
             </button>
           </div>
         </div>

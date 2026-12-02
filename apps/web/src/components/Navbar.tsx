@@ -1,13 +1,17 @@
 "use client";
 
+import { useI18n } from "@/lib/i18n";
 import { formatMoney } from "@casino/game-sdk";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { NeonVaultLogo, NeonVaultMark } from "./BrandLogo";
 import { useCasino } from "./CasinoProvider";
+import { usePwa } from "./PwaInstallPrompt";
 
 export function Navbar() {
   const pathname = usePathname();
+  const { locale, toggleLocale, t } = useI18n();
+  const { isStandalone, openInstallPrompt } = usePwa();
   const {
     user,
     balance,
@@ -24,7 +28,7 @@ export function Navbar() {
   } = useCasino();
 
   const navLinkClass = (active: boolean) =>
-    `inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+    `inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
       active
         ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30"
         : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
@@ -36,7 +40,7 @@ export function Navbar() {
         <div className="flex min-w-0 items-center gap-4 sm:gap-6">
           <Link href="/" className="group flex shrink-0 items-center transition hover:opacity-95">
             <span className="flex items-center gap-1.5 sm:hidden">
-              <NeonVaultMark className="h-9 w-9" />
+              <NeonVaultMark className="h-8 w-8" />
               <span className="text-xs font-black tracking-tight text-white">NV</span>
             </span>
             <span className="hidden sm:inline-flex">
@@ -46,47 +50,71 @@ export function Navbar() {
 
           <nav className="hidden items-center gap-1.5 md:flex">
             <Link href="/" className={navLinkClass(pathname === "/")}>
-              Lobby
+              {t.common.lobby}
             </Link>
             <Link href="/durak" className={navLinkClass(pathname === "/durak")}>
-              <span>Durak PvP</span>
+              <span>{t.common.durakPvp}</span>
               {pendingDurakCount > 0 ? (
                 <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[10px] font-black text-white">
                   {pendingDurakCount}
                 </span>
               ) : (
                 <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-rose-300">
-                  NEW
+                  {t.common.newBadge}
                 </span>
               )}
             </Link>
             <Link href="/backgammon" className={navLinkClass(pathname === "/backgammon")}>
-              <span>Backgammon PvP</span>
+              <span>{t.common.backgammonPvp}</span>
               {pendingNoticeCount > 0 ? (
                 <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 font-mono text-[10px] font-black text-slate-950">
                   {pendingNoticeCount}
                 </span>
               ) : (
                 <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-300">
-                  1v1
+                  {t.common.pvpBadge}
                 </span>
               )}
             </Link>
             <Link href="/account" className={navLinkClass(pathname === "/account")}>
-              Wallet & History
+              {t.common.walletHistory}
             </Link>
           </nav>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {faucetMessage && (
-            <span className="hidden rounded-lg border border-emerald-500/40 bg-emerald-950/60 px-2.5 py-1 text-xs font-semibold text-emerald-300 sm:inline">
+            <span className="hidden rounded-lg border border-emerald-500/40 bg-emerald-950/60 px-2.5 py-1 text-xs font-semibold text-emerald-300 xl:inline">
               {faucetMessage}
             </span>
           )}
 
+          {/* Language Switcher (English / ქართული) */}
+          <button
+            type="button"
+            onClick={toggleLocale}
+            title={locale === "en" ? "გადართე ქართულზე" : "Switch to English"}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-900 px-2 py-1.5 text-[11px] font-black text-slate-200 transition hover:border-emerald-400/50 hover:bg-slate-800 sm:px-2.5 sm:text-xs"
+          >
+            <span>{locale === "en" ? "🇬🇪" : "🇬🇧"}</span>
+            <span>{locale === "en" ? "ქარ" : "EN"}</span>
+          </button>
+
+          {/* Install PWA Trigger (Desktop) */}
+          {!isStandalone && (
+            <button
+              type="button"
+              onClick={openInstallPrompt}
+              title={t.common.installApp}
+              className="hidden cursor-pointer items-center gap-1 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/20 lg:inline-flex"
+            >
+              <span>📲</span>
+              <span>{t.common.installShort}</span>
+            </button>
+          )}
+
           {loadingAuth ? (
-            <div className="h-9 w-28 animate-pulse rounded-xl bg-slate-800/80 sm:w-36" />
+            <div className="h-9 w-24 animate-pulse rounded-xl bg-slate-800/80 sm:w-36" />
           ) : user ? (
             <>
               <div className="flex items-center overflow-hidden rounded-xl border border-slate-700/80 bg-slate-900/95">
@@ -98,7 +126,7 @@ export function Navbar() {
                   onClick={() => void claimFaucet()}
                   className="cursor-pointer bg-emerald-500 px-2 py-1.5 text-[11px] font-black text-slate-950 transition hover:bg-emerald-400 sm:px-3 sm:text-xs"
                 >
-                  +$1K
+                  {t.common.faucetClaim}
                 </button>
               </div>
 
@@ -115,7 +143,7 @@ export function Navbar() {
                 onClick={() => void logout()}
                 className="cursor-pointer rounded-xl border border-slate-800 px-2 py-1.5 text-[11px] font-semibold text-slate-400 hover:bg-slate-800 hover:text-white sm:px-2.5 sm:text-xs"
               >
-                Logout
+                {t.common.logout}
               </button>
             </>
           ) : (
@@ -125,15 +153,15 @@ export function Navbar() {
                 onClick={() => void loginAsGuest()}
                 className="cursor-pointer rounded-xl bg-emerald-500 px-2.5 py-2 text-[11px] font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 sm:px-3.5 sm:text-xs"
               >
-                <span className="sm:hidden">Play ($1K)</span>
-                <span className="hidden sm:inline">Instant Play ($1,000)</span>
+                <span className="sm:hidden">{t.common.instantPlayShort}</span>
+                <span className="hidden sm:inline">{t.common.instantPlay}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
                 className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-[11px] font-bold text-white transition hover:bg-slate-800 sm:px-3.5 sm:text-xs"
               >
-                Sign In
+                {t.common.signIn}
               </button>
             </>
           )}
@@ -141,7 +169,7 @@ export function Navbar() {
           <button
             type="button"
             onClick={toggleMuted}
-            title={muted ? "Unmute sound effects" : "Mute sound effects"}
+            title={muted ? t.common.unmuteTitle : t.common.muteTitle}
             className="cursor-pointer rounded-xl border border-slate-700/80 bg-slate-900 px-2 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800 sm:px-2.5"
           >
             {muted ? "🔇" : "🔊"}
@@ -150,12 +178,12 @@ export function Navbar() {
       </div>
 
       {/* Compact mobile navigation */}
-      <nav className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-800/60 px-4 py-2 md:hidden">
+      <nav className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-800/60 px-3 py-2 md:hidden">
         <Link href="/" className={navLinkClass(pathname === "/")}>
-          Lobby
+          {t.common.lobby}
         </Link>
         <Link href="/durak" className={navLinkClass(pathname === "/durak")}>
-          <span>Durak PvP</span>
+          <span>{t.common.durakPvp}</span>
           {pendingDurakCount > 0 && (
             <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[10px] font-black text-white">
               {pendingDurakCount}
@@ -163,7 +191,7 @@ export function Navbar() {
           )}
         </Link>
         <Link href="/backgammon" className={navLinkClass(pathname === "/backgammon")}>
-          <span>Backgammon PvP</span>
+          <span>{t.common.backgammonPvp}</span>
           {pendingNoticeCount > 0 && (
             <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 font-mono text-[10px] font-black text-slate-950">
               {pendingNoticeCount}
@@ -171,8 +199,18 @@ export function Navbar() {
           )}
         </Link>
         <Link href="/account" className={navLinkClass(pathname === "/account")}>
-          Wallet
+          {t.common.walletShort}
         </Link>
+        {!isStandalone && (
+          <button
+            type="button"
+            onClick={openInstallPrompt}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-bold text-emerald-300"
+          >
+            <span>📲</span>
+            <span>{t.common.installShort}</span>
+          </button>
+        )}
       </nav>
     </header>
   );
