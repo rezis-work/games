@@ -795,6 +795,34 @@ export function GameIcon({ slug, className = "h-12 w-12" }: GameIconProps) {
         </svg>
       );
 
+    case "chess":
+      return (
+        <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>
+          <rect
+            x="6"
+            y="6"
+            width="52"
+            height="52"
+            rx="12"
+            fill="#24160e"
+            stroke="#d97706"
+            strokeWidth="2.4"
+          />
+          {/* Subtle 2x2 checkered corner inlay */}
+          <rect x="11" y="11" width="21" height="21" rx="3" fill="#f0d9b5" fillOpacity="0.16" />
+          <rect x="32" y="32" width="21" height="21" rx="3" fill="#f0d9b5" fillOpacity="0.16" />
+          {/* Sculpted Gold-Trimmed Staunton Knight */}
+          <path
+            d="M20 48H44V52H20V48ZM22 45C22 36 26 29 31 24L27 20L32 14L36 18C43 19 46 25 46 30L42 33C39 32 37 31 35 29C39 34 41 40 42 45H22Z"
+            fill="#fbf6ea"
+            stroke="#d97706"
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+          <circle cx="38" cy="23" r="1.8" fill="#1e1b18" />
+        </svg>
+      );
+
     case "dragon-tiger":
       return (
         <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>

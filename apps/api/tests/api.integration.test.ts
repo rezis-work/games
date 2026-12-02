@@ -1134,4 +1134,136 @@ describe("@casino/api integration (PostgreSQL + Fastify)", () => {
     expect(pairsReady.json().match.view.teamMode).toBe("pairs");
     expect(pairsReady.json().match.view.doublePassBonus).toBe(50);
   });
+
+  it("runs complete Chess PvP (friend invite, $50 stake, Scholar's Mate checkmate, chat, leaderboard) + instant $0 3-tier NPC Bot matches", async () => {
+    const g1 = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    const g2 = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    expect(g1.statusCode).toBe(201);
+    expect(g2.statusCode).toBe(201);
+    const p1 = g1.json();
+    const p2 = g2.json();
+    const auth1 = { authorization: `Bearer ${p1.token}` };
+    const auth2 = { authorization: `Bearer ${p2.token}` };
+
+    // Become friends
+    const fr = await app.inject({
+      method: "POST",
+      url: "/api/friends/request",
+      headers: auth1,
+      payload: { username: p2.user.username },
+    });
+    await app.inject({
+      method: "POST",
+      url: `/api/friends/${fr.json().friendship.id}/accept`,
+      headers: auth2,
+    });
+
+    // Challenge friend ($50 default)
+    const ch = await app.inject({
+      method: "POST",
+      url: "/api/chess/matches",
+      headers: auth1,
+      payload: { friendUserId: p2.user.id },
+    });
+    expect(ch.statusCode).toBe(201);
+    const matchId = ch.json().match.id as string;
+    expect(ch.json().match.wager).toBe(5000);
+
+    // Accept & both Ready -> escrows $50 each and starts game
+    await app.inject({
+      method: "POST",
+      url: `/api/chess/matches/${matchId}/accept`,
+      headers: auth2,
+    });
+    await app.inject({
+      method: "POST",
+      url: `/api/chess/matches/${matchId}/ready`,
+      headers: auth1,
+      payload: { ready: true },
+    });
+    const started = await app.inject({
+      method: "POST",
+      url: `/api/chess/matches/${matchId}/ready`,
+      headers: auth2,
+      payload: { ready: true },
+    });
+    expect(started.statusCode).toBe(200);
+    expect(started.json().match.status).toBe("playing");
+
+    // Play Scholar's Mate: 1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7#
+    const seq: Array<[typeof auth1, number, number]> = [
+      [auth1, 52, 36], // e2->e4
+      [auth2, 12, 28], // e7->e5
+      [auth1, 59, 31], // d1->h5
+      [auth2, 1, 18], // b8->c6
+      [auth1, 61, 34], // f1->c4
+      [auth2, 6, 21], // g8->f6
+      [auth1, 31, 13], // h5->f7#
+    ];
+    let lastRes = started;
+    for (const [hdr, from, to] of seq) {
+      lastRes = await app.inject({
+        method: "POST",
+        url: `/api/chess/matches/${matchId}/move`,
+        headers: hdr,
+        payload: { from, to },
+      });
+      expect(lastRes.statusCode).toBe(200);
+    }
+    expect(lastRes.json().match.status).toBe("finished");
+    expect(lastRes.json().match.winReason).toBe("checkmate");
+    expect(lastRes.json().match.winnerUserId).toBe(p1.user.id);
+
+    // Match chat works for chess
+    const chatRes = await app.inject({
+      method: "POST",
+      url: `/api/matches/chess/${matchId}/chat`,
+      headers: auth1,
+      payload: { body: "Checkmate! GG!" },
+    });
+    expect(chatRes.statusCode).toBe(201);
+
+    // Leaderboard reflects win & +$50 net profit
+    const lb = await app.inject({ method: "GET", url: "/api/chess/leaderboard" });
+    expect(lb.statusCode).toBe(200);
+    const p1Lb = lb.json().leaderboard.find((e: { userId: string }) => e.userId === p1.user.id);
+    expect(p1Lb).toBeDefined();
+    expect(p1Lb.wins).toBe(1);
+    expect(p1Lb.netProfit).toBe(5000);
+
+    // Instant $0 Chess vs Guru NPC Bot (White + automatic Black reply + 1-click rematch)
+    const botCreate = await app.inject({
+      method: "POST",
+      url: "/api/chess/matches/bot",
+      headers: auth1,
+      payload: { botProfile: "guru", playAs: "white" },
+    });
+    expect(botCreate.statusCode).toBe(201);
+    const botMatch = botCreate.json().match;
+    expect(botMatch.isBotMatch).toBe(true);
+    expect(botMatch.botProfile).toBe("guru");
+    expect(botMatch.wager).toBe(0);
+
+    // Human plays 1. e4 -> Guru bot replies automatically -> history has 2 plies & turn back to white!
+    const botTurn = await app.inject({
+      method: "POST",
+      url: `/api/chess/matches/${botMatch.id}/move`,
+      headers: auth1,
+      payload: { from: 52, to: 36 },
+    });
+    expect(botTurn.statusCode).toBe(200);
+    expect(botTurn.json().match.boardState.history).toHaveLength(2);
+    expect(botTurn.json().match.boardState.turn).toBe("white");
+
+    // Playing as Black vs Professional NPC -> bot makes White's opening move immediately!
+    const blackBot = await app.inject({
+      method: "POST",
+      url: "/api/chess/matches/bot",
+      headers: auth1,
+      payload: { botProfile: "professional", playAs: "black" },
+    });
+    expect(blackBot.statusCode).toBe(201);
+    expect(blackBot.json().match.boardState.history).toHaveLength(1);
+    expect(blackBot.json().match.boardState.turn).toBe("black");
+  });
 });

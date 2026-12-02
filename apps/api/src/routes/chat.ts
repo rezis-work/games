@@ -3,6 +3,7 @@ import {
   and,
   asc,
   backgammonMatches,
+  chessMatches,
   durakMatches,
   eq,
   jokerMatches,
@@ -14,7 +15,7 @@ import { z } from "zod";
 import { resolveAuthenticatedUser } from "../security.js";
 import type { LiveBetHub } from "../ws.js";
 
-const gameParamSchema = z.enum(["backgammon", "durak", "joker"]);
+const gameParamSchema = z.enum(["backgammon", "chess", "durak", "joker"]);
 const uuidSchema = z.string().uuid();
 const sendChatSchema = z.object({
   body: z
@@ -26,7 +27,7 @@ const sendChatSchema = z.object({
 
 async function resolveMatchParticipants(
   db: CasinoDatabase,
-  gameSlug: "backgammon" | "durak" | "joker",
+  gameSlug: "backgammon" | "chess" | "durak" | "joker",
   matchId: string,
 ): Promise<string[] | null> {
   if (gameSlug === "backgammon") {
@@ -34,6 +35,15 @@ async function resolveMatchParticipants(
       .select({ p1: backgammonMatches.whiteUserId, p2: backgammonMatches.blackUserId })
       .from(backgammonMatches)
       .where(eq(backgammonMatches.id, matchId))
+      .limit(1);
+    return row ? [row.p1, row.p2].filter((id): id is string => Boolean(id)) : null;
+  }
+
+  if (gameSlug === "chess") {
+    const [row] = await db
+      .select({ p1: chessMatches.whiteUserId, p2: chessMatches.blackUserId })
+      .from(chessMatches)
+      .where(eq(chessMatches.id, matchId))
       .limit(1);
     return row ? [row.p1, row.p2].filter((id): id is string => Boolean(id)) : null;
   }

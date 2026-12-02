@@ -15,6 +15,7 @@
     "@casino/game-baccarat": "workspace:*",
     "@casino/game-backgammon": "workspace:*",
     "@casino/game-blackjack": "workspace:*",
+    "@casino/game-chess": "workspace:*",
     "@casino/game-coin-flip": "workspace:*",
     "@casino/game-crash": "workspace:*",
     "@casino/game-dice": "workspace:*",

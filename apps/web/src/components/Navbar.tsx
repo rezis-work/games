@@ -24,6 +24,7 @@ export function Navbar() {
     claimFaucet,
     faucetMessage,
     pendingNoticeCount,
+    pendingChessCount,
     pendingDurakCount,
     pendingJokerCount,
   } = useCasino();
@@ -86,6 +87,18 @@ export function Navbar() {
               ) : (
                 <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-300">
                   {t.common.pvpBadge}
+                </span>
+              )}
+            </Link>
+            <Link href="/chess" className={navLinkClass(pathname === "/chess")}>
+              <span>{t.common.chessPvp}</span>
+              {pendingChessCount > 0 ? (
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 font-mono text-[10px] font-black text-slate-950">
+                  {pendingChessCount}
+                </span>
+              ) : (
+                <span className="rounded bg-amber-400/25 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-200">
+                  {t.common.newBadge}
                 </span>
               )}
             </Link>
@@ -217,6 +230,14 @@ export function Navbar() {
           {pendingNoticeCount > 0 && (
             <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 font-mono text-[10px] font-black text-slate-950">
               {pendingNoticeCount}
+            </span>
+          )}
+        </Link>
+        <Link href="/chess" className={navLinkClass(pathname === "/chess")}>
+          <span>{t.common.chessPvp}</span>
+          {pendingChessCount > 0 && (
+            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 font-mono text-[10px] font-black text-slate-950">
+              {pendingChessCount}
             </span>
           )}
         </Link>

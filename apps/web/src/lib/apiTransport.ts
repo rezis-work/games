@@ -5,6 +5,13 @@ import type {
   BackgammonWinType,
 } from "@casino/game-backgammon/logic";
 import type {
+  ChessBoardState,
+  ChessBotProfile,
+  ChessMove,
+  ChessPromotionPiece,
+  ChessWinReason,
+} from "@casino/game-chess/logic";
+import type {
   DurakAction,
   DurakBotProfile,
   DurakPlayerView,
@@ -562,7 +569,7 @@ export const durakApi = {
 
 export interface MatchChatMessage {
   readonly id: string;
-  readonly gameSlug: "backgammon" | "durak" | "joker";
+  readonly gameSlug: "backgammon" | "chess" | "durak" | "joker";
   readonly matchId: string;
   readonly senderUserId: string;
   readonly senderUsername: string;
@@ -571,13 +578,125 @@ export interface MatchChatMessage {
 }
 
 export const matchChatApi = {
-  list: (game: "backgammon" | "durak" | "joker", matchId: string) =>
+  list: (game: "backgammon" | "chess" | "durak" | "joker", matchId: string) =>
     apiFetch<{ messages: MatchChatMessage[] }>(`/api/matches/${game}/${matchId}/chat`),
-  send: (game: "backgammon" | "durak" | "joker", matchId: string, body: string) =>
+  send: (game: "backgammon" | "chess" | "durak" | "joker", matchId: string, body: string) =>
     apiFetch<{ message: MatchChatMessage }>(`/api/matches/${game}/${matchId}/chat`, {
       method: "POST",
       body: JSON.stringify({ body }),
     }),
+};
+
+export interface ChessPlayerView {
+  readonly id: string;
+  readonly username: string;
+  readonly elo: number;
+  readonly wins: number;
+  readonly losses: number;
+  readonly draws: number;
+  readonly online: boolean;
+}
+
+export interface ChessMatchView {
+  readonly id: string;
+  readonly status: "invited" | "negotiating" | "playing" | "finished" | "declined" | "closed";
+  readonly isBotMatch?: boolean;
+  readonly botProfile?: ChessBotProfile | null;
+  readonly wager: MinorUnits;
+  readonly proposedByUserId: string;
+  readonly white: ChessPlayerView;
+  readonly black: ChessPlayerView;
+  readonly whiteReady: boolean;
+  readonly blackReady: boolean;
+  readonly whiteRematch: boolean;
+  readonly blackRematch: boolean;
+  readonly whiteScore: number;
+  readonly blackScore: number;
+  readonly draws: number;
+  readonly gamesPlayed: number;
+  readonly boardState: ChessBoardState | null;
+  readonly legalMoves: readonly ChessMove[];
+  readonly material: { readonly white: number; readonly black: number } | null;
+  readonly winnerUserId: string | null;
+  readonly winReason: ChessWinReason | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface ChessLeaderboardEntry {
+  readonly rank: number;
+  readonly userId: string;
+  readonly username: string;
+  readonly elo: number;
+  readonly wins: number;
+  readonly losses: number;
+  readonly draws: number;
+  readonly gamesPlayed: number;
+  readonly winRate: number;
+  readonly winStreak: number;
+  readonly bestStreak: number;
+  readonly netProfit: MinorUnits;
+  readonly totalWagered: MinorUnits;
+  readonly online: boolean;
+}
+
+export const chessApi = {
+  listMatches: () => apiFetch<{ matches: ChessMatchView[] }>("/api/chess/matches"),
+  getMatch: (id: string) => apiFetch<{ match: ChessMatchView }>(`/api/chess/matches/${id}`),
+  createBotMatch: (
+    botProfile: ChessBotProfile | "random" = "random",
+    playAs: "white" | "black" | "random" = "white",
+  ) =>
+    apiFetch<{ match: ChessMatchView }>("/api/chess/matches/bot", {
+      method: "POST",
+      body: JSON.stringify({ botProfile, playAs }),
+    }),
+  challenge: (friendUserId: string, wager = 5000) =>
+    apiFetch<{ match: ChessMatchView }>("/api/chess/matches", {
+      method: "POST",
+      body: JSON.stringify({ friendUserId, wager }),
+    }),
+  accept: (id: string) =>
+    apiFetch<{ match: ChessMatchView }>(`/api/chess/matches/${id}/accept`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  decline: (id: string) =>
+    apiFetch<{ match: ChessMatchView }>(`/api/chess/matches/${id}/decline`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  setStake: (id: string, wager: MinorUnits) =>
+    apiFetch<{ match: ChessMatchView }>(`/api/chess/matches/${id}/stake`, {
+      method: "POST",
+      body: JSON.stringify({ wager }),
+    }),
+  setReady: (id: string, ready: boolean) =>
+    apiFetch<{ match: ChessMatchView; balance?: MinorUnits }>(`/api/chess/matches/${id}/ready`, {
+      method: "POST",
+      body: JSON.stringify({ ready }),
+    }),
+  move: (id: string, move: { from: number; to: number; promotion?: ChessPromotionPiece }) =>
+    apiFetch<{ match: ChessMatchView }>(`/api/chess/matches/${id}/move`, {
+      method: "POST",
+      body: JSON.stringify(move),
+    }),
+  forfeit: (id: string) =>
+    apiFetch<{ match: ChessMatchView }>(`/api/chess/matches/${id}/forfeit`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  rematch: (id: string) =>
+    apiFetch<{ match: ChessMatchView }>(`/api/chess/matches/${id}/rematch`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  finish: (id: string) =>
+    apiFetch<{ match: ChessMatchView }>(`/api/chess/matches/${id}/finish`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  leaderboard: () => apiFetch<{ leaderboard: ChessLeaderboardEntry[] }>("/api/chess/leaderboard"),
 };
 
 export interface JokerMatchSeatInfo {

@@ -373,6 +373,65 @@ export const jokerStats = pgTable(
   (table) => [index("joker_stats_elo_idx").on(table.elo)],
 );
 
+export const chessMatches = pgTable(
+  "chess_matches",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    /** Null only when player chose Black vs NPC Bot */
+    whiteUserId: uuid("white_user_id").references(() => users.id, { onDelete: "cascade" }),
+    /** Null when playing against an NPC bot as White */
+    blackUserId: uuid("black_user_id").references(() => users.id, { onDelete: "cascade" }),
+    isBotMatch: boolean("is_bot_match").notNull().default(false),
+    /** NPC difficulty when isBotMatch=true: "beginner" | "professional" | "guru" */
+    botProfile: varchar("bot_profile", { length: 16 }),
+    /** 'invited' | 'negotiating' | 'playing' | 'finished' | 'declined' | 'closed' */
+    status: varchar("status", { length: 16 }).notNull().default("invited"),
+    /** Agreed stake per player in minor units (default 5000 = $50.00; 0 for NPC practice) */
+    wager: bigint("wager", { mode: "number" }).notNull().default(5_000),
+    proposedByUserId: uuid("proposed_by_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    whiteReady: boolean("white_ready").notNull().default(false),
+    blackReady: boolean("black_ready").notNull().default(false),
+    whiteRematch: boolean("white_rematch").notNull().default(false),
+    blackRematch: boolean("black_rematch").notNull().default(false),
+    whiteScore: integer("white_score").notNull().default(0),
+    blackScore: integer("black_score").notNull().default(0),
+    draws: integer("draws").notNull().default(0),
+    gamesPlayed: integer("games_played").notNull().default(0),
+    boardState: jsonb("board_state"),
+    winnerUserId: uuid("winner_user_id").references(() => users.id, { onDelete: "set null" }),
+    winReason: varchar("win_reason", { length: 32 }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("chess_matches_white_idx").on(table.whiteUserId, table.status),
+    index("chess_matches_black_idx").on(table.blackUserId, table.status),
+    index("chess_matches_updated_idx").on(table.updatedAt),
+  ],
+);
+
+export const chessStats = pgTable(
+  "chess_stats",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    elo: integer("elo").notNull().default(1200),
+    wins: integer("wins").notNull().default(0),
+    losses: integer("losses").notNull().default(0),
+    draws: integer("draws").notNull().default(0),
+    winStreak: integer("win_streak").notNull().default(0),
+    bestStreak: integer("best_streak").notNull().default(0),
+    netProfit: bigint("net_profit", { mode: "number" }).notNull().default(0),
+    totalWagered: bigint("total_wagered", { mode: "number" }).notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("chess_stats_elo_idx").on(table.elo)],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;
 export type WalletRow = typeof wallets.$inferSelect;
@@ -387,3 +446,5 @@ export type DurakStatsRow = typeof durakStats.$inferSelect;
 export type MatchMessageRow = typeof matchMessages.$inferSelect;
 export type JokerMatchRow = typeof jokerMatches.$inferSelect;
 export type JokerStatsRow = typeof jokerStats.$inferSelect;
+export type ChessMatchRow = typeof chessMatches.$inferSelect;
+export type ChessStatsRow = typeof chessStats.$inferSelect;
