@@ -9,7 +9,11 @@ import {
   friendsApi,
 } from "@/lib/apiTransport";
 import { formatTemplate, useI18n } from "@/lib/i18n";
-import type { BackgammonColor, BackgammonMove } from "@casino/game-backgammon/logic";
+import type {
+  BackgammonBotProfile,
+  BackgammonColor,
+  BackgammonMove,
+} from "@casino/game-backgammon/logic";
 import { formatMoney, toMinorUnits } from "@casino/game-sdk";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -66,6 +70,9 @@ export function BackgammonArena() {
   const [searchResults, setSearchResults] = useState<SearchPlayerProfile[]>([]);
   const [directUsername, setDirectUsername] = useState("");
   const [customStakeDollars, setCustomStakeDollars] = useState("50");
+  const [selectedBotProfile, setSelectedBotProfile] = useState<BackgammonBotProfile | "random">(
+    "random",
+  );
   const [copiedName, setCopiedName] = useState(false);
 
   const [busy, setBusy] = useState(false);
@@ -214,6 +221,21 @@ export function BackgammonArena() {
     setError(null);
     router.replace("/backgammon", { scroll: false });
     void loadHubData();
+  };
+
+  const handlePlayVsBot = async () => {
+    if (busy) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await backgammonApi.createBotMatch(selectedBotProfile);
+      openMatchRoom(res.match);
+      void loadHubData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start bot match");
+    } finally {
+      setBusy(false);
+    }
   };
 
   // Friend actions
@@ -531,7 +553,13 @@ export function BackgammonArena() {
         )}
 
         {/* Main 2-Column Desktop / Single-Column Mobile Workspace + Live Match Chat */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+        <div
+          className={
+            activeMatch.isBotMatch
+              ? "mx-auto max-w-4xl"
+              : "grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start"
+          }
+        >
           <div className="min-w-0 space-y-4">
             {/* PRE-GAME STAKE AGREEMENT LOBBY */}
             {(activeMatch.status === "invited" || activeMatch.status === "negotiating") && (
@@ -860,7 +888,7 @@ export function BackgammonArena() {
                           {activeMatch.blackScore} {activeMatch.black.username}
                         </div>
 
-                        {oppRematch && !myRematch && (
+                        {!activeMatch.isBotMatch && oppRematch && !myRematch && (
                           <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/40 px-3 py-2 text-xs font-bold text-emerald-300">
                             {formatTemplate(t.backgammon.wantsRematch, { name: opp.username })}
                           </div>
@@ -946,14 +974,16 @@ export function BackgammonArena() {
             )}
           </div>
 
-          {/* Live Match Chat Room (Sidebar on Desktop, Floating Bottom Sheet on Mobile) */}
-          <MatchChat
-            game="backgammon"
-            matchId={activeMatch.id}
-            opponentUsername={opp.username}
-            opponentOnline={opp.online}
-            accent="amber"
-          />
+          {/* Live Match Chat Room (human PvP only) */}
+          {!activeMatch.isBotMatch && (
+            <MatchChat
+              game="backgammon"
+              matchId={activeMatch.id}
+              opponentUsername={opp.username}
+              opponentOnline={opp.online}
+              accent="amber"
+            />
+          )}
         </div>
       </div>
     );
@@ -1174,6 +1204,83 @@ export function BackgammonArena() {
                   </div>
                 </div>
               )}
+
+              {/* Instant Practice vs NPC Bot (Beginner, Professional, Guru or Random!) */}
+              <div className="space-y-3 rounded-2xl border border-amber-500/30 bg-gradient-to-br from-[#23150e] via-[#10182b] to-[#0a1d19] p-5 shadow-xl">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-black text-white">
+                      {t.backgammon.npcSectionTitle}
+                    </h2>
+                    <p className="text-xs text-slate-400">{t.backgammon.npcSectionSub}</p>
+                  </div>
+                  <span className="rounded-lg bg-emerald-500/15 px-2.5 py-1 font-mono text-[11px] font-black text-emerald-300">
+                    {t.backgammon.practiceFreeBadge}
+                  </span>
+                </div>
+
+                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          {
+                            id: "random",
+                            label: t.backgammon.npcRandom,
+                            desc: t.backgammon.npcRandomDesc,
+                          },
+                          {
+                            id: "beginner",
+                            label: t.backgammon.npcBeginner,
+                            desc: t.backgammon.npcBeginnerDesc,
+                          },
+                          {
+                            id: "professional",
+                            label: t.backgammon.npcProfessional,
+                            desc: t.backgammon.npcProfessionalDesc,
+                          },
+                          {
+                            id: "guru",
+                            label: t.backgammon.npcGuru,
+                            desc: t.backgammon.npcGuruDesc,
+                          },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setSelectedBotProfile(opt.id)}
+                          className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                            selectedBotProfile === opt.id
+                              ? "border-amber-400 bg-amber-500/25 text-white"
+                              : "border-slate-700 bg-slate-900 text-slate-300 hover:border-amber-400/50"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      {selectedBotProfile === "random"
+                        ? t.backgammon.npcRandomDesc
+                        : selectedBotProfile === "beginner"
+                          ? t.backgammon.npcBeginnerDesc
+                          : selectedBotProfile === "professional"
+                            ? t.backgammon.npcProfessionalDesc
+                            : t.backgammon.npcGuruDesc}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handlePlayVsBot()}
+                    className="shrink-0 cursor-pointer rounded-xl bg-gradient-to-r from-amber-400 via-orange-400 to-emerald-400 px-5 py-2.5 text-xs font-black text-slate-950 shadow-lg shadow-amber-500/20 transition hover:brightness-110 disabled:opacity-50"
+                  >
+                    {t.backgammon.playVsBotBtn}
+                  </button>
+                </div>
+              </div>
 
               {/* Challenge a Friend Quick Panel */}
               <div className="space-y-4 rounded-2xl border border-slate-800 bg-[#0d1424] p-5">

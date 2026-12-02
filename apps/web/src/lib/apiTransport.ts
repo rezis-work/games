@@ -1,5 +1,6 @@
 import type {
   BackgammonBoardState,
+  BackgammonBotProfile,
   BackgammonMove,
   BackgammonWinType,
 } from "@casino/game-backgammon/logic";
@@ -237,6 +238,8 @@ export interface BackgammonPlayerView {
 export interface BackgammonMatchView {
   readonly id: string;
   readonly status: "invited" | "negotiating" | "playing" | "finished" | "declined" | "closed";
+  readonly isBotMatch?: boolean;
+  readonly botProfile?: BackgammonBotProfile | null;
   readonly wager: MinorUnits;
   readonly proposedByUserId: string;
   readonly white: BackgammonPlayerView;
@@ -383,6 +386,11 @@ export const backgammonApi = {
     apiFetch<{ match: BackgammonMatchView }>("/api/backgammon/matches", {
       method: "POST",
       body: JSON.stringify({ friendUserId, wager }),
+    }),
+  createBotMatch: (botProfile: BackgammonBotProfile | "random" = "random") =>
+    apiFetch<{ match: BackgammonMatchView }>("/api/backgammon/matches/bot", {
+      method: "POST",
+      body: JSON.stringify({ botProfile }),
     }),
   accept: (id: string) =>
     apiFetch<{ match: BackgammonMatchView }>(`/api/backgammon/matches/${id}/accept`, {

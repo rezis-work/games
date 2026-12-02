@@ -445,3 +445,259 @@ export function calculateEloUpdate(
     delta,
   };
 }
+
+// ============================================================================
+// NPC BOT ENGINE (Beginner, Professional, Guru)
+// ============================================================================
+
+export type BackgammonBotProfile = "beginner" | "professional" | "guru";
+
+export interface BackgammonBotProfileInfo {
+  readonly id: BackgammonBotProfile;
+  readonly icon: string;
+  readonly defaultName: string;
+  readonly tier: number;
+}
+
+export const BACKGAMMON_BOT_PROFILES: readonly BackgammonBotProfileInfo[] = [
+  { id: "beginner", icon: "🐣", defaultName: "Beginner", tier: 1 },
+  { id: "professional", icon: "💼", defaultName: "Professional", tier: 2 },
+  { id: "guru", icon: "🧠", defaultName: "Guru", tier: 3 },
+] as const;
+
+export const BACKGAMMON_BOT_PROFILE_IDS: readonly BackgammonBotProfile[] =
+  BACKGAMMON_BOT_PROFILES.map((p) => p.id);
+
+export function pickRandomBackgammonBotProfile(
+  rng: () => number = Math.random,
+): BackgammonBotProfile {
+  const idx = Math.floor(rng() * BACKGAMMON_BOT_PROFILE_IDS.length);
+  return BACKGAMMON_BOT_PROFILE_IDS[idx] ?? "professional";
+}
+
+export function getBackgammonBotProfileInfo(
+  profile: BackgammonBotProfile,
+): BackgammonBotProfileInfo {
+  return BACKGAMMON_BOT_PROFILES.find((p) => p.id === profile) ?? BACKGAMMON_BOT_PROFILES[1]!;
+}
+
+interface TurnOutcome {
+  readonly moves: BackgammonMove[];
+  readonly board: BackgammonBoardState;
+}
+
+function boardSignature(b: BackgammonBoardState): string {
+  return `${b.points.join(",")}|${b.bar.white}:${b.bar.black}|${b.borneOff.white}:${b.borneOff.black}`;
+}
+
+/** Enumerates complete legal move sequences for the current rolled turn (deduplicated by final board). */
+function enumerateTurnOutcomes(initial: BackgammonBoardState, maxNodes = 260): TurnOutcome[] {
+  if (initial.phase !== "moving") return [];
+  const startTurn = initial.turn;
+  const terminalBySig = new Map<string, TurnOutcome>();
+  const visitedIntermediate = new Set<string>();
+  let visitedCount = 0;
+
+  const dfs = (current: BackgammonBoardState, path: BackgammonMove[]) => {
+    if (visitedCount >= maxNodes) return;
+    visitedCount += 1;
+
+    if (current.phase !== "moving" || current.turn !== startTurn) {
+      const sig = boardSignature(current);
+      if (!terminalBySig.has(sig)) {
+        terminalBySig.set(sig, { moves: path, board: current });
+      }
+      return;
+    }
+
+    const legal = getLegalMoves(current);
+    if (legal.length === 0) {
+      const sig = boardSignature(current);
+      if (!terminalBySig.has(sig)) {
+        terminalBySig.set(sig, { moves: path, board: current });
+      }
+      return;
+    }
+
+    for (const move of legal) {
+      if (visitedCount >= maxNodes) break;
+      const next = applyBackgammonMove(current, move);
+      const nextKey = `${boardSignature(next)}|${next.remainingDice.join(",")}`;
+      if (next.phase === "moving" && next.turn === startTurn) {
+        if (visitedIntermediate.has(nextKey)) continue;
+        visitedIntermediate.add(nextKey);
+      }
+      dfs(next, [...path, move]);
+    }
+  };
+
+  dfs(initial, []);
+  return Array.from(terminalBySig.values());
+}
+
+/** Checks if a blot at `idx` can be hit by any opposing checker (still behind it or on the bar). */
+function countDirectShotsAt(
+  board: BackgammonBoardState,
+  idx: number,
+  color: BackgammonColor,
+): number {
+  const opp = opponentColor(color);
+  let shots = 0;
+
+  // Opponent on bar can enter directly onto home board (white home 0..5 -> black enters 0..5; black home 18..23 -> white enters 18..23)
+  if (board.bar[opp] > 0) {
+    if (color === "white" && idx >= 0 && idx <= 5) shots += 2;
+    if (color === "black" && idx >= 18 && idx <= 23) shots += 2;
+  }
+
+  // Opponent moves from lower->higher if opp === "black", higher->lower if opp === "white"
+  for (let d = 1; d <= 6; d++) {
+    const oppIdx = opp === "black" ? idx - d : idx + d;
+    if (oppIdx >= 0 && oppIdx <= 23 && oppCount(board.points, oppIdx, color) > 0) {
+      shots += 1;
+    }
+  }
+  return shots;
+}
+
+function hasAnyContact(board: BackgammonBoardState): boolean {
+  if (board.bar.white > 0 || board.bar.black > 0) return true;
+  let maxWhite = -1;
+  let minBlack = 24;
+  for (let i = 0; i < 24; i++) {
+    const v = board.points[i] ?? 0;
+    if (v > 0 && i > maxWhite) maxWhite = i;
+    if (v < 0 && i < minBlack) minBlack = i;
+  }
+  // White moves 23->0, Black moves 0->23. Contact exists while maxWhite > minBlack.
+  return maxWhite > minBlack;
+}
+
+/** Evaluates a Backgammon board from `color`'s perspective (higher = stronger position). */
+export function evaluateBackgammonBoard(
+  board: BackgammonBoardState,
+  color: BackgammonColor,
+  profile: BackgammonBotProfile = "guru",
+): number {
+  const opp = opponentColor(color);
+
+  // 1. Immediate win check
+  if (board.borneOff[color] >= TOTAL_CHECKERS) {
+    const wt = determineWinType(board, color);
+    return 100_000 + (wt === "backgammon" ? 30_000 : wt === "gammon" ? 15_000 : 0);
+  }
+
+  const pips = computePipCounts(board);
+  const myPips = pips[color];
+  const oppPips = pips[opp];
+  const contact = hasAnyContact(board);
+
+  let score = (oppPips - myPips) * (contact ? 0.45 : 1.35);
+  score += board.borneOff[color] * (contact ? 22 : 34);
+  score -= board.bar[color] * 42;
+
+  // Count made home points & evaluate structure
+  let madeHomePoints = 0;
+  let consecutiveRun = 0;
+  let longestPrime = 0;
+
+  for (let step = 0; step < 24; step++) {
+    // Normalize index: 0 = own 1-point (deepest home), 5 = own 6-point, 23 = opponent's 1-point
+    const idx = color === "white" ? step : 23 - step;
+    const cnt = ownCount(board.points, idx, color);
+
+    if (cnt >= 2) {
+      consecutiveRun += 1;
+      if (consecutiveRun > longestPrime) longestPrime = consecutiveRun;
+      if (step <= 5) madeHomePoints += 1;
+
+      if (contact) {
+        // Golden points: 5-point (step 4), bar/7-point (step 6), 4-point (step 3), 6-point (step 5)
+        if (step === 4) score += profile === "guru" ? 16 : 10;
+        else if (step === 3 || step === 5) score += profile === "guru" ? 11 : 7;
+        else if (step === 6) score += profile === "guru" ? 13 : 8;
+        else if (step === 2 || step === 7) score += 7;
+        else if (step >= 18 && step <= 21) {
+          // Defensive anchor in opponent's home board!
+          score += profile === "guru" ? 12 : 6;
+        } else {
+          score += 4;
+        }
+      }
+
+      // Mild penalty for heavy over-stacking (> 5 checkers on one point)
+      if (cnt > 5 && step > 0) {
+        score -= (cnt - 5) * (profile === "guru" ? 4.5 : 2);
+      }
+    } else {
+      consecutiveRun = 0;
+      if (cnt === 1 && contact) {
+        // Exposed blot penalty!
+        const directShots = countDirectShotsAt(board, idx, color);
+        if (profile === "guru") {
+          const homeMult = step <= 5 ? 1.55 : step <= 11 ? 1.25 : 1.0;
+          score -= (6 + directShots * 11.5) * homeMult;
+        } else {
+          score -= 10 + directShots * 6.5;
+        }
+      }
+    }
+  }
+
+  // Opponent on bar is HUGE — exponentially better when we have a strong closed home board!
+  if (board.bar[opp] > 0) {
+    score += board.bar[opp] * (28 + madeHomePoints * (profile === "guru" ? 11 : 6));
+  }
+
+  // Prime bonus (4+ consecutive blocking points trap opponent checkers!)
+  if (contact && longestPrime >= 4) {
+    score += (longestPrime - 3) * (profile === "guru" ? 18 : 10);
+  }
+
+  return score;
+}
+
+/**
+ * Selects a complete legal Backgammon turn (1 to 4 moves) for the active player.
+ * - beginner: casual / occasionally random legal play
+ * - professional: solid tactical evaluation with slight variance
+ * - guru: full grandmaster equity search across all legal turn sequences
+ */
+export function chooseBackgammonBotTurn(
+  board: BackgammonBoardState,
+  profile: BackgammonBotProfile = "professional",
+  rng: () => number = Math.random,
+): BackgammonMove[] {
+  if (board.phase !== "moving") return [];
+
+  const outcomes = enumerateTurnOutcomes(board);
+  if (outcomes.length === 0) return [];
+  if (outcomes.length === 1) return outcomes[0]!.moves;
+
+  const color = board.turn;
+
+  if (profile === "beginner" && rng() < 0.45) {
+    const pick = outcomes[Math.floor(rng() * outcomes.length)]!;
+    return pick.moves;
+  }
+
+  let best = outcomes[0]!;
+  let bestScore = Number.NEGATIVE_INFINITY;
+
+  for (const out of outcomes) {
+    const baseScore = evaluateBackgammonBoard(out.board, color, profile);
+    const noise =
+      profile === "beginner"
+        ? (rng() - 0.5) * 40
+        : profile === "professional"
+          ? (rng() - 0.5) * 6
+          : 0;
+    const total = baseScore + noise;
+    if (total > bestScore) {
+      bestScore = total;
+      best = out;
+    }
+  }
+
+  return best.moves;
+}

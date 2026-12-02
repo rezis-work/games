@@ -17,15 +17,19 @@ import {
 } from "@casino/db";
 import {
   type BackgammonBoardState,
+  type BackgammonBotProfile,
   type BackgammonColor,
   type BackgammonMove,
   type BackgammonWinType,
   DEFAULT_BACKGAMMON_WAGER,
   applyBackgammonMove,
   calculateEloUpdate,
+  chooseBackgammonBotTurn,
   computePipCounts,
   createInitialBoard,
+  getBackgammonBotProfileInfo,
   getLegalMoves,
+  pickRandomBackgammonBotProfile,
   rollTurnDice,
 } from "@casino/game-backgammon/logic";
 import { BACKGAMMON_MANIFEST } from "@casino/game-backgammon/manifest";
@@ -43,6 +47,69 @@ const createMatchSchema = z.object({
     .max(BACKGAMMON_MANIFEST.maxBet)
     .default(DEFAULT_BACKGAMMON_WAGER),
 });
+
+const botProfileSchema = z.enum(["random", "beginner", "professional", "guru"]);
+
+const createBotMatchSchema = z.object({
+  botProfile: botProfileSchema.optional(),
+});
+
+function secureRandomFloat(): number {
+  return randomInt(0, 1_000_000) / 1_000_000;
+}
+
+function resolveBackgammonBotProfile(
+  input?: z.infer<typeof botProfileSchema>,
+): BackgammonBotProfile {
+  if (!input || input === "random") {
+    return pickRandomBackgammonBotProfile(secureRandomFloat);
+  }
+  return input;
+}
+
+/** Runs Black NPC Bot's turn(s) cleanly until control returns to White or the game finishes. */
+function runPendingBackgammonBotTurns(
+  initialBoard: BackgammonBoardState,
+  profile: BackgammonBotProfile,
+): BackgammonBoardState {
+  let board = initialBoard;
+  let guard = 0;
+
+  while (board.phase !== "finished" && board.turn === "black" && guard < 12) {
+    guard += 1;
+    if (board.phase === "rolling") {
+      board = rollTurnDice(board, [randomInt(1, 7), randomInt(1, 7)]);
+      if (board.turn !== "black" || board.phase !== "moving") {
+        break;
+      }
+    }
+
+    const rolledDice = board.dice;
+    const moves = chooseBackgammonBotTurn(board, profile, secureRandomFloat);
+    if (moves.length === 0) break;
+
+    let hadHit = false;
+    for (const m of moves) {
+      if (board.phase !== "moving" || board.turn !== "black") break;
+      if (m.hit) hadHit = true;
+      board = applyBackgammonMove(board, m);
+    }
+
+    if (board.phase !== "finished" && board.turn === "white" && rolledDice) {
+      board = {
+        ...board,
+        turnNotice: hadHit
+          ? `Bot rolled ${rolledDice[0]}–${rolledDice[1]} and hit your checker! Your turn.`
+          : `Bot rolled ${rolledDice[0]}–${rolledDice[1]} (${moves.length} moves). Your turn!`,
+      };
+    }
+  }
+  return board;
+}
+
+function participantIds(row: Pick<BackgammonMatchRow, "whiteUserId" | "blackUserId">): string[] {
+  return row.blackUserId ? [row.whiteUserId, row.blackUserId] : [row.whiteUserId];
+}
 
 const stakeSchema = z.object({
   wager: z.number().int().min(BACKGAMMON_MANIFEST.minBet).max(BACKGAMMON_MANIFEST.maxBet),
@@ -70,6 +137,8 @@ export interface BackgammonPlayerView {
 export interface BackgammonMatchView {
   readonly id: string;
   readonly status: "invited" | "negotiating" | "playing" | "finished" | "declined" | "closed";
+  readonly isBotMatch: boolean;
+  readonly botProfile: BackgammonBotProfile | null;
   readonly wager: number;
   readonly proposedByUserId: string;
   readonly white: BackgammonPlayerView;
@@ -108,7 +177,7 @@ async function hydrateMatch(
   hub: LiveBetHub,
   row: BackgammonMatchRow,
 ): Promise<BackgammonMatchView> {
-  const playerIds = [row.whiteUserId, row.blackUserId];
+  const playerIds = participantIds(row);
   const [userRows, statsRows] = await Promise.all([
     db
       .select({ id: users.id, username: users.username })
@@ -132,6 +201,10 @@ async function hydrateMatch(
     };
   };
 
+  const botProfile = (row.botProfile as BackgammonBotProfile | null) ?? null;
+  const botInfo = botProfile ? getBackgammonBotProfileInfo(botProfile) : null;
+  const botElo = botProfile === "guru" ? 1850 : botProfile === "professional" ? 1450 : 950;
+
   const board = (row.boardState as BackgammonBoardState | null) ?? null;
   const legalMoves = board && row.status === "playing" ? getLegalMoves(board) : [];
   const pipCounts = board ? computePipCounts(board) : null;
@@ -139,10 +212,22 @@ async function hydrateMatch(
   return {
     id: row.id,
     status: row.status as BackgammonMatchView["status"],
+    isBotMatch: row.isBotMatch,
+    botProfile,
     wager: row.wager,
     proposedByUserId: row.proposedByUserId,
     white: buildPlayer(row.whiteUserId),
-    black: buildPlayer(row.blackUserId),
+    black:
+      row.isBotMatch || !row.blackUserId
+        ? {
+            id: "bot",
+            username: botInfo ? `${botInfo.icon} ${botInfo.defaultName} Bot` : "🤖 Backgammon Bot",
+            elo: botElo,
+            wins: row.blackScore,
+            losses: row.whiteScore,
+            online: true,
+          }
+        : buildPlayer(row.blackUserId),
     whiteReady: row.whiteReady,
     blackReady: row.blackReady,
     whiteRematch: row.whiteRematch,
@@ -173,8 +258,40 @@ async function settleCompletedMatch(params: {
   winnerUsername: string;
 }> {
   const { db, hub, match, winnerColor, winType, finalBoard } = params;
-  const winnerUserId = winnerColor === "white" ? match.whiteUserId : match.blackUserId;
-  const loserUserId = winnerColor === "white" ? match.blackUserId : match.whiteUserId;
+
+  // Free $0 NPC practice match: update score & board without touching wallets, ELO, or live feed!
+  if (match.isBotMatch || !match.blackUserId) {
+    const winnerUserId = winnerColor === "white" ? match.whiteUserId : null;
+    const [updatedMatch] = await db
+      .update(backgammonMatches)
+      .set({
+        status: "finished",
+        boardState: finalBoard,
+        winnerUserId,
+        winType,
+        whiteScore: match.whiteScore + (winnerColor === "white" ? 1 : 0),
+        blackScore: match.blackScore + (winnerColor === "black" ? 1 : 0),
+        gamesPlayed: match.gamesPlayed + 1,
+        whiteReady: false,
+        blackReady: true,
+        whiteRematch: false,
+        blackRematch: true,
+        finishedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(backgammonMatches.id, match.id))
+      .returning();
+
+    return {
+      updatedMatch: updatedMatch!,
+      winnerBalance: 0,
+      winnerUsername: winnerColor === "white" ? "player" : "Bot",
+    };
+  }
+
+  const blackUserId = match.blackUserId;
+  const winnerUserId = winnerColor === "white" ? match.whiteUserId : blackUserId;
+  const loserUserId = winnerColor === "white" ? blackUserId : match.whiteUserId;
   const pot = match.wager * 2;
 
   const settled = await db.transaction(async (tx) => {
@@ -332,6 +449,46 @@ export function registerBackgammonRoutes(
     return reply.send({ match });
   });
 
+  // Instant $0 Free Practice Backgammon match vs NPC Bot (Beginner / Professional / Guru / Random)
+  app.post("/api/backgammon/matches/bot", async (request, reply) => {
+    const me = await resolveAuthenticatedUser(db, request);
+    if (!me) return reply.code(401).send({ error: "Authentication required" });
+
+    const parsed = createBotMatchSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "Invalid bot difficulty selection" });
+    }
+
+    const resolvedProfile = resolveBackgammonBotProfile(parsed.data.botProfile);
+    const { starter, dice } = rollOpeningTurn();
+    const initialBoard = createInitialBoard(starter, dice);
+    const liveBoard =
+      initialBoard.turn === "black"
+        ? runPendingBackgammonBotTurns(initialBoard, resolvedProfile)
+        : initialBoard;
+
+    const [created] = await db
+      .insert(backgammonMatches)
+      .values({
+        whiteUserId: me.id,
+        blackUserId: null,
+        isBotMatch: true,
+        botProfile: resolvedProfile,
+        status: "playing",
+        wager: 0,
+        proposedByUserId: me.id,
+        whiteReady: true,
+        blackReady: true,
+        blackRematch: true,
+        boardState: liveBoard,
+      })
+      .returning();
+
+    const match = await hydrateMatch(db, hub, created!);
+    hub.sendToUsers(participantIds(created!), { type: "bg:match", match });
+    return reply.code(201).send({ match });
+  });
+
   // Challenge an accepted friend (default wager $50.00 = 5000 minor units)
   app.post("/api/backgammon/matches", async (request, reply) => {
     const me = await resolveAuthenticatedUser(db, request);
@@ -412,7 +569,7 @@ export function registerBackgammonRoutes(
       .returning();
 
     const match = await hydrateMatch(db, hub, updated!);
-    hub.sendToUsers([row.whiteUserId, row.blackUserId], { type: "bg:match", match });
+    hub.sendToUsers(participantIds(row), { type: "bg:match", match });
     return reply.send({ match });
   });
 
@@ -442,7 +599,7 @@ export function registerBackgammonRoutes(
       .returning();
 
     const match = await hydrateMatch(db, hub, updated!);
-    hub.sendToUsers([row.whiteUserId, row.blackUserId], { type: "bg:match", match });
+    hub.sendToUsers(participantIds(row), { type: "bg:match", match });
     return reply.send({ match });
   });
 
@@ -483,7 +640,7 @@ export function registerBackgammonRoutes(
       .returning();
 
     const match = await hydrateMatch(db, hub, updated!);
-    hub.sendToUsers([row.whiteUserId, row.blackUserId], { type: "bg:match", match });
+    hub.sendToUsers(participantIds(row), { type: "bg:match", match });
     return reply.send({ match });
   });
 
@@ -546,6 +703,9 @@ export function registerBackgammonRoutes(
         }
 
         // BOTH players agreed! Lock both wallets in deterministic sorted order (zero deadlocks)
+        if (!row.blackUserId) {
+          throw Object.assign(new Error("Bot matches start immediately"), { statusCode: 400 });
+        }
         const sortedIds = [row.whiteUserId, row.blackUserId].sort();
         const walletMap = new Map<string, { id: string; balance: number }>();
 
@@ -627,7 +787,7 @@ export function registerBackgammonRoutes(
           hub.sendToUser(uid, { type: "wallet:update", balance: bal });
         }
       }
-      hub.sendToUsers([outcome.updated.whiteUserId, outcome.updated.blackUserId], {
+      hub.sendToUsers(participantIds(outcome.updated), {
         type: "bg:match",
         match,
       });
@@ -670,7 +830,28 @@ export function registerBackgammonRoutes(
       return reply.code(409).send({ error: "Dice already rolled for this turn" });
     }
 
-    const nextBoard = rollTurnDice(board, [randomInt(1, 7), randomInt(1, 7)]);
+    let nextBoard = rollTurnDice(board, [randomInt(1, 7), randomInt(1, 7)]);
+
+    // If White had no legal moves and turn passed to Black Bot, run Bot's turn immediately!
+    if (row.isBotMatch && nextBoard.phase !== "finished" && nextBoard.turn === "black") {
+      const botProfile = (row.botProfile as BackgammonBotProfile) ?? "professional";
+      nextBoard = runPendingBackgammonBotTurns(nextBoard, botProfile);
+    }
+
+    if (nextBoard.phase === "finished" && nextBoard.winner) {
+      const settled = await settleCompletedMatch({
+        db,
+        hub,
+        match: row,
+        winnerColor: nextBoard.winner,
+        winType: nextBoard.winType ?? "normal",
+        finalBoard: nextBoard,
+      });
+      const match = await hydrateMatch(db, hub, settled.updatedMatch);
+      hub.sendToUsers(participantIds(row), { type: "bg:match", match });
+      return reply.send({ match });
+    }
+
     const [updated] = await db
       .update(backgammonMatches)
       .set({ boardState: nextBoard, updatedAt: new Date() })
@@ -678,7 +859,7 @@ export function registerBackgammonRoutes(
       .returning();
 
     const match = await hydrateMatch(db, hub, updated!);
-    hub.sendToUsers([row.whiteUserId, row.blackUserId], { type: "bg:match", match });
+    hub.sendToUsers(participantIds(row), { type: "bg:match", match });
     return reply.send({ match });
   });
 
@@ -719,6 +900,12 @@ export function registerBackgammonRoutes(
       return reply.code(400).send({ error: err instanceof Error ? err.message : "Illegal move" });
     }
 
+    // If playing vs NPC Bot and White's turn ended, automatically roll & play Black Bot's turn!
+    if (row.isBotMatch && nextBoard.phase !== "finished" && nextBoard.turn === "black") {
+      const botProfile = (row.botProfile as BackgammonBotProfile) ?? "professional";
+      nextBoard = runPendingBackgammonBotTurns(nextBoard, botProfile);
+    }
+
     if (nextBoard.phase === "finished" && nextBoard.winner) {
       const settled = await settleCompletedMatch({
         db,
@@ -729,8 +916,8 @@ export function registerBackgammonRoutes(
         finalBoard: nextBoard,
       });
       const match = await hydrateMatch(db, hub, settled.updatedMatch);
-      hub.sendToUsers([row.whiteUserId, row.blackUserId], { type: "bg:match", match });
-      return reply.send({ match, balance: settled.winnerBalance });
+      hub.sendToUsers(participantIds(row), { type: "bg:match", match });
+      return reply.send({ match, ...(row.isBotMatch ? {} : { balance: settled.winnerBalance }) });
     }
 
     const [updated] = await db
@@ -740,7 +927,7 @@ export function registerBackgammonRoutes(
       .returning();
 
     const match = await hydrateMatch(db, hub, updated!);
-    hub.sendToUsers([row.whiteUserId, row.blackUserId], { type: "bg:match", match });
+    hub.sendToUsers(participantIds(row), { type: "bg:match", match });
     return reply.send({ match });
   });
 
@@ -784,7 +971,7 @@ export function registerBackgammonRoutes(
     });
 
     const match = await hydrateMatch(db, hub, settled.updatedMatch);
-    hub.sendToUsers([row.whiteUserId, row.blackUserId], { type: "bg:match", match });
+    hub.sendToUsers(participantIds(row), { type: "bg:match", match });
     return reply.send({ match });
   });
 
@@ -805,6 +992,38 @@ export function registerBackgammonRoutes(
     }
     if (row.status !== "finished") {
       return reply.code(409).send({ error: "Rematch is only available after a game finishes" });
+    }
+
+    // Instant 1-click rematch against NPC Bot!
+    if (row.isBotMatch) {
+      const botProfile = (row.botProfile as BackgammonBotProfile) ?? "professional";
+      const { starter, dice } = rollOpeningTurn();
+      const initialBoard = createInitialBoard(starter, dice);
+      const liveBoard =
+        initialBoard.turn === "black"
+          ? runPendingBackgammonBotTurns(initialBoard, botProfile)
+          : initialBoard;
+
+      const [restarted] = await db
+        .update(backgammonMatches)
+        .set({
+          status: "playing",
+          whiteReady: true,
+          blackReady: true,
+          whiteRematch: false,
+          blackRematch: true,
+          boardState: liveBoard,
+          winnerUserId: null,
+          winType: null,
+          finishedAt: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(backgammonMatches.id, id))
+        .returning();
+
+      const match = await hydrateMatch(db, hub, restarted!);
+      hub.sendToUsers(participantIds(restarted!), { type: "bg:match", match });
+      return reply.send({ match });
     }
 
     const isWhite = row.whiteUserId === me.id;
@@ -838,7 +1057,7 @@ export function registerBackgammonRoutes(
       .returning();
 
     const match = await hydrateMatch(db, hub, updated!);
-    hub.sendToUsers([row.whiteUserId, row.blackUserId], { type: "bg:match", match });
+    hub.sendToUsers(participantIds(row), { type: "bg:match", match });
     return reply.send({ match });
   });
 
@@ -875,7 +1094,7 @@ export function registerBackgammonRoutes(
       .returning();
 
     const match = await hydrateMatch(db, hub, updated!);
-    hub.sendToUsers([row.whiteUserId, row.blackUserId], { type: "bg:match", match });
+    hub.sendToUsers(participantIds(row), { type: "bg:match", match });
     return reply.send({ match });
   });
 

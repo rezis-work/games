@@ -151,9 +151,11 @@ export const backgammonMatches = pgTable(
     whiteUserId: uuid("white_user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    blackUserId: uuid("black_user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
+    /** Null when playing against an NPC bot */
+    blackUserId: uuid("black_user_id").references(() => users.id, { onDelete: "cascade" }),
+    isBotMatch: boolean("is_bot_match").notNull().default(false),
+    /** NPC difficulty when isBotMatch=true: "beginner" | "professional" | "guru" */
+    botProfile: varchar("bot_profile", { length: 16 }),
     /** 'invited' | 'negotiating' | 'playing' | 'finished' | 'declined' | 'closed' */
     status: varchar("status", { length: 16 }).notNull().default("invited"),
     /** Agreed stake per player in minor units (default 5000 = $50.00) */

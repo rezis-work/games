@@ -575,6 +575,70 @@ describe("@casino/api integration (PostgreSQL + Fastify)", () => {
     expect(p1Entry.wins).toBe(1);
     expect(p1Entry.elo).toBeGreaterThan(1200);
     expect(p1Entry.netProfit).toBe(7500);
+
+    // 13. Instant $0 Backgammon vs NPC Bot (Beginner / Professional / Guru) + auto bot turns + 1-click rematch
+    const bgBotCreate = await app.inject({
+      method: "POST",
+      url: "/api/backgammon/matches/bot",
+      headers: auth1,
+      payload: { botProfile: "guru" },
+    });
+    expect(bgBotCreate.statusCode).toBe(201);
+    let bgBotMatch = bgBotCreate.json().match;
+    expect(bgBotMatch.isBotMatch).toBe(true);
+    expect(bgBotMatch.botProfile).toBe("guru");
+    expect(bgBotMatch.status).toBe("playing");
+    expect(bgBotMatch.wager).toBe(0);
+    expect(bgBotMatch.boardState.turn).toBe("white");
+
+    // If White needs to roll (because Black bot won the opening roll & already moved!), roll dice first
+    if (bgBotMatch.boardState.phase === "rolling") {
+      const rollRes = await app.inject({
+        method: "POST",
+        url: `/api/backgammon/matches/${bgBotMatch.id}/roll`,
+        headers: auth1,
+      });
+      expect(rollRes.statusCode).toBe(200);
+      bgBotMatch = rollRes.json().match;
+    }
+
+    // Play White's moves until turn completes and Black Bot automatically replies!
+    let guard = 0;
+    while (
+      bgBotMatch.status === "playing" &&
+      bgBotMatch.boardState.phase === "moving" &&
+      bgBotMatch.legalMoves.length > 0 &&
+      guard < 4
+    ) {
+      guard += 1;
+      const m = bgBotMatch.legalMoves[0];
+      const moveRes2 = await app.inject({
+        method: "POST",
+        url: `/api/backgammon/matches/${bgBotMatch.id}/move`,
+        headers: auth1,
+        payload: { from: m.from, to: m.to, die: m.die },
+      });
+      expect(moveRes2.statusCode).toBe(200);
+      bgBotMatch = moveRes2.json().match;
+    }
+    expect(bgBotMatch.boardState.turn).toBe("white");
+
+    // Forfeit -> finished -> 1-click instant rematch back to "playing"
+    const bgBotForfeit = await app.inject({
+      method: "POST",
+      url: `/api/backgammon/matches/${bgBotMatch.id}/forfeit`,
+      headers: auth1,
+    });
+    expect(bgBotForfeit.statusCode).toBe(200);
+    expect(bgBotForfeit.json().match.status).toBe("finished");
+
+    const bgBotRematch = await app.inject({
+      method: "POST",
+      url: `/api/backgammon/matches/${bgBotMatch.id}/rematch`,
+      headers: auth1,
+    });
+    expect(bgBotRematch.statusCode).toBe(200);
+    expect(bgBotRematch.json().match.status).toBe("playing");
   });
 
   it("runs complete Friends + Multiplayer Durak PvP ($50 default, stake & variant negotiation, hidden-hand view, attack, forfeit, rematch, finish & ELO leaderboard) with exact ledger reconciliation", async () => {

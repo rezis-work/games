@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  BACKGAMMON_BOT_PROFILE_IDS,
   type BackgammonBoardState,
+  type BackgammonBotProfile,
   applyBackgammonMove,
   calculateEloUpdate,
   canBearOff,
+  chooseBackgammonBotTurn,
   computePipCounts,
   createInitialBoard,
   createStandardPoints,
   getLegalMoves,
+  pickRandomBackgammonBotProfile,
   rollTurnDice,
 } from "../src/logic.js";
 
@@ -153,5 +157,58 @@ describe("Backgammon PvP Engine & Official International Rules", () => {
 
     const upset = calculateEloUpdate(1000, 1400);
     expect(upset.delta).toBeGreaterThan(25);
+  });
+
+  it("Guru NPC makes the classic Golden 5-Point on an opening 3-1 roll", () => {
+    expect(BACKGAMMON_BOT_PROFILE_IDS).toEqual(["beginner", "professional", "guru"]);
+    expect(BACKGAMMON_BOT_PROFILE_IDS).toContain(pickRandomBackgammonBotProfile(() => 0.7));
+
+    // Classic Backgammon opening 3-1 for Black (moves 0->23, home 18..23):
+    // Golden 5-point for Black is index 19 (16+3=19 and 18+1=19)!
+    const opening = createInitialBoard("black", [3, 1]);
+    const moves = chooseBackgammonBotTurn(opening, "guru");
+    expect(moves).toHaveLength(2);
+    let after = opening;
+    for (const m of moves) {
+      after = applyBackgammonMove(after, m);
+    }
+    // Black made its Golden 5-point (index 19 has 2 black checkers -> -2)!
+    expect(after.points[19]).toBe(-2);
+    expect(after.turn).toBe("white");
+  });
+
+  it("runs Beginner, Professional, and Guru Backgammon NPCs cleanly to completion", () => {
+    const matchups: Array<[BackgammonBotProfile, BackgammonBotProfile]> = [
+      ["beginner", "professional"],
+      ["professional", "guru"],
+    ];
+
+    for (let idx = 0; idx < matchups.length; idx++) {
+      const [wProf, bProf] = matchups[idx]!;
+      let seed = 8801 + idx * 1009;
+      const rng = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+      const rollDie = () => Math.floor(rng() * 6) + 1;
+
+      let board = createInitialBoard("white", [6, 3]);
+      let turns = 0;
+      while (board.phase !== "finished" && turns < 350) {
+        turns++;
+        if (board.phase === "rolling") {
+          board = rollTurnDice(board, [rollDie(), rollDie()]);
+          continue;
+        }
+        const prof = board.turn === "white" ? wProf : bProf;
+        const turnMoves = chooseBackgammonBotTurn(board, prof, rng);
+        expect(turnMoves.length).toBeGreaterThan(0);
+        for (const m of turnMoves) {
+          board = applyBackgammonMove(board, m);
+        }
+      }
+      expect(board.phase).toBe("finished");
+      expect(board.winner).not.toBeNull();
+    }
   });
 });
