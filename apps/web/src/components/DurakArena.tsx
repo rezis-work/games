@@ -23,6 +23,7 @@ import { useCasino } from "./CasinoProvider";
 import { DurakBoardCanvas } from "./DurakBoardCanvas";
 import { GameIcon } from "./GameIcon";
 import { MatchChat } from "./MatchChat";
+import { FullscreenButton, useFullscreenMode } from "./useFullscreenMode";
 
 type ArenaTab = "play" | "friends" | "leaderboard";
 
@@ -69,6 +70,7 @@ export function DurakArena() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const { isFullscreen, toggleFullscreen, exitFullscreen } = useFullscreenMode();
 
   const activeMatchIdRef = useRef<string | null>(null);
   activeMatchIdRef.current = activeMatch?.id ?? null;
@@ -247,6 +249,7 @@ export function DurakArena() {
   };
 
   const leaveMatchRoom = () => {
+    exitFullscreen();
     setActiveMatch(null);
     setError(null);
     router.replace("/durak", { scroll: false });
@@ -552,15 +555,24 @@ export function DurakArena() {
     const iWon = activeMatch.winnerUserId === user.id;
     const isDraw = activeMatch.status === "game_over" && activeMatch.winnerUserId === null;
 
+    const isLiveBoardFullscreen =
+      isFullscreen && (activeMatch.status === "playing" || activeMatch.status === "game_over");
+
     return (
-      <div className="mx-auto max-w-7xl space-y-3.5 px-3 py-4 pb-20 sm:space-y-5 sm:px-6 sm:py-6 lg:pb-6">
+      <div
+        className={
+          isLiveBoardFullscreen
+            ? "fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col gap-2 overflow-hidden bg-[#060d14] p-2 sm:gap-3 sm:p-4"
+            : "mx-auto max-w-7xl space-y-3.5 px-3 py-4 pb-20 sm:space-y-5 sm:px-6 sm:py-6 lg:pb-6"
+        }
+      >
         {/* Top Match Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-800 bg-[#0d1424] px-3 py-2.5 sm:px-4 sm:py-3">
-          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+        <div className="flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-[#0d1424] px-3 py-2 sm:px-4 sm:py-2.5">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={leaveMatchRoom}
-              className="min-h-[36px] shrink-0 cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-slate-300 hover:bg-slate-800 hover:text-white sm:px-3"
+              className="min-h-[34px] shrink-0 cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-slate-300 hover:bg-slate-800 hover:text-white sm:px-3"
             >
               {t.pvp.arenaBack}
             </button>
@@ -588,7 +600,16 @@ export function DurakArena() {
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {(activeMatch.status === "playing" || activeMatch.status === "game_over") && (
+              <FullscreenButton
+                isFullscreen={isFullscreen}
+                onToggle={toggleFullscreen}
+                enterLabel={t.common.fullscreen}
+                exitLabel={t.common.exitFullscreen}
+                compact
+              />
+            )}
             <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/40 px-2.5 py-1 text-right sm:px-3 sm:py-1.5">
               <div className="text-[8px] font-bold uppercase tracking-widest text-emerald-300/80 sm:text-[9px]">
                 {t.pvp.potNoRake}
@@ -601,12 +622,12 @@ export function DurakArena() {
         </div>
 
         {error && (
-          <div className="rounded-xl border border-rose-500/40 bg-rose-950/60 px-4 py-2.5 text-xs font-semibold text-rose-200">
+          <div className="shrink-0 rounded-xl border border-rose-500/40 bg-rose-950/60 px-4 py-2 text-xs font-semibold text-rose-200">
             {error}
           </div>
         )}
         {notice && (
-          <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/60 px-4 py-2.5 text-xs font-semibold text-emerald-200">
+          <div className="shrink-0 rounded-xl border border-emerald-500/40 bg-emerald-950/60 px-4 py-2 text-xs font-semibold text-emerald-200">
             {notice}
           </div>
         )}
@@ -614,14 +635,22 @@ export function DurakArena() {
         {/* Main 2-Column Desktop / Single-Column Mobile Workspace + Live Match Chat */}
         <div
           className={
-            activeMatch.isBotMatch
-              ? "mx-auto max-w-4xl"
-              : "grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start"
+            isLiveBoardFullscreen
+              ? "flex min-h-0 flex-1 flex-col"
+              : activeMatch.isBotMatch
+                ? "mx-auto max-w-4xl"
+                : "grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start"
           }
         >
-          <div className="min-w-0 space-y-3.5 sm:space-y-4">
-            {/* Players Strip (Compact 2-Col on Mobile) */}
-            <div className="grid grid-cols-2 gap-2 sm:gap-3">
+          <div
+            className={
+              isLiveBoardFullscreen
+                ? "flex min-h-0 flex-1 flex-col gap-2"
+                : "min-w-0 space-y-3 sm:space-y-3.5"
+            }
+          >
+            {/* Players Strip (Fixed single-line non-wrapping height so roles swapping NEVER jumps the board!) */}
+            <div className="grid shrink-0 grid-cols-2 gap-2 sm:gap-3">
               {[
                 {
                   seat: activeMatch.p1,
@@ -636,7 +665,7 @@ export function DurakArena() {
               ].map(({ seat, isMe, role }) => (
                 <div
                   key={seat.userId}
-                  className={`flex flex-col justify-between gap-1.5 rounded-2xl border px-3 py-2.5 sm:flex-row sm:items-center sm:px-4 sm:py-3 ${
+                  className={`flex items-center justify-between gap-1.5 rounded-2xl border px-2.5 py-2 sm:px-4 sm:py-2.5 ${
                     role === "ATTACKER"
                       ? "border-amber-400/50 bg-amber-950/20"
                       : "border-slate-800 bg-[#0d1424]"
@@ -649,18 +678,18 @@ export function DurakArena() {
                       }`}
                     />
                     <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
+                      <div className="flex flex-nowrap items-center gap-1 sm:gap-1.5">
                         <span className="truncate text-xs font-black text-white sm:text-sm">
                           {seat.username}
                         </span>
                         {isMe && (
-                          <span className="rounded bg-emerald-500/20 px-1 py-0.5 text-[8px] font-black text-emerald-300 sm:px-1.5 sm:text-[9px]">
+                          <span className="hidden shrink-0 rounded bg-emerald-500/20 px-1 py-0.5 text-[8px] font-black text-emerald-300 sm:inline sm:px-1.5 sm:text-[9px]">
                             {t.common.you}
                           </span>
                         )}
                         {role && (
                           <span
-                            className={`rounded px-1 py-0.5 text-[8px] font-black uppercase sm:px-1.5 sm:text-[9px] ${
+                            className={`shrink-0 whitespace-nowrap rounded px-1 py-0.5 text-[8px] font-black uppercase sm:px-1.5 sm:text-[9px] ${
                               role === "ATTACKER"
                                 ? "bg-amber-400/20 text-amber-300"
                                 : "bg-sky-400/20 text-sky-300"
@@ -670,7 +699,7 @@ export function DurakArena() {
                           </span>
                         )}
                       </div>
-                      <div className="font-mono text-[10px] text-slate-400 sm:text-[11px]">
+                      <div className="truncate font-mono text-[10px] text-slate-400 sm:text-[11px]">
                         {seat.elo} {t.pvp.elo} • {seat.score}W
                       </div>
                     </div>
@@ -926,61 +955,23 @@ export function DurakArena() {
               </div>
             )}
 
-            {/* PHASE 3 & 4: LIVE DURAK TABLE + GAME OVER OVERLAY */}
+            {/* PHASE 3 & 4: LIVE DURAK TABLE + GAME OVER OVERLAY (ZERO VERTICAL JUMP!) */}
             {(activeMatch.status === "playing" || activeMatch.status === "game_over") && view && (
-              <div className="relative space-y-3">
-                {/* Prominent Always-Visible Turn & Optional Throw-In Banner (Above Table — Zero Scroll!) */}
-                {activeMatch.status === "playing" && view.phase === "taking" && (
-                  <div
-                    className={`flex flex-col gap-2.5 rounded-2xl border px-4 py-3 shadow-lg sm:flex-row sm:items-center sm:justify-between ${
-                      view.legalActions.canPass
-                        ? "border-emerald-400/60 bg-emerald-950/60 shadow-emerald-500/15"
-                        : "border-amber-400/50 bg-amber-950/40"
-                    }`}
-                  >
-                    <div className="text-xs font-bold text-white">
-                      {view.legalActions.canPass
-                        ? `🃏 ${formatTemplate(t.durak.takingBannerAttacker, { name: opp.username })}`
-                        : `⏳ ${formatTemplate(t.durak.takingBannerDefender, { name: opp.username })}`}
-                    </div>
-                    {view.legalActions.canPass && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleDurakAction({ type: "pass" })}
-                        className="min-h-[44px] shrink-0 cursor-pointer rounded-xl bg-emerald-400 px-4 py-2 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/30 transition hover:bg-emerald-300 active:scale-[0.98] disabled:opacity-50"
-                      >
-                        {t.durak.doneThrowingIn}
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {activeMatch.status === "playing" &&
-                  view.phase === "bout" &&
-                  view.legalActions.canPass && (
-                    <div className="flex flex-col gap-2.5 rounded-2xl border border-emerald-400/50 bg-emerald-950/45 px-4 py-3 shadow-lg sm:flex-row sm:items-center sm:justify-between">
-                      <div className="text-xs font-bold text-emerald-100">
-                        ✓ {formatTemplate(t.durak.bitaBannerAttacker, { name: opp.username })}
-                      </div>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleDurakAction({ type: "pass" })}
-                        className="min-h-[44px] shrink-0 cursor-pointer rounded-xl bg-emerald-400 px-4 py-2 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-300 active:scale-[0.98] disabled:opacity-50"
-                      >
-                        {t.durak.endBoutBita}
-                      </button>
-                    </div>
-                  )}
-
-                {/* PixiJS 60fps Durak Card Table */}
-                <div className="relative">
+              <div
+                className={
+                  isLiveBoardFullscreen
+                    ? "relative flex min-h-0 flex-1 flex-col gap-2"
+                    : "relative space-y-3"
+                }
+              >
+                {/* PixiJS 60fps Durak Card Table — NEVER shifts vertically when phases change! */}
+                <div className={isLiveBoardFullscreen ? "relative min-h-0 flex-1" : "relative"}>
                   <DurakBoardCanvas
                     view={view}
                     canAct={myTurnCanAct}
                     locale={locale}
                     muted={muted}
+                    fullscreen={isLiveBoardFullscreen}
                     onAction={(act) => void handleDurakAction(act)}
                   />
 
@@ -1049,22 +1040,40 @@ export function DurakArena() {
                   )}
                 </div>
 
-                {/* Live Action Controls & Event Ticker */}
-                <div className="flex flex-col gap-3 rounded-2xl border border-slate-800 bg-[#0d1424] px-3.5 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-4">
-                  <div className="flex items-center gap-2">
+                {/* Live Action Controls & Event Ticker (Fixed-height dock below board -> 0px layout shift!) */}
+                <div
+                  className={`flex min-h-[60px] shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 transition-colors sm:flex-nowrap sm:px-4 ${
+                    activeMatch.status === "playing" && view.legalActions.canPass
+                      ? "border-emerald-400/60 bg-emerald-950/45 shadow-lg shadow-emerald-500/10"
+                      : activeMatch.status === "playing" && view.legalActions.canTake
+                        ? "border-amber-400/50 bg-amber-950/30"
+                        : "border-slate-800 bg-[#0d1424]"
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-2">
                     <span className="shrink-0 rounded-lg border border-amber-500/30 bg-amber-950/40 px-2 py-1 font-mono text-xs font-black text-amber-300">
                       {t.durak.trump} {SUIT_SYMBOL[view.trumpSuit]}
                     </span>
-                    <span className="text-xs font-semibold text-slate-200">{view.lastEvent}</span>
+                    <span className="truncate text-xs font-semibold text-slate-200">
+                      {activeMatch.status === "playing" &&
+                      view.phase === "taking" &&
+                      view.legalActions.canPass
+                        ? formatTemplate(t.durak.takingBannerAttacker, { name: opp.username })
+                        : activeMatch.status === "playing" &&
+                            view.phase === "bout" &&
+                            view.legalActions.canPass
+                          ? formatTemplate(t.durak.bitaBannerAttacker, { name: opp.username })
+                          : view.lastEvent}
+                    </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-2">
                     {activeMatch.status === "playing" && view.legalActions.canPass && (
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() => void handleDurakAction({ type: "pass" })}
-                        className="min-h-[44px] flex-1 cursor-pointer rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 active:scale-[0.98] disabled:opacity-50 sm:flex-none"
+                        className="min-h-[40px] cursor-pointer rounded-xl bg-emerald-400 px-3.5 py-2 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-300 active:scale-[0.98] disabled:opacity-50"
                       >
                         {view.phase === "taking" ? t.durak.doneThrowingIn : t.durak.endBoutBita}
                       </button>
@@ -1075,7 +1084,7 @@ export function DurakArena() {
                         type="button"
                         disabled={busy}
                         onClick={() => void handleDurakAction({ type: "take" })}
-                        className="min-h-[44px] flex-1 cursor-pointer rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950 shadow-lg shadow-amber-500/20 transition hover:bg-amber-300 active:scale-[0.98] disabled:opacity-50 sm:flex-none"
+                        className="min-h-[40px] cursor-pointer rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950 shadow-lg shadow-amber-500/20 transition hover:bg-amber-300 active:scale-[0.98] disabled:opacity-50"
                       >
                         {t.durak.takeCards}
                       </button>
@@ -1086,7 +1095,7 @@ export function DurakArena() {
                         type="button"
                         disabled={busy}
                         onClick={() => void handleForfeit()}
-                        className="min-h-[44px] cursor-pointer rounded-xl border border-rose-500/40 bg-rose-950/40 px-3.5 py-2 text-xs font-bold text-rose-300 transition hover:bg-rose-900/50"
+                        className="min-h-[40px] cursor-pointer rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs font-bold text-rose-300 transition hover:bg-rose-900/50"
                       >
                         {t.pvp.resign}
                       </button>
@@ -1094,22 +1103,24 @@ export function DurakArena() {
                   </div>
                 </div>
 
-                {/* Subtle quick rules bar */}
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/70 bg-slate-950/60 px-3.5 py-2 text-[11px] text-slate-400 sm:px-4">
-                  <span>
-                    <strong className="text-slate-200">{t.durak.tipLabel}</strong>{" "}
-                    {view.attacker === mySeat ? t.durak.tipAttack : t.durak.tipDefend}
-                  </span>
-                  <span className="font-mono text-slate-500">
-                    {view.deckCount} {t.durak.talon} • {view.discardCount} {t.durak.bita}
-                  </span>
-                </div>
+                {/* Subtle quick rules bar (hidden in fullscreen to maximize table area) */}
+                {!isLiveBoardFullscreen && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/70 bg-slate-950/60 px-3.5 py-2 text-[11px] text-slate-400 sm:px-4">
+                    <span>
+                      <strong className="text-slate-200">{t.durak.tipLabel}</strong>{" "}
+                      {view.attacker === mySeat ? t.durak.tipAttack : t.durak.tipDefend}
+                    </span>
+                    <span className="font-mono text-slate-500">
+                      {view.deckCount} {t.durak.talon} • {view.discardCount} {t.durak.bita}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
           </div>
 
-          {/* Live Match Chat Room (only for human vs human PvP) */}
-          {!activeMatch.isBotMatch && (
+          {/* Live Match Chat Room (only for human vs human PvP outside fullscreen) */}
+          {!activeMatch.isBotMatch && !isLiveBoardFullscreen && (
             <MatchChat
               game="durak"
               matchId={activeMatch.id}

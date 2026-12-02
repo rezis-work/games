@@ -21,6 +21,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useCasino } from "./CasinoProvider";
 import { GameIcon } from "./GameIcon";
 import { MatchChat } from "./MatchChat";
+import { FullscreenButton, useFullscreenMode } from "./useFullscreenMode";
 
 const BackgammonBoardCanvas = dynamic(
   () => import("./BackgammonBoardCanvas").then((m) => m.BackgammonBoardCanvas),
@@ -78,6 +79,7 @@ export function BackgammonArena() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const { isFullscreen, toggleFullscreen, exitFullscreen } = useFullscreenMode();
 
   const activeMatchIdRef = useRef<string | null>(initialMatchId);
 
@@ -216,6 +218,7 @@ export function BackgammonArena() {
   };
 
   const leaveRoomView = () => {
+    exitFullscreen();
     activeMatchIdRef.current = null;
     setActiveMatch(null);
     setError(null);
@@ -498,15 +501,24 @@ export function BackgammonArena() {
         : activeMatch.black.username;
     const iWon = activeMatch.winnerUserId === user.id;
 
+    const isLiveBoardFullscreen =
+      isFullscreen && (activeMatch.status === "playing" || activeMatch.status === "finished");
+
     return (
-      <div className="mx-auto max-w-7xl space-y-3.5 px-3 py-4 pb-20 sm:space-y-5 sm:px-6 sm:py-6 lg:pb-6">
+      <div
+        className={
+          isLiveBoardFullscreen
+            ? "fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col gap-2 overflow-hidden bg-[#060b14] p-2 sm:gap-3 sm:p-4"
+            : "mx-auto max-w-7xl space-y-3.5 px-3 py-4 pb-20 sm:space-y-5 sm:px-6 sm:py-6 lg:pb-6"
+        }
+      >
         {/* Room Top Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-800 bg-[#0d1424] px-3 py-2.5 sm:px-5 sm:py-3.5">
-          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+        <div className="flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-[#0d1424] px-3 py-2 sm:px-5 sm:py-3">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={leaveRoomView}
-              className="min-h-[36px] shrink-0 cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-slate-300 hover:bg-slate-800 hover:text-white sm:px-3"
+              className="min-h-[34px] shrink-0 cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-slate-300 hover:bg-slate-800 hover:text-white sm:px-3"
             >
               {t.pvp.arenaBack}
             </button>
@@ -529,7 +541,16 @@ export function BackgammonArena() {
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {(activeMatch.status === "playing" || activeMatch.status === "finished") && (
+              <FullscreenButton
+                isFullscreen={isFullscreen}
+                onToggle={toggleFullscreen}
+                enterLabel={t.common.fullscreen}
+                exitLabel={t.common.exitFullscreen}
+                compact
+              />
+            )}
             <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/30 px-2.5 py-1 text-right sm:px-3.5 sm:py-1.5">
               <div className="text-[8px] font-bold uppercase tracking-widest text-emerald-400 sm:text-[9px]">
                 {t.pvp.matchPot}
@@ -542,12 +563,12 @@ export function BackgammonArena() {
         </div>
 
         {error && (
-          <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-2.5 text-xs font-semibold text-rose-300">
+          <div className="shrink-0 rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-2 text-xs font-semibold text-rose-300">
             {error}
           </div>
         )}
         {notice && (
-          <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/40 px-4 py-2.5 text-xs font-semibold text-emerald-300">
+          <div className="shrink-0 rounded-xl border border-emerald-500/40 bg-emerald-950/40 px-4 py-2 text-xs font-semibold text-emerald-300">
             {notice}
           </div>
         )}
@@ -555,12 +576,18 @@ export function BackgammonArena() {
         {/* Main 2-Column Desktop / Single-Column Mobile Workspace + Live Match Chat */}
         <div
           className={
-            activeMatch.isBotMatch
-              ? "mx-auto max-w-4xl"
-              : "grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start"
+            isLiveBoardFullscreen
+              ? "flex min-h-0 flex-1 flex-col"
+              : activeMatch.isBotMatch
+                ? "mx-auto max-w-4xl"
+                : "grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start"
           }
         >
-          <div className="min-w-0 space-y-4">
+          <div
+            className={
+              isLiveBoardFullscreen ? "flex min-h-0 flex-1 flex-col gap-2" : "min-w-0 space-y-4"
+            }
+          >
             {/* PRE-GAME STAKE AGREEMENT LOBBY */}
             {(activeMatch.status === "invited" || activeMatch.status === "negotiating") && (
               <div className="space-y-6 rounded-3xl border border-amber-500/30 bg-gradient-to-br from-[#121a2f] via-[#0d1424] to-[#1a120d] p-5 shadow-2xl sm:p-8">
@@ -769,9 +796,13 @@ export function BackgammonArena() {
 
             {/* LIVE BACKGAMMON BOARD & POST-GAME OVERLAY */}
             {(activeMatch.status === "playing" || activeMatch.status === "finished") && (
-              <div className="space-y-4">
-                {/* Live Player & Pip HUD (Compact on Mobile) */}
-                <div className="grid grid-cols-2 gap-2 md:grid-cols-3 md:gap-3">
+              <div
+                className={
+                  isLiveBoardFullscreen ? "flex min-h-0 flex-1 flex-col gap-2" : "space-y-4"
+                }
+              >
+                {/* Live Player & Pip HUD (Compact on Mobile, fixed height) */}
+                <div className="grid shrink-0 grid-cols-2 gap-2 md:grid-cols-3 md:gap-3">
                   <div
                     className={`flex items-center justify-between rounded-2xl border px-3 py-2.5 sm:px-4 sm:py-3 ${
                       board?.turn === "white" && activeMatch.status === "playing"
@@ -797,25 +828,25 @@ export function BackgammonArena() {
                     </span>
                   </div>
 
-                  <div className="col-span-2 order-first flex flex-col items-center justify-center rounded-2xl border border-slate-800 bg-[#0d1424] px-3 py-2 text-center md:order-none md:col-span-1">
+                  <div className="col-span-2 order-first flex min-h-[54px] flex-col items-center justify-center rounded-2xl border border-slate-800 bg-[#0d1424] px-3 py-1.5 text-center md:order-none md:col-span-1">
                     {activeMatch.status === "finished" ? (
-                      <div className="text-xs font-black uppercase tracking-wider text-amber-300">
+                      <div className="truncate text-xs font-black uppercase tracking-wider text-amber-300">
                         🏆 {winnerName} • {formatMoney(activeMatch.wager * 2)}
                       </div>
                     ) : isMyTurn ? (
-                      <div className="text-xs font-black uppercase tracking-wider text-emerald-400">
+                      <div className="truncate text-xs font-black uppercase tracking-wider text-emerald-400">
                         {canRoll
                           ? t.backgammon.yourTurnRoll
                           : `${t.backgammon.yourTurnMove} (${board?.remainingDice.join(", ")})`}
                       </div>
                     ) : (
-                      <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                      <div className="truncate text-xs font-bold uppercase tracking-wider text-slate-400">
                         {t.backgammon.waitingForTurn} {opp.username}...
                       </div>
                     )}
-                    {board?.turnNotice && (
-                      <div className="mt-0.5 text-[11px] text-amber-200/90">{board.turnNotice}</div>
-                    )}
+                    <div className="mt-0.5 w-full truncate text-[11px] text-amber-200/90">
+                      {board?.turnNotice || "\u00A0"}
+                    </div>
                   </div>
 
                   <div
@@ -845,12 +876,13 @@ export function BackgammonArena() {
                 </div>
 
                 {/* Interactive PixiJS v8 Backgammon Board */}
-                <div className="relative">
+                <div className={isLiveBoardFullscreen ? "relative min-h-0 flex-1" : "relative"}>
                   <BackgammonBoardCanvas
                     board={board}
                     myColor={myColor}
                     canAct={isMyTurn && !busy}
                     muted={muted}
+                    fullscreen={isLiveBoardFullscreen}
                     onRoll={() => void handleRollDice()}
                     onMove={(move) => void handleMakeMove(move)}
                   />
@@ -974,8 +1006,8 @@ export function BackgammonArena() {
             )}
           </div>
 
-          {/* Live Match Chat Room (human PvP only) */}
-          {!activeMatch.isBotMatch && (
+          {/* Live Match Chat Room (human PvP only, hidden in fullscreen) */}
+          {!activeMatch.isBotMatch && !isLiveBoardFullscreen && (
             <MatchChat
               game="backgammon"
               matchId={activeMatch.id}

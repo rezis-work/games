@@ -14,6 +14,7 @@ interface BackgammonBoardCanvasProps {
   myColor: BackgammonColor;
   canAct: boolean;
   muted: boolean;
+  fullscreen?: boolean;
   onRoll: () => void;
   onMove: (move: BackgammonMove) => void;
 }
@@ -23,6 +24,7 @@ export function BackgammonBoardCanvas({
   myColor,
   canAct,
   muted,
+  fullscreen = false,
   onRoll,
   onMove,
 }: BackgammonBoardCanvasProps) {
@@ -74,7 +76,11 @@ export function BackgammonBoardCanvas({
   }, [board, myColor, canAct]);
 
   return (
-    <div className="relative h-[340px] w-full touch-manipulation select-none overflow-hidden rounded-2xl border border-amber-500/30 bg-[#0b101d] shadow-2xl sm:h-[440px] lg:h-[500px]">
+    <div
+      className={`relative w-full touch-manipulation select-none overflow-hidden rounded-2xl border border-amber-500/30 bg-[#0b101d] shadow-2xl ${
+        fullscreen ? "h-full min-h-[260px]" : "h-[340px] sm:h-[440px] lg:h-[500px]"
+      }`}
+    >
       <div ref={hostRef} className="h-full w-full touch-manipulation select-none" />
     </div>
   );

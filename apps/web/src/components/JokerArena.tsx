@@ -36,6 +36,7 @@ import { GameIcon } from "./GameIcon";
 import { JokerBoardCanvas } from "./JokerBoardCanvas";
 import { JokerScoreSheet } from "./JokerScoreSheet";
 import { MatchChat } from "./MatchChat";
+import { FullscreenButton, useFullscreenMode } from "./useFullscreenMode";
 
 type ArenaTab = "arena" | "friends" | "leaderboard";
 
@@ -143,6 +144,7 @@ export function JokerArena() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const { isFullscreen, toggleFullscreen, exitFullscreen } = useFullscreenMode();
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -456,6 +458,7 @@ export function JokerArena() {
   };
 
   const leaveActiveView = () => {
+    exitFullscreen();
     setActiveMatch(null);
     setPendingJokerCard(null);
     router.replace("/joker", { scroll: false });
@@ -651,13 +654,20 @@ export function JokerArena() {
   const inLiveMobileTable = Boolean(
     tab === "arena" && activeMatch && activeMatch.status !== "lobby",
   );
+  const isJokerFullscreen = Boolean(isFullscreen && inLiveMobileTable);
 
   return (
-    <div className="mx-auto max-w-[1380px] px-2.5 py-2.5 sm:px-6 sm:py-6">
-      {/* Header Strip (hidden on mobile during active match so the entire table fits cleanly on screen!) */}
+    <div
+      className={
+        isJokerFullscreen
+          ? "fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#080714] p-2 sm:p-3.5"
+          : "mx-auto max-w-[1380px] px-2.5 py-2.5 sm:px-6 sm:py-6"
+      }
+    >
+      {/* Header Strip (hidden on mobile during active match & in fullscreen) */}
       <div
         className={`${
-          inLiveMobileTable ? "hidden lg:flex" : "flex"
+          isJokerFullscreen ? "hidden" : inLiveMobileTable ? "hidden lg:flex" : "flex"
         } mb-4 flex-wrap items-center justify-between gap-3 rounded-2xl border border-purple-500/25 bg-gradient-to-r from-[#16102b] via-[#11162b] to-[#0f172a] p-4 shadow-xl`}
       >
         <div className="flex items-center gap-3">
@@ -746,24 +756,24 @@ export function JokerArena() {
       ) : tab === "arena" ? (
         activeMatch ? (
           /* ======================== ACTIVE TABLE VIEW ======================== */
-          <div className="space-y-4">
-            {/* Back & Match Meta Header (ultra-compact on mobile!) */}
-            <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-slate-800 bg-slate-900/80 px-2.5 py-2 sm:px-3.5 sm:py-2.5">
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <div className={isJokerFullscreen ? "flex min-h-0 flex-1 flex-col gap-2" : "space-y-4"}>
+            {/* Back & Match Meta Header (single-line non-wrapping -> 0px height jump!) */}
+            <div className="flex shrink-0 items-center justify-between gap-1.5 overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/80 px-2.5 py-2 sm:px-3.5 sm:py-2">
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   onClick={leaveActiveView}
-                  className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] font-bold text-slate-200 hover:bg-slate-700 sm:px-2.5 sm:text-xs"
+                  className="shrink-0 cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] font-bold text-slate-200 hover:bg-slate-700 sm:px-2.5 sm:text-xs"
                 >
                   {t.joker.backToTable}
                 </button>
-                <span className="rounded-lg bg-purple-500/20 px-2 py-1 text-[11px] font-black text-purple-200 sm:px-2.5 sm:text-xs">
+                <span className="shrink-0 rounded-lg bg-purple-500/20 px-2 py-1 text-[11px] font-black text-purple-200 sm:px-2.5 sm:text-xs">
                   {activeMatch.variant === "nines"
                     ? t.joker.modeNinesShort
                     : t.joker.modeStandardShort}
                 </span>
                 <span
-                  className={`rounded-lg px-2 py-1 text-[11px] font-black sm:px-2.5 sm:text-xs ${
+                  className={`shrink-0 rounded-lg px-2 py-1 text-[11px] font-black sm:px-2.5 sm:text-xs ${
                     activeMatch.teamMode === "pairs"
                       ? "bg-teal-500/20 text-teal-200"
                       : "bg-slate-800 text-slate-300"
@@ -773,24 +783,24 @@ export function JokerArena() {
                     ? `🤝 ${t.joker.teamPairsShort}`
                     : t.joker.teamSoloShort}
                 </span>
-                <span className="hidden rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-bold text-amber-300 sm:inline">
+                <span className="hidden shrink-0 rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-bold text-amber-300 sm:inline">
                   {activeMatch.khishtiMode === "per_trick"
                     ? t.joker.khishtiPerTrickShort
                     : t.joker.khishtiFixedShort}
                 </span>
-                <span className="rounded-lg bg-emerald-500/15 px-2 py-1 font-mono text-[11px] font-black text-emerald-300 sm:px-2.5 sm:text-xs">
+                <span className="shrink-0 rounded-lg bg-emerald-500/15 px-2 py-1 font-mono text-[11px] font-black text-emerald-300 sm:px-2.5 sm:text-xs">
                   {activeMatch.isPracticeMode
                     ? "$0"
                     : formatMoney(activeMatch.escrowPot > 0 ? activeMatch.escrowPot : projectedPot)}
                 </span>
               </div>
 
-              <div className="flex items-center gap-1.5 sm:gap-2">
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 {activeMatch.status === "playing" && (
                   <button
                     type="button"
                     onClick={() => setFastSpeed((f) => !f)}
-                    className={`cursor-pointer rounded-lg border px-2 py-1 text-[11px] font-black transition sm:px-2.5 ${
+                    className={`shrink-0 cursor-pointer rounded-lg border px-2 py-1 text-[11px] font-black transition sm:px-2.5 ${
                       fastSpeed
                         ? "border-amber-400/50 bg-amber-500/20 text-amber-200"
                         : "border-slate-700 bg-slate-800 text-slate-300 hover:text-white"
@@ -803,7 +813,7 @@ export function JokerArena() {
                   <button
                     type="button"
                     onClick={clearPlayback}
-                    className="cursor-pointer rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-2 py-1 text-[11px] font-black text-emerald-200 hover:bg-emerald-500/30"
+                    className="shrink-0 cursor-pointer rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-2 py-1 text-[11px] font-black text-emerald-200 hover:bg-emerald-500/30"
                   >
                     {t.joker.skipAnim}
                   </button>
@@ -812,17 +822,28 @@ export function JokerArena() {
                   <button
                     type="button"
                     onClick={() => setMobileSheetOpen((v) => !v)}
-                    className="cursor-pointer rounded-lg border border-purple-400/40 bg-purple-500/20 px-2.5 py-1 text-[11px] font-black text-purple-200 lg:hidden"
+                    className={`shrink-0 cursor-pointer rounded-lg border border-purple-400/40 bg-purple-500/20 px-2.5 py-1 text-[11px] font-black text-purple-200 ${
+                      isJokerFullscreen ? "" : "lg:hidden"
+                    }`}
                   >
                     {mobileSheetOpen ? t.joker.hideSheet : t.joker.showSheet}
                   </button>
+                )}
+                {activeMatch.status !== "lobby" && (
+                  <FullscreenButton
+                    isFullscreen={isFullscreen}
+                    onToggle={toggleFullscreen}
+                    enterLabel={t.common.fullscreen}
+                    exitLabel={t.common.exitFullscreen}
+                    compact
+                  />
                 )}
                 {activeMatch.status === "playing" && (
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => void runMatchAction(() => jokerApi.forfeit(activeMatch.id))}
-                    className="cursor-pointer rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-bold text-rose-300 hover:bg-rose-500/25 disabled:opacity-50 sm:text-xs"
+                    className="shrink-0 cursor-pointer rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-bold text-rose-300 hover:bg-rose-500/25 disabled:opacity-50 sm:text-xs"
                   >
                     {t.joker.forfeit}
                   </button>
@@ -1267,11 +1288,23 @@ export function JokerArena() {
               </div>
             ) : (
               /* ======================== PLAYING & GAME OVER ======================== */
-              <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+              <div
+                className={
+                  isJokerFullscreen
+                    ? "flex min-h-0 flex-1 flex-col gap-2"
+                    : "grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]"
+                }
+              >
                 {/* Left / Main Table & Controls */}
-                <div className="space-y-2.5 sm:space-y-3">
+                <div
+                  className={
+                    isJokerFullscreen
+                      ? "flex min-h-0 flex-1 flex-col gap-2"
+                      : "space-y-2.5 sm:space-y-3"
+                  }
+                >
                   {activeMatch.view && (
-                    <div className="relative">
+                    <div className={isJokerFullscreen ? "relative min-h-0 flex-1" : "relative"}>
                       <JokerBoardCanvas
                         view={heldHandView ?? activeMatch.view}
                         canAct={
@@ -1287,6 +1320,7 @@ export function JokerArena() {
                         playback={playbackOverlay}
                         locale={locale}
                         muted={muted}
+                        fullscreen={isJokerFullscreen}
                         onSelectCard={handleSelectCard}
                       />
 
@@ -1780,9 +1814,15 @@ export function JokerArena() {
                       </div>
                     )}
 
-                  {/* Mobile collapsible Score Sheet */}
+                  {/* Mobile / Fullscreen collapsible Score Sheet */}
                   {mobileSheetOpen && activeMatch.view && (
-                    <div className="lg:hidden">
+                    <div
+                      className={
+                        isJokerFullscreen
+                          ? "fixed inset-x-3 bottom-3 z-50 max-h-[65dvh] overflow-y-auto shadow-2xl sm:inset-x-auto sm:right-4 sm:w-[400px]"
+                          : "lg:hidden"
+                      }
+                    >
                       <JokerScoreSheet
                         seats={activeMatch.seats}
                         teamMode={activeMatch.teamMode}
@@ -1799,34 +1839,36 @@ export function JokerArena() {
                   )}
                 </div>
 
-                {/* Right Sidebar: Official Paper Score Sheet (Desktop) + 4P Match Chat */}
-                <div className="space-y-4">
-                  {activeMatch.view && (
-                    <div className="hidden lg:block">
-                      <JokerScoreSheet
-                        seats={activeMatch.seats}
-                        teamMode={activeMatch.teamMode}
-                        history={activeMatch.view.history}
-                        pulkaSummaries={activeMatch.view.pulkaSummaries}
-                        totals={activeMatch.view.totals}
-                        currentHandIndex={activeMatch.view.handIndex}
-                        currentCardsDealt={activeMatch.view.cardsDealt}
-                        currentBids={activeMatch.view.bids}
-                        currentTricks={activeMatch.view.tricksTaken}
-                        isFinished={activeMatch.view.phase === "finished"}
-                      />
-                    </div>
-                  )}
-                  <MatchChat
-                    game="joker"
-                    matchId={activeMatch.id}
-                    opponentUsername={t.joker.tableChatLabel}
-                    opponentOnline={activeMatch.seats.some(
-                      (s) => s.online && s.userId !== user?.id,
+                {/* Right Sidebar: Official Paper Score Sheet (Desktop) + 4P Match Chat (hidden in fullscreen) */}
+                {!isJokerFullscreen && (
+                  <div className="space-y-4">
+                    {activeMatch.view && (
+                      <div className="hidden lg:block">
+                        <JokerScoreSheet
+                          seats={activeMatch.seats}
+                          teamMode={activeMatch.teamMode}
+                          history={activeMatch.view.history}
+                          pulkaSummaries={activeMatch.view.pulkaSummaries}
+                          totals={activeMatch.view.totals}
+                          currentHandIndex={activeMatch.view.handIndex}
+                          currentCardsDealt={activeMatch.view.cardsDealt}
+                          currentBids={activeMatch.view.bids}
+                          currentTricks={activeMatch.view.tricksTaken}
+                          isFinished={activeMatch.view.phase === "finished"}
+                        />
+                      </div>
                     )}
-                    accent="purple"
-                  />
-                </div>
+                    <MatchChat
+                      game="joker"
+                      matchId={activeMatch.id}
+                      opponentUsername={t.joker.tableChatLabel}
+                      opponentOnline={activeMatch.seats.some(
+                        (s) => s.online && s.userId !== user?.id,
+                      )}
+                      accent="purple"
+                    />
+                  </div>
+                )}
               </div>
             )}
           </div>

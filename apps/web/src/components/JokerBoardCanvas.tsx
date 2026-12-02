@@ -16,6 +16,7 @@ interface JokerBoardCanvasProps {
   readonly playback?: JokerPlaybackOverlay | null;
   readonly locale?: "en" | "ka";
   readonly muted: boolean;
+  readonly fullscreen?: boolean;
   readonly onSelectCard: (card: JokerCard) => void;
 }
 
@@ -27,6 +28,7 @@ export function JokerBoardCanvas({
   playback = null,
   locale = "en",
   muted,
+  fullscreen = false,
   onSelectCard,
 }: JokerBoardCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -93,7 +95,9 @@ export function JokerBoardCanvas({
   return (
     <div
       ref={containerRef}
-      className="relative h-[440px] w-full touch-none select-none overflow-hidden rounded-2xl border border-purple-500/30 bg-[#090814] shadow-2xl shadow-purple-950/40 sm:h-[520px]"
+      className={`relative w-full touch-none select-none overflow-hidden rounded-2xl border border-purple-500/30 bg-[#090814] shadow-2xl shadow-purple-950/40 ${
+        fullscreen ? "h-full min-h-[280px]" : "h-[440px] sm:h-[520px]"
+      }`}
     />
   );
 }

@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useCasino } from "./CasinoProvider";
 import { GameIcon } from "./GameIcon";
 import { LiveBetsTable } from "./LiveBetsTable";
+import { FullscreenButton, useFullscreenMode } from "./useFullscreenMode";
 
 const LoadingStage = () => (
   <div className="flex h-[460px] w-full items-center justify-center rounded-2xl border border-slate-800 bg-[#0f172a] font-mono text-xs text-slate-400">
@@ -102,12 +103,13 @@ const VideoPokerPanel = dynamic(
 );
 
 export function GameStageClient({ game }: { game: CatalogGame }) {
-  const { user, transport, muted, loginAsGuest, setAuthModalOpen } = useCasino();
+  const { user, balance, transport, muted, loginAsGuest, setAuthModalOpen } = useCasino();
   const { locale, t, gameInfo } = useI18n();
   const [sessionBets, setSessionBets] = useState<RoundOutcome[]>([]);
   const stageWrapRef = useRef<HTMLDivElement | null>(null);
   const originalTextMapRef = useRef<WeakMap<Text, string>>(new WeakMap());
   const currentGame = gameInfo(game.slug, game.name, game.tagline);
+  const { isFullscreen, toggleFullscreen } = useFullscreenMode();
 
   useEffect(() => {
     const root = stageWrapRef.current;
@@ -257,32 +259,56 @@ export function GameStageClient({ game }: { game: CatalogGame }) {
         </aside>
 
         {/* Main Game Stage */}
-        <div className="space-y-4">
+        <div
+          className={
+            isFullscreen
+              ? "fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col gap-3 overflow-y-auto bg-[#070b14] p-3 sm:p-5"
+              : "space-y-4"
+          }
+        >
           {/* Game Header Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800/80 bg-[#0d1424] px-5 py-3.5">
-            <div className="flex items-center gap-3">
-              <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-700/70 bg-slate-900/90 p-1.5">
-                <GameIcon slug={game.slug} className="h-8 w-8" />
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-800/80 bg-[#0d1424] px-3.5 py-2.5 sm:px-5 sm:py-3.5">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700/70 bg-slate-900/90 p-1.5 sm:h-11 sm:w-11">
+                <GameIcon slug={game.slug} className="h-7 w-7 sm:h-8 sm:w-8" />
               </span>
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h1 className="text-base font-black text-white">{currentGame.name}</h1>
-                  <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
+                  <h1 className="truncate text-sm font-black text-white sm:text-base">
+                    {currentGame.name}
+                  </h1>
+                  <span className="shrink-0 rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
                     {(game.rtp * 100).toFixed(2)}% RTP
                   </span>
                 </div>
-                <p className="text-xs text-slate-400">{currentGame.tagline}</p>
+                {!isFullscreen && (
+                  <p className="truncate text-xs text-slate-400">{currentGame.tagline}</p>
+                )}
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <span className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 font-mono text-[11px] font-semibold text-amber-300">
+            <div className="flex shrink-0 items-center gap-2">
+              {isFullscreen && user && (
+                <span className="rounded-lg border border-emerald-500/30 bg-emerald-950/40 px-2.5 py-1.5 font-mono text-xs font-black text-emerald-300">
+                  {formatMoney(balance)}
+                </span>
+              )}
+              <span className="hidden rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 font-mono text-[11px] font-semibold text-amber-300 sm:inline">
                 {t.gameStage.maxWin} {game.maxPayoutMultiplier.toLocaleString()}x
               </span>
+              <FullscreenButton
+                isFullscreen={isFullscreen}
+                onToggle={toggleFullscreen}
+                enterLabel={t.common.fullscreen}
+                exitLabel={t.common.exitFullscreen}
+                compact
+              />
             </div>
           </div>
 
-          <div ref={stageWrapRef}>{renderGame()}</div>
+          <div ref={stageWrapRef} className={isFullscreen ? "mx-auto w-full max-w-6xl" : ""}>
+            {renderGame()}
+          </div>
 
           {/* Recent Session Rounds */}
           {sessionBets.length > 0 && (

@@ -8,6 +8,7 @@ interface DurakBoardCanvasProps {
   readonly canAct: boolean;
   readonly locale?: "en" | "ka";
   readonly muted: boolean;
+  readonly fullscreen?: boolean;
   readonly onAction: (action: DurakAction) => void;
 }
 
@@ -16,6 +17,7 @@ export function DurakBoardCanvas({
   canAct,
   locale = "en",
   muted,
+  fullscreen = false,
   onAction,
 }: DurakBoardCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -82,7 +84,9 @@ export function DurakBoardCanvas({
   return (
     <div
       ref={containerRef}
-      className="relative h-[440px] w-full touch-none select-none overflow-hidden rounded-2xl border border-rose-500/25 bg-[#071318] shadow-2xl sm:h-[500px] lg:h-[540px]"
+      className={`relative w-full touch-none select-none overflow-hidden rounded-2xl border border-rose-500/25 bg-[#071318] shadow-2xl ${
+        fullscreen ? "h-full min-h-[280px]" : "h-[440px] sm:h-[500px] lg:h-[540px]"
+      }`}
     />
   );
 }

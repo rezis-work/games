@@ -155,6 +155,8 @@ export const DICTIONARY = {
       footerText: "Neon Vault Casino • 21 Live Games + 1v1 Durak & Backgammon • Virtual Play-Money",
       backToLobby: "Back to Lobby →",
       playNow: "Play Now →",
+      fullscreen: "Fullscreen",
+      exitFullscreen: "Exit Fullscreen",
     },
     categories: {
       all: "All Games",
@@ -654,6 +656,8 @@ export const DICTIONARY = {
       footerText: "Neon Vault კაზინო • 21 თამაში + 1v1 დურაკა და ნარდი • ვირტუალური კრედიტები",
       backToLobby: "ლობიში დაბრუნება →",
       playNow: "თამაში →",
+      fullscreen: "სრული ეკრანი",
+      exitFullscreen: "ეკრანიდან გასვლა",
     },
     categories: {
       all: "ყველა თამაში",
