@@ -15,11 +15,14 @@ import {
   type BuraPlayerView,
   type BuraSeat,
   type BuraSuit,
+  canDefenseBeatAttack,
 } from "./logic.js";
 
 export interface BuraPlaybackOverlay {
   readonly attackCards: readonly BuraCard[];
   readonly defenseCards?: readonly BuraCard[];
+  readonly defenseCount?: number;
+  readonly defenseFaceDown?: boolean;
   readonly attackSeat?: BuraSeat;
   readonly trickWinner?: "me" | "opp" | null;
   readonly sweepTo?: "me" | "opp" | null;
@@ -276,6 +279,7 @@ export async function mountBuraRenderer(options: BuraRendererOptions): Promise<B
   let activeTweens: CardTween[] = [];
   let dragState: DragState | null = null;
   const lastPlayedOrigin = new Map<string, { x: number; y: number }>();
+  let optimisticHiddenIds = new Set<string>();
 
   const root = new Container();
   const tableLayer = new Container();
@@ -349,7 +353,11 @@ export async function mountBuraRenderer(options: BuraRendererOptions): Promise<B
     }
   }
 
-  function submitSelectedCards(overrideCardIds?: string[], dropOrigin?: { x: number; y: number }) {
+  function submitSelectedCards(
+    overrideCardIds?: string[],
+    dropOrigin?: { x: number; y: number },
+    faceDown?: boolean,
+  ) {
     if (!view || !canAct || playback) return;
     const ids = overrideCardIds ?? selectedIds;
     if (ids.length === 0) return;
@@ -363,12 +371,21 @@ export async function mountBuraRenderer(options: BuraRendererOptions): Promise<B
     const legal = view.legalActions;
     if (legal.canAttack) {
       selectedIds = [];
+      optimisticHiddenIds = new Set(ids);
       sound.click();
+      render();
       options.onAction?.({ type: "attack", cardIds: ids });
     } else if (legal.canDefend && ids.length === legal.requiredDefenseCount) {
+      const chosenCards = ids
+        .map((id) => view!.myHand.find((c) => c.id === id))
+        .filter((c): c is BuraCard => Boolean(c));
+      const canBeat = canDefenseBeatAttack(view.tableAttack, chosenCards, view.trumpSuit);
+      const resolvedFaceDown = faceDown !== undefined ? faceDown : !canBeat;
       selectedIds = [];
+      optimisticHiddenIds = new Set(ids);
       sound.click();
-      options.onAction?.({ type: "defend", cardIds: ids });
+      render();
+      options.onAction?.({ type: "defend", cardIds: ids, faceDown: resolvedFaceDown });
     }
   }
 
@@ -400,11 +417,7 @@ export async function mountBuraRenderer(options: BuraRendererOptions): Promise<B
 
     if (legal.canDefend) {
       const req = legal.requiredDefenseCount;
-      if (req === 1) {
-        // Instant 1-tap play when only 1 defense card is required!
-        submitSelectedCards([card.id]);
-        return;
-      }
+      // Always let defender pick card(s) and choose Beat vs Give Face-Down (even for 1-card defenses!)
       if (already) {
         selectedIds = selectedIds.filter((id) => id !== card.id);
       } else if (selectedIds.length < req) {
@@ -620,7 +633,18 @@ export async function mountBuraRenderer(options: BuraRendererOptions): Promise<B
     const handY = H - pad - handCardH * 0.56;
 
     // 2. Top Zone: Opponent Fanned 3-Card Hand + Won Cards Pill (points strictly hidden in memory!)
-    const oppCount = holdHands ? heldOppCount : v.opponentHandCount;
+    const activeAtkPreview = playback ? playback.attackCards : v.tableAttack;
+    const activeDefPreview = playback?.defenseCards ?? [];
+    const activeDefCountPreview = playback
+      ? Math.max(activeDefPreview.length, playback.defenseCount ?? 0)
+      : 0;
+    const atkSeatPreview = playback?.attackSeat ?? v.leader;
+    const oppCardsOnFelt =
+      holdHands && playback
+        ? (atkSeatPreview !== v.mySeat ? activeAtkPreview.length : 0) +
+          (atkSeatPreview === v.mySeat ? activeDefCountPreview : 0)
+        : 0;
+    const oppCount = holdHands ? Math.max(0, heldOppCount - oppCardsOnFelt) : v.opponentHandCount;
     if (!holdHands) heldOppCount = v.opponentHandCount;
     const oppNewlyDrawn = holdHands ? 0 : Math.max(0, oppCount - prevOppCount);
     if (oppCount > 0) {
@@ -843,9 +867,11 @@ export async function mountBuraRenderer(options: BuraRendererOptions): Promise<B
       deckLayer.addChild(wonPill);
     }
 
-    // 4. Center Battle Arena (Attack Cards + Defense Cards + Trick Sweep!)
+    // 4. Center Battle Arena (Attack Cards + Defense Cards [Face-Up or Face-Down!] + Trick Sweep!)
     const activeAtk = playback ? playback.attackCards : v.tableAttack;
     const activeDef = playback?.defenseCards ?? [];
+    const activeDefCount = playback ? Math.max(activeDef.length, playback.defenseCount ?? 0) : 0;
+    const defenseFaceDown = Boolean(playback?.defenseFaceDown);
     const sweepTo = playback?.sweepTo ?? null;
     const sweepDestX = W / 2;
     const sweepDestY = sweepTo === "me" ? handY : oppY;
@@ -961,14 +987,43 @@ export async function mountBuraRenderer(options: BuraRendererOptions): Promise<B
         battleLayer.addChild(atkSprite);
 
         const def = activeDef[i];
-        if (def) {
-          nextTableIds.add(def.id);
-          const defSprite = drawBuraCardFace(def, battleCardW, battleCardH, {
-            isTrump: def.suit === v.trumpSuit,
-            winnerGlow:
-              winnerSide !== null &&
-              ((winnerSide === "me" && defFromMe) || (winnerSide === "opp" && !defFromMe)),
-          });
+        const hasDefCard = Boolean(def) || (defenseFaceDown && i < activeDefCount);
+        if (hasDefCard) {
+          const defKey = def ? def.id : `hidden-def-${i}-${activeAtk[i]?.id ?? i}`;
+          nextTableIds.add(defKey);
+          let defSprite: Container;
+          if (defenseFaceDown) {
+            defSprite = drawBuraCardBack(battleCardW, battleCardH);
+            // Subtle gold HIDDEN tag on top of face-down sloughed card
+            const hidTag = new Text({
+              text: locale === "ka" ? "დაფარული" : "HIDDEN",
+              style: new TextStyle({
+                fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
+                fontSize: compact ? 7.5 : 8.5,
+                fontWeight: "900",
+                fill: 0xfde68a,
+              }),
+            });
+            hidTag.anchor.set(0.5);
+            const tagBg = drawRoundedPanel({
+              width: hidTag.width + 10,
+              height: 15,
+              radius: 5,
+              fill: 0x1a0811,
+              stroke: 0xf59e0b,
+              strokeWidth: 1,
+            });
+            tagBg.position.set(-(hidTag.width + 10) / 2, battleCardH * 0.22 - 7.5);
+            hidTag.position.set(0, battleCardH * 0.22);
+            defSprite.addChild(tagBg, hidTag);
+          } else {
+            defSprite = drawBuraCardFace(def!, battleCardW, battleCardH, {
+              isTrump: def!.suit === v.trumpSuit,
+              winnerGlow:
+                winnerSide !== null &&
+                ((winnerSide === "me" && defFromMe) || (winnerSide === "opp" && !defFromMe)),
+            });
+          }
           const tx = px + 13;
           const ty = py + 18;
           if (sweepTo) {
@@ -990,9 +1045,9 @@ export async function mountBuraRenderer(options: BuraRendererOptions): Promise<B
               elapsed: 0,
               duration: 0.4,
             });
-          } else if (!prevTableCardIds.has(def.id)) {
+          } else if (!prevTableCardIds.has(defKey)) {
             const origin =
-              defFromMe && lastPlayedOrigin.has(def.id)
+              defFromMe && def && lastPlayedOrigin.has(def.id)
                 ? lastPlayedOrigin.get(def.id)!
                 : { x: W / 2, y: defFromMe ? handY : oppY };
             defSprite.position.set(origin.x, origin.y);
@@ -1081,53 +1136,120 @@ export async function mountBuraRenderer(options: BuraRendererOptions): Promise<B
       hudLayer.addChild(bBg, bTxt);
     }
 
-    // 5. On-board Confirm Play Button (when 1+ cards are selected to attack or required count selected to defend!)
+    // 5. On-board Confirm Play Buttons (Attack OR Defense: Beat vs Give Face-Down!)
     const canConfirmAttack = effectiveCanAct && v.legalActions.canAttack && selectedIds.length >= 1;
     const canConfirmDefend =
       effectiveCanAct &&
       v.legalActions.canDefend &&
       selectedIds.length === v.legalActions.requiredDefenseCount;
-    if (canConfirmAttack || canConfirmDefend) {
-      const btnText = canConfirmAttack
-        ? locale === "ka"
-          ? `⚔️ ჩასვლა (${selectedIds.length})`
-          : `⚔️ ATTACK (${selectedIds.length})`
-        : locale === "ka"
-          ? `🛡️ პასუხი (${selectedIds.length})`
-          : `🛡️ PLAY ${selectedIds.length} CARD${selectedIds.length > 1 ? "S" : ""}`;
+
+    const buildBoardBtn = (opts: {
+      label: string;
+      fill: number;
+      stroke: number;
+      textColor: number;
+      onClick: () => void;
+    }): { container: Container; width: number } => {
       const lbl = new Text({
-        text: btnText,
+        text: opts.label,
         style: new TextStyle({
           fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-          fontSize: compact ? 11 : 12,
+          fontSize: compact ? 10.5 : 12,
           fontWeight: "900",
-          fill: 0x052e16,
+          fill: opts.textColor,
         }),
       });
       lbl.anchor.set(0.5);
-      const btnW = Math.max(150, lbl.width + 28);
+      const btnW = Math.max(compact ? 118 : 140, lbl.width + 24);
       const btnH = 34;
       const btn = new Container();
       const bg = drawRoundedPanel({
         width: btnW,
         height: btnH,
         radius: 11,
-        fill: 0x10b981,
-        stroke: 0x6ee7b7,
+        fill: opts.fill,
+        stroke: opts.stroke,
         strokeWidth: 2,
       });
       lbl.position.set(btnW / 2, btnH / 2);
       btn.addChild(bg, lbl);
-      btn.position.set(W / 2 - btnW / 2, H - handCardH - 64);
       btn.eventMode = "static";
       btn.cursor = "pointer";
-      btn.on("pointertap", () => submitSelectedCards());
-      hudLayer.addChild(btn);
+      btn.on("pointertap", opts.onClick);
+      return { container: btn, width: btnW };
+    };
+
+    const btnY = H - handCardH - 64;
+    if (canConfirmAttack) {
+      const atkBtn = buildBoardBtn({
+        label:
+          locale === "ka" ? `⚔️ ჩასვლა (${selectedIds.length})` : `⚔️ ATTACK (${selectedIds.length})`,
+        fill: 0x10b981,
+        stroke: 0x6ee7b7,
+        textColor: 0x052e16,
+        onClick: () => submitSelectedCards(),
+      });
+      atkBtn.container.position.set(W / 2 - atkBtn.width / 2, btnY);
+      hudLayer.addChild(atkBtn.container);
+    } else if (canConfirmDefend) {
+      const chosenCards = selectedIds
+        .map((id) => v.myHand.find((c) => c.id === id))
+        .filter((c): c is BuraCard => Boolean(c));
+      const canBeat = canDefenseBeatAttack(v.tableAttack, chosenCards, v.trumpSuit);
+
+      const primaryBtn = canBeat
+        ? buildBoardBtn({
+            label:
+              locale === "ka"
+                ? `⚔️ გაჭრა (${selectedIds.length})`
+                : `⚔️ BEAT (${selectedIds.length})`,
+            fill: 0x10b981,
+            stroke: 0x6ee7b7,
+            textColor: 0x052e16,
+            onClick: () => submitSelectedCards(selectedIds, undefined, false),
+          })
+        : buildBoardBtn({
+            label:
+              locale === "ka"
+                ? `🂠 დაფარულად (${selectedIds.length})`
+                : `🂠 GIVE HIDDEN (${selectedIds.length})`,
+            fill: 0xf59e0b,
+            stroke: 0xfde68a,
+            textColor: 0x1c1917,
+            onClick: () => submitSelectedCards(selectedIds, undefined, true),
+          });
+
+      const secondaryBtn = canBeat
+        ? buildBoardBtn({
+            label: locale === "ka" ? "🂠 დაფარულად" : "🂠 GIVE HIDDEN",
+            fill: 0x3b1322,
+            stroke: 0xf59e0b,
+            textColor: 0xfde68a,
+            onClick: () => submitSelectedCards(selectedIds, undefined, true),
+          })
+        : buildBoardBtn({
+            label: locale === "ka" ? "👁 ღიად მიცემა" : "👁 SHOW & GIVE",
+            fill: 0x1e293b,
+            stroke: 0x64748b,
+            textColor: 0xe2e8f0,
+            onClick: () => submitSelectedCards(selectedIds, undefined, false),
+          });
+
+      const gap = 10;
+      const totalW = primaryBtn.width + gap + secondaryBtn.width;
+      primaryBtn.container.position.set(W / 2 - totalW / 2, btnY);
+      secondaryBtn.container.position.set(W / 2 - totalW / 2 + primaryBtn.width + gap, btnY);
+      hudLayer.addChild(primaryBtn.container, secondaryBtn.container);
     }
 
-    // 6. Bottom Zone: My 3-Card Interactive Hand (Tap Multi-Select + Drag-and-Drop!)
-    const myHand = holdHands ? heldMyHand : v.myHand;
+    // 6. Bottom Zone: My Interactive Hand (Cards played to felt immediately leave hand!)
+    const onTableIds = new Set<string>([
+      ...activeAtk.map((c) => c.id),
+      ...activeDef.map((c) => c.id),
+    ]);
+    const rawHand = holdHands ? heldMyHand : v.myHand;
     if (!holdHands) heldMyHand = v.myHand;
+    const myHand = rawHand.filter((c) => !onTableIds.has(c.id) && !optimisticHiddenIds.has(c.id));
 
     const newlyDrawnIds = new Set<string>();
     if (!holdHands) {
@@ -1135,6 +1257,11 @@ export async function mountBuraRenderer(options: BuraRendererOptions): Promise<B
         if (!prevHandCardIds.has(c.id)) newlyDrawnIds.add(c.id);
       }
       prevHandCardIds = new Set(myHand.map((c) => c.id));
+    } else {
+      // Remove cards currently played onto the felt from prevHandCardIds so replacements fly cleanly from deck!
+      for (const id of onTableIds) {
+        prevHandCardIds.delete(id);
+      }
     }
 
     const canInteractWithCards =
@@ -1256,6 +1383,8 @@ export async function mountBuraRenderer(options: BuraRendererOptions): Promise<B
         ? [
             nextPlayback.attackCards.map((c) => c.id).join(","),
             (nextPlayback.defenseCards ?? []).map((c) => c.id).join(","),
+            nextPlayback.defenseCount ?? 0,
+            nextPlayback.defenseFaceDown ? 1 : 0,
             nextPlayback.attackSeat ?? "",
             nextPlayback.trickWinner ?? "",
             nextPlayback.sweepTo ?? "",
@@ -1301,6 +1430,10 @@ export async function mountBuraRenderer(options: BuraRendererOptions): Promise<B
       const justFinished =
         nextView !== null && nextView.phase === "finished" && prevPhase !== "finished";
 
+      const turnAdvanced = nextView === null || nextView.turnNumber !== prevTurnNumber;
+      if (turnAdvanced || nextPlayback !== null || nextCanAct) {
+        optimisticHiddenIds = new Set();
+      }
       locale = resolvedLocale;
       view = nextView;
       playback = nextPlayback;

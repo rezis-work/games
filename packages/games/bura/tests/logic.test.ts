@@ -3,6 +3,7 @@ import {
   type BuraCard,
   type BuraGameState,
   applyBuraAction,
+  buildBuraPlayerView,
   canDefenseBeatAttack,
   createBuraDeck,
   createInitialBuraState,
@@ -206,6 +207,43 @@ describe("@casino/game-bura official 3-Card Bura rules & 3-tier NPC engine", () 
           state.phase === "responding_raise" ||
           state.phase === "finished",
       ).toBe(true);
+    }
+  });
+
+  it("supports face-down sloughing (გატანება) and hides sloughed cards from the opponent", () => {
+    const base = createInitialBuraState(11, () => 0.1, "p1");
+    const aceHearts = card("A", "hearts");
+    const custom: BuraGameState = {
+      ...base,
+      trumpSuit: "hearts",
+      leader: "p1",
+      phase: "defend",
+      tableAttack: [card("10", "spades")],
+      hands: {
+        p1: [card("6", "clubs"), card("7", "clubs")],
+        p2: [aceHearts, card("6", "diamonds"), card("8", "clubs")],
+      },
+    };
+    // Even though p2 has Ace of Trumps (could cut!), choosing faceDown=true concedes the trick secretly
+    const after = applyBuraAction(custom, "p2", {
+      type: "defend",
+      cardIds: [aceHearts.id],
+      faceDown: true,
+    });
+    expect(after.leader).toBe("p1");
+    const lastEv = after.recentActions[after.recentActions.length - 1];
+    expect(lastEv?.kind).toBe("defend");
+    if (lastEv?.kind === "defend") {
+      expect(lastEv.faceDown).toBe(true);
+      expect(lastEv.defenderWon).toBe(false);
+    }
+    // Opponent (p1) view must NOT see the face-down sloughed card!
+    const p1View = buildBuraPlayerView(after, "p1");
+    const p1LastEv = p1View.recentActions[p1View.recentActions.length - 1];
+    if (p1LastEv?.kind === "defend") {
+      expect(p1LastEv.faceDown).toBe(true);
+      expect(p1LastEv.defenseCards).toEqual([]);
+      expect(p1LastEv.defenseCount).toBe(1);
     }
   });
 });

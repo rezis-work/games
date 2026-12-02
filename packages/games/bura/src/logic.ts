@@ -59,6 +59,8 @@ export type BuraReplayEvent =
       readonly seat: BuraSeat;
       readonly attackCards: readonly BuraCard[];
       readonly defenseCards: readonly BuraCard[];
+      readonly defenseCount?: number;
+      readonly faceDown?: boolean;
       readonly trickWinner: BuraSeat;
       readonly defenderWon: boolean;
     }
@@ -152,7 +154,7 @@ export interface BuraPlayerView {
 
 export type BuraAction =
   | { readonly type: "attack"; readonly cardIds: readonly string[] }
-  | { readonly type: "defend"; readonly cardIds: readonly string[] }
+  | { readonly type: "defend"; readonly cardIds: readonly string[]; readonly faceDown?: boolean }
   | { readonly type: "declare_31" }
   | { readonly type: "declare_bura" }
   | { readonly type: "declare_malutka" }
@@ -816,7 +818,10 @@ export function applyBuraAction(
       defenseCards.push(card);
     }
 
-    const defenderWon = canDefenseBeatAttack(state.tableAttack, defenseCards, state.trumpSuit);
+    const isFaceDown = Boolean(action.faceDown);
+    const defenderWon = isFaceDown
+      ? false
+      : canDefenseBeatAttack(state.tableAttack, defenseCards, state.trumpSuit);
     const attackerSeat = state.leader;
     const trickWinner: BuraSeat = defenderWon ? seat : attackerSeat;
     const trickLoser: BuraSeat = oppositeBuraSeat(trickWinner);
@@ -859,6 +864,8 @@ export function applyBuraAction(
       seat,
       attackCards: [...state.tableAttack],
       defenseCards,
+      defenseCount: defenseCards.length,
+      faceDown: isFaceDown,
       trickWinner,
       defenderWon,
     });
@@ -877,7 +884,9 @@ export function applyBuraAction(
       phase: "lead",
       lastEvent: defenderWon
         ? `Cut with ${defenseCards.map(formatBuraCardLabel).join(" ")} — Defender wins the trick!`
-        : `Sloughed ${defenseCards.map(formatBuraCardLabel).join(" ")} — Attacker takes the trick!`,
+        : isFaceDown
+          ? `Gave ${defenseCards.length} card${defenseCards.length > 1 ? "s" : ""} face-down — Attacker takes the trick!`
+          : `Sloughed ${defenseCards.map(formatBuraCardLabel).join(" ")} — Attacker takes the trick!`,
       recentActions: recentAfterDef,
     };
 
@@ -911,6 +920,17 @@ export function applyBuraAction(
 
 export function buildBuraPlayerView(state: BuraGameState, seat: BuraSeat): BuraPlayerView {
   const opp = oppositeBuraSeat(seat);
+  // Redact opponent's face-down sloughed cards so hidden gives stay strictly secret!
+  const visibleActions: readonly BuraReplayEvent[] = state.recentActions.map((ev) => {
+    if (ev.kind === "defend" && ev.faceDown && ev.seat !== seat) {
+      return {
+        ...ev,
+        defenseCards: [],
+        defenseCount: ev.defenseCount ?? ev.defenseCards.length,
+      };
+    }
+    return ev;
+  });
   return {
     mySeat: seat,
     targetScore: state.targetScore,
@@ -936,7 +956,7 @@ export function buildBuraPlayerView(state: BuraGameState, seat: BuraSeat): BuraP
     lastEvent: state.lastEvent,
     lastRoundSummary: state.lastRoundSummary,
     legalActions: getBuraLegalActions(state, seat),
-    recentActions: state.recentActions,
+    recentActions: visibleActions,
   };
 }
 
@@ -1230,13 +1250,13 @@ export function chooseBuraBotAction(
         cheapestSloughTrumps === 0 &&
         myPts + sumBuraPoints(bestWin.combo) < 31
       ) {
-        return { type: "defend", cardIds: cheapestSlough.map((c) => c.id) };
+        return { type: "defend", cardIds: cheapestSlough.map((c) => c.id), faceDown: true };
       }
 
-      return { type: "defend", cardIds: bestWin.combo.map((c) => c.id) };
+      return { type: "defend", cardIds: bestWin.combo.map((c) => c.id), faceDown: false };
     }
 
-    // Cannot beat the attack -> SLOUGH (გატანება) the absolute lowest-point, non-trump junk cards!
+    // Cannot beat the attack -> SLOUGH (გატანება) face-down the lowest-point, non-trump junk cards!
     const bestSlough = [...allCombos].sort((a, b) => {
       const aCost =
         sumBuraPoints(a) * 12 +
@@ -1249,7 +1269,7 @@ export function chooseBuraBotAction(
       return aCost - bCost;
     })[0]!;
 
-    return { type: "defend", cardIds: bestSlough.map((c) => c.id) };
+    return { type: "defend", cardIds: bestSlough.map((c) => c.id), faceDown: true };
   }
 
   return null;

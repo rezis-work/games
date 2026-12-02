@@ -64,6 +64,7 @@ const actionSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("defend"),
     cardIds: z.array(z.string().min(3).max(20)).min(1).max(3),
+    faceDown: z.boolean().optional(),
   }),
   z.object({ type: z.literal("declare_31") }),
   z.object({ type: z.literal("declare_bura") }),

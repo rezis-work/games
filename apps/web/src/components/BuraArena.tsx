@@ -134,8 +134,12 @@ export function BuraArena() {
     round: -1,
   });
   const prevStableViewRef = useRef<BuraPlayerView | null>(null);
+  const liveViewRef = useRef<BuraPlayerView | null>(null);
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
   const playbackRunIdRef = useRef(0);
   const playbackTimersRef = useRef<number[]>([]);
+  const holdingForSummaryRef = useRef(false);
 
   const clearPlaybackTimers = useCallback(() => {
     for (const id of playbackTimersRef.current) {
@@ -207,6 +211,21 @@ export function BuraArena() {
             if (cur.wager !== updated.wager) {
               setCustomStakeInput(String(Math.round(updated.wager / 100)));
             }
+            // Deduplicate identical WS echoes so active playback animations & timers are never interrupted!
+            if (
+              cur.status === updated.status &&
+              cur.wager === updated.wager &&
+              cur.targetScore === updated.targetScore &&
+              cur.p1.ready === updated.p1.ready &&
+              cur.p2.ready === updated.p2.ready &&
+              cur.p1.rematch === updated.p1.rematch &&
+              cur.p2.rematch === updated.p2.rematch &&
+              cur.view?.turnNumber === updated.view?.turnNumber &&
+              cur.view?.roundNumber === updated.view?.roundNumber &&
+              cur.view?.phase === updated.view?.phase
+            ) {
+              return cur;
+            }
             return updated;
           }
           return cur;
@@ -229,18 +248,48 @@ export function BuraArena() {
     return unsub;
   }, [subscribeRealtime, loadAll, refreshUser]);
 
-  // Sequential playback director for smooth trick hold (1.4s), sweep (440ms), and round point reveal
+  const activeMatchId = activeMatch?.id ?? null;
+  const activeMatchStatus = activeMatch?.status ?? null;
+  const liveViewLatest = activeMatch?.view ?? null;
+  const liveTurnNumber = liveViewLatest?.turnNumber ?? -1;
+  const liveRoundNumber = liveViewLatest?.roundNumber ?? -1;
+  liveViewRef.current = liveViewLatest;
+
+  // Unmount-only timer cleanup (prevents WS echoes or re-renders from cancelling active playback!)
   useEffect(() => {
-    const liveView = activeMatch?.view ?? null;
-    const matchId = activeMatch?.id ?? null;
+    return () => {
+      clearPlaybackTimers();
+    };
+  }, [clearPlaybackTimers]);
+
+  // Dismiss Round Complete Modal and smoothly reveal/deal the next round's cards
+  const handleContinueNextRound = useCallback(() => {
+    holdingForSummaryRef.current = false;
+    setActiveRoundSummary(null);
+    setPlayback(null);
+    const latest = liveViewRef.current;
+    if (latest) {
+      setDisplayView(latest);
+      prevStableViewRef.current = latest;
+    }
+  }, []);
+
+  // Sequential playback director for smooth trick hold (1.4s), face-down sloughing, sweep (440ms), and Round Complete modal
+  useEffect(() => {
+    void liveTurnNumber;
+    void liveRoundNumber;
+    const liveView = liveViewRef.current;
+    const matchId = activeMatchId;
+    const loc = localeRef.current;
 
     if (
-      !activeMatch ||
+      !matchId ||
       !liveView ||
-      (activeMatch.status !== "playing" && activeMatch.status !== "finished")
+      (activeMatchStatus !== "playing" && activeMatchStatus !== "finished")
     ) {
       playbackRunIdRef.current += 1;
       clearPlaybackTimers();
+      holdingForSummaryRef.current = false;
       setPlayback(null);
       setDisplayView(liveView);
       setActiveRoundSummary(null);
@@ -259,6 +308,7 @@ export function BuraArena() {
     if (isFreshMatch || isRematchReset) {
       playbackRunIdRef.current += 1;
       clearPlaybackTimers();
+      holdingForSummaryRef.current = false;
       setPlayback(null);
       setActiveRoundSummary(null);
       seenTurnRef.current = { matchId, turn: liveView.turnNumber };
@@ -272,12 +322,18 @@ export function BuraArena() {
     }
 
     const prevTurn = seenTurnRef.current.turn;
+    if (liveView.turnNumber === prevTurn) {
+      return;
+    }
+
     const newEvents = (liveView.recentActions ?? []).filter((e) => e.turnNumber > prevTurn);
     seenTurnRef.current = { matchId, turn: liveView.turnNumber };
 
     if (newEvents.length === 0) {
-      setDisplayView(liveView);
-      prevStableViewRef.current = liveView;
+      if (!holdingForSummaryRef.current) {
+        setDisplayView(liveView);
+        prevStableViewRef.current = liveView;
+      }
       return;
     }
 
@@ -293,8 +349,10 @@ export function BuraArena() {
     );
 
     if (!hasAnimatedEvent) {
-      setDisplayView(liveView);
-      prevStableViewRef.current = liveView;
+      if (!holdingForSummaryRef.current) {
+        setDisplayView(liveView);
+        prevStableViewRef.current = liveView;
+      }
       return;
     }
 
@@ -305,17 +363,17 @@ export function BuraArena() {
     const mySeat = liveView.mySeat;
     const baseView = prevStableViewRef.current ?? liveView;
     const raiseLabel = (lvl: BuraRaiseLevel) =>
-      locale === "ka" ? BURA_RAISE_INFO[lvl].ka : BURA_RAISE_INFO[lvl].en;
+      loc === "ka" ? BURA_RAISE_INFO[lvl].ka : BURA_RAISE_INFO[lvl].en;
 
     const roundBannerText = (summary: BuraRoundSummary): string => {
-      if (summary.kind === "bura") return locale === "ka" ? "★ ბურა! (3 კოზირი)" : "★ BURA!";
+      if (summary.kind === "bura") return loc === "ka" ? "★ ბურა! (3 კოზირი)" : "★ BURA!";
       if (summary.kind === "counter_bura")
-        return locale === "ka" ? "★ კონტრ-ბურა!" : "★ COUNTER-BURA!";
-      if (summary.kind === "declared_31") return locale === "ka" ? "31+ ქულა!" : "31+ POINTS!";
-      if (summary.kind === "false_31") return locale === "ka" ? "ცრუ 31! (<31)" : "FALSE 31!";
-      if (summary.kind === "fold") return locale === "ka" ? "დანებდა!" : "FOLDED!";
-      if (summary.kind === "draw") return locale === "ka" ? "ყაიმი (30–30)" : "DRAW (30–30)";
-      return locale === "ka" ? "დასტა დასრულდა" : "SHOWDOWN";
+        return loc === "ka" ? "★ კონტრ-ბურა!" : "★ COUNTER-BURA!";
+      if (summary.kind === "declared_31") return loc === "ka" ? "31+ ქულა!" : "31+ POINTS!";
+      if (summary.kind === "false_31") return loc === "ka" ? "ცრუ 31! (<31)" : "FALSE 31!";
+      if (summary.kind === "fold") return loc === "ka" ? "დანებდა!" : "FOLDED!";
+      if (summary.kind === "draw") return loc === "ka" ? "ყაიმი (30–30)" : "DRAW (30–30)";
+      return loc === "ka" ? "დასტა დასრულდა" : "SHOWDOWN";
     };
 
     type Step = {
@@ -324,16 +382,19 @@ export function BuraArena() {
       showSummary?: BuraRoundSummary;
     };
 
+    let roundEndedSummary: BuraRoundSummary | null = null;
     const steps: Step[] = [];
     for (const ev of newEvents) {
       if (ev.kind === "attack") {
+        // Skip opponent's brand-new Round N+1 opening attack until user dismisses Round N summary!
+        if (roundEndedSummary) break;
         const comboText =
           ev.combo === "moscow"
-            ? locale === "ka"
+            ? loc === "ka"
               ? "★ მოსკოვი! (3 ტუზი)"
               : "★ MOSCOW! (3 Aces)"
             : ev.combo === "malutka"
-              ? locale === "ka"
+              ? loc === "ka"
                 ? "★ მალუტკა!"
                 : "★ MALUTKA!"
               : null;
@@ -345,22 +406,34 @@ export function BuraArena() {
             bannerTone: ev.combo ? "bura" : "info",
             holdHands: true,
           },
-          delayMs: ev.combo ? 920 : 540,
+          delayMs: ev.combo ? 920 : 560,
         });
       } else if (ev.kind === "defend") {
+        if (roundEndedSummary) break;
         const winnerSide: "me" | "opp" = ev.trickWinner === mySeat ? "me" : "opp";
-        const bannerText =
-          winnerSide === "me"
-            ? locale === "ka"
+        const defCount = ev.defenseCount ?? ev.defenseCards.length;
+        const isFaceDown = Boolean(ev.faceDown);
+        const bannerText = isFaceDown
+          ? winnerSide === "me"
+            ? loc === "ka"
+              ? "🂠 დაფარულად გატანება • შენი ხელია!"
+              : "🂠 GIVEN FACE-DOWN • YOUR TRICK!"
+            : loc === "ka"
+              ? "🂠 დაფარულად გატანება"
+              : "🂠 GIVEN FACE-DOWN"
+          : winnerSide === "me"
+            ? loc === "ka"
               ? "✓ ხელი შენია!"
               : "✓ YOUR TRICK!"
-            : locale === "ka"
+            : loc === "ka"
               ? "მეტოქემ აიღო"
               : "OPPONENT WINS TRICK";
         steps.push({
           overlay: {
             attackCards: ev.attackCards,
             defenseCards: ev.defenseCards,
+            defenseCount: defCount,
+            defenseFaceDown: isFaceDown,
             attackSeat: ev.seat === "p1" ? "p2" : "p1",
             trickWinner: winnerSide,
             bannerText,
@@ -373,6 +446,8 @@ export function BuraArena() {
           overlay: {
             attackCards: ev.attackCards,
             defenseCards: ev.defenseCards,
+            defenseCount: defCount,
+            defenseFaceDown: isFaceDown,
             attackSeat: ev.seat === "p1" ? "p2" : "p1",
             trickWinner: winnerSide,
             sweepTo: winnerSide,
@@ -382,14 +457,9 @@ export function BuraArena() {
           delayMs: 440,
         });
       } else if (ev.kind === "raise") {
+        if (roundEndedSummary) break;
         const who =
-          ev.seat === mySeat
-            ? locale === "ka"
-              ? "შენ:"
-              : "YOU:"
-            : locale === "ka"
-              ? "მეტოქე:"
-              : "OPP:";
+          ev.seat === mySeat ? (loc === "ka" ? "შენ:" : "YOU:") : loc === "ka" ? "მეტოქე:" : "OPP:";
         steps.push({
           overlay: {
             attackCards: [],
@@ -400,11 +470,12 @@ export function BuraArena() {
           delayMs: 880,
         });
       } else if (ev.kind === "accept_raise") {
+        if (roundEndedSummary) break;
         steps.push({
           overlay: {
             attackCards: [],
             bannerText:
-              locale === "ka"
+              loc === "ka"
                 ? `✓ მიღებულია — ${raiseLabel(ev.stakeLevel)}`
                 : `✓ ACCEPTED — ${raiseLabel(ev.stakeLevel)}`,
             bannerTone: "raise",
@@ -413,6 +484,7 @@ export function BuraArena() {
           delayMs: 720,
         });
       } else if (ev.kind === "round_end") {
+        roundEndedSummary = ev.summary;
         const isWin = ev.summary.winner === mySeat;
         const isDraw = ev.summary.winner === null;
         steps.push({
@@ -429,15 +501,17 @@ export function BuraArena() {
                     : "loss",
             holdHands: true,
           },
-          delayMs: 1100,
+          delayMs: 1050,
           showSummary: ev.summary,
         });
       }
     }
 
     if (steps.length === 0) {
-      setDisplayView(liveView);
-      prevStableViewRef.current = liveView;
+      if (!holdingForSummaryRef.current) {
+        setDisplayView(liveView);
+        prevStableViewRef.current = liveView;
+      }
       return;
     }
 
@@ -450,13 +524,6 @@ export function BuraArena() {
       const timerId = window.setTimeout(() => {
         if (playbackRunIdRef.current !== runId) return;
         setPlayback(step.overlay);
-        if (step.showSummary) {
-          shownRoundSummaryRef.current = {
-            matchId,
-            round: step.showSummary.roundNumber,
-          };
-          setActiveRoundSummary(step.showSummary);
-        }
       }, startAt);
       playbackTimersRef.current.push(timerId);
       elapsed += step.delayMs;
@@ -464,16 +531,24 @@ export function BuraArena() {
 
     const doneTimer = window.setTimeout(() => {
       if (playbackRunIdRef.current !== runId) return;
-      setPlayback(null);
-      setDisplayView(liveView);
-      prevStableViewRef.current = liveView;
+      const latest = liveViewRef.current ?? liveView;
+      if (roundEndedSummary && activeMatchStatus !== "finished") {
+        // Pause smoothly on Round Complete Modal so the user clearly sees points & match score before dealing the next round!
+        holdingForSummaryRef.current = true;
+        shownRoundSummaryRef.current = {
+          matchId,
+          round: roundEndedSummary.roundNumber,
+        };
+        setPlayback(null);
+        setActiveRoundSummary(roundEndedSummary);
+      } else {
+        setPlayback(null);
+        setDisplayView(latest);
+        prevStableViewRef.current = latest;
+      }
     }, elapsed);
     playbackTimersRef.current.push(doneTimer);
-
-    return () => {
-      clearPlaybackTimers();
-    };
-  }, [activeMatch, clearPlaybackTimers, locale]);
+  }, [activeMatchId, activeMatchStatus, liveTurnNumber, liveRoundNumber, clearPlaybackTimers]);
 
   // Friend search debounce
   useEffect(() => {
@@ -638,6 +713,7 @@ export function BuraArena() {
     try {
       playbackRunIdRef.current += 1;
       clearPlaybackTimers();
+      holdingForSummaryRef.current = false;
       setPlayback(null);
       setActiveRoundSummary(null);
       seenTurnRef.current = { matchId: activeMatch.id, turn: -1 };
@@ -766,6 +842,7 @@ export function BuraArena() {
     const mySeat = isP1 ? "p1" : "p2";
     const liveView = activeMatch.view;
     const boardView = displayView ?? liveView;
+    const hudView = activeRoundSummary || playback ? (boardView ?? liveView) : liveView;
     const isPlaying = activeMatch.status === "playing";
     const isFinished = activeMatch.status === "finished";
     const isBotMatch = activeMatch.isBotMatch;
@@ -775,7 +852,7 @@ export function BuraArena() {
     const oppMatchPts = liveView ? liveView.matchScore[mySeat === "p1" ? "p2" : "p1"] : 0;
     const targetPts = activeMatch.targetScore;
 
-    const legal = liveView?.legalActions;
+    const legal = activeRoundSummary ? undefined : liveView?.legalActions;
     const canActOnCanvas =
       isPlaying &&
       !busyAction &&
@@ -784,10 +861,13 @@ export function BuraArena() {
       Boolean(legal?.canAttack || legal?.canDefend);
 
     const isPendingRaiseForMe =
-      isPlaying && !playback && Boolean(legal?.canRespondRaise && liveView?.pendingRaise);
+      isPlaying &&
+      !playback &&
+      !activeRoundSummary &&
+      Boolean(legal?.canRespondRaise && liveView?.pendingRaise);
 
     const nextRaiseLevel = legal?.nextRaiseLevel ?? null;
-    const currentStakeInfo = liveView ? BURA_RAISE_INFO[liveView.stakeLevel] : BURA_RAISE_INFO[1];
+    const currentStakeInfo = hudView ? BURA_RAISE_INFO[hudView.stakeLevel] : BURA_RAISE_INFO[1];
 
     const roundEndReasonLabel = (kind: BuraRoundEndKind): string => {
       switch (kind) {
@@ -1124,9 +1204,9 @@ export function BuraArena() {
                     </div>
                     <div className="text-[10px] text-slate-400">
                       {myMatchPts} / {targetPts} {t.bura.pointsShort}
-                      {liveView && (
+                      {hudView && (
                         <span className="ml-2 text-amber-300/90">
-                          • {t.bura.wonCardsLabel}: {liveView.myWonCount}
+                          • {t.bura.wonCardsLabel}: {hudView.myWonCount}
                         </span>
                       )}
                     </div>
@@ -1135,7 +1215,7 @@ export function BuraArena() {
 
                 {/* Center: Doubling Cube & Round */}
                 <div className="flex items-center gap-2">
-                  {liveView && (
+                  {hudView && (
                     <>
                       <div className="flex items-center gap-1.5 rounded-xl border border-amber-400/50 bg-gradient-to-b from-amber-500/20 to-red-950/60 px-3 py-1.5 shadow-inner">
                         <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300/80">
@@ -1144,20 +1224,20 @@ export function BuraArena() {
                         <span className="font-mono text-xs font-black text-amber-200">
                           {locale === "ka" ? currentStakeInfo.ka : currentStakeInfo.en}
                         </span>
-                        {liveView.cubeOwner && (
+                        {hudView.cubeOwner && (
                           <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
-                            {liveView.cubeOwner === mySeat ? t.common.you : opp.username}
+                            {hudView.cubeOwner === mySeat ? t.common.you : opp.username}
                           </span>
                         )}
                       </div>
                       <span className="hidden rounded-xl border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5 font-mono text-[11px] font-bold text-slate-200 sm:inline-flex">
-                        {t.bura.roundLabel} #{liveView.roundNumber} •{" "}
+                        {t.bura.roundLabel} #{hudView.roundNumber} •{" "}
                         <span
                           className={`ml-1 ${
-                            isRedSuit(liveView.trumpSuit) ? "text-rose-400" : "text-slate-100"
+                            isRedSuit(hudView.trumpSuit) ? "text-rose-400" : "text-slate-100"
                           }`}
                         >
-                          {BURA_SUIT_SYMBOL[liveView.trumpSuit]}
+                          {BURA_SUIT_SYMBOL[hudView.trumpSuit]}
                         </span>
                       </span>
                     </>
@@ -1170,9 +1250,9 @@ export function BuraArena() {
                     <div className="text-xs font-black text-white">{opp.username}</div>
                     <div className="text-[10px] text-slate-400">
                       {oppMatchPts} / {targetPts} {t.bura.pointsShort}
-                      {liveView && (
+                      {hudView && (
                         <span className="ml-2 text-rose-300/90">
-                          • {t.bura.wonCardsLabel}: {liveView.oppWonCount}
+                          • {t.bura.wonCardsLabel}: {hudView.oppWonCount}
                         </span>
                       )}
                     </div>
@@ -1201,27 +1281,35 @@ export function BuraArena() {
                   onAction={(action) => void handleGameAction(action)}
                 />
 
-                {/* Round Complete Point Reveal Modal (strictly memory-based reveal!) */}
+                {/* Round Complete Point Reveal Modal (holds next round until user clicks Start Round #N!) */}
                 {activeRoundSummary && !isFinished && (
-                  <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm">
-                    <div className="w-full max-w-md rounded-3xl border border-amber-400/50 bg-[#1a0b12]/95 p-5 shadow-2xl">
-                      <div className="flex items-center justify-between">
+                  <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/80 p-3 sm:p-4 backdrop-blur-sm">
+                    <div className="w-full max-w-md rounded-3xl border border-amber-400/60 bg-[#1a0b12]/95 p-5 shadow-2xl">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-300">
                           {formatTemplate(t.bura.roundSummaryTitle, {
                             round: String(activeRoundSummary.roundNumber),
                           })}
                         </span>
-                        <span className="font-mono text-xs font-black text-amber-200">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 font-mono text-xs font-black ${
+                            activeRoundSummary.winner === mySeat
+                              ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/40"
+                              : activeRoundSummary.winner === null
+                                ? "bg-slate-800 text-amber-200"
+                                : "bg-rose-500/20 text-rose-300 ring-1 ring-rose-400/40"
+                          }`}
+                        >
                           {activeRoundSummary.winner === mySeat
                             ? `+${activeRoundSummary.matchPointsAwarded} ${t.bura.pointsShort}`
                             : activeRoundSummary.winner === null
-                              ? "0"
-                              : `-${activeRoundSummary.matchPointsAwarded} ${t.bura.pointsShort}`}
+                              ? `0 ${t.bura.pointsShort}`
+                              : `${opp.username} +${activeRoundSummary.matchPointsAwarded}`}
                         </span>
                       </div>
 
                       <h3
-                        className={`mt-2 text-lg font-black ${
+                        className={`mt-2.5 text-xl font-black ${
                           activeRoundSummary.winner === mySeat
                             ? "text-emerald-300"
                             : activeRoundSummary.winner === null
@@ -1229,8 +1317,22 @@ export function BuraArena() {
                               : "text-rose-300"
                         }`}
                       >
-                        {roundEndReasonLabel(activeRoundSummary.kind)}
+                        {activeRoundSummary.winner === mySeat
+                          ? formatTemplate(t.bura.roundWonHeading, {
+                              round: String(activeRoundSummary.roundNumber),
+                            })
+                          : activeRoundSummary.winner === null
+                            ? formatTemplate(t.bura.roundDrawHeading, {
+                                round: String(activeRoundSummary.roundNumber),
+                              })
+                            : formatTemplate(t.bura.roundLostHeading, {
+                                name: opp.username,
+                                round: String(activeRoundSummary.roundNumber),
+                              })}
                       </h3>
+                      <div className="mt-1 text-xs font-bold text-amber-200/90">
+                        {roundEndReasonLabel(activeRoundSummary.kind)}
+                      </div>
 
                       {/* Exact Revealed Point Totals */}
                       <div className="mt-3 grid grid-cols-2 gap-2.5">
@@ -1257,7 +1359,9 @@ export function BuraArena() {
                                 <MiniCardBadge
                                   key={c.id}
                                   card={c}
-                                  trumpSuit={liveView?.trumpSuit ?? "spades"}
+                                  trumpSuit={
+                                    boardView?.trumpSuit ?? liveView?.trumpSuit ?? "spades"
+                                  }
                                 />
                               ))}
                           </div>
@@ -1286,7 +1390,9 @@ export function BuraArena() {
                                 <MiniCardBadge
                                   key={c.id}
                                   card={c}
-                                  trumpSuit={liveView?.trumpSuit ?? "spades"}
+                                  trumpSuit={
+                                    boardView?.trumpSuit ?? liveView?.trumpSuit ?? "spades"
+                                  }
                                 />
                               ))}
                           </div>
@@ -1305,25 +1411,76 @@ export function BuraArena() {
                                 <MiniCardBadge
                                   key={c.id}
                                   card={c}
-                                  trumpSuit={liveView?.trumpSuit ?? "spades"}
+                                  trumpSuit={
+                                    boardView?.trumpSuit ?? liveView?.trumpSuit ?? "spades"
+                                  }
                                 />
                               ))}
                             </div>
                           </div>
                         )}
 
-                      <div className="mt-4 flex items-center justify-between">
-                        <div className="font-mono text-xs font-bold text-slate-300">
-                          {me.username} {activeRoundSummary.matchScoreAfter[mySeat]} –{" "}
-                          {activeRoundSummary.matchScoreAfter[mySeat === "p1" ? "p2" : "p1"]}{" "}
-                          {opp.username}
+                      {/* Match Score Progress Bar */}
+                      <div className="mt-3.5 rounded-2xl border border-slate-800 bg-slate-950/80 px-3.5 py-2.5">
+                        <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          <span>
+                            {formatTemplate(t.bura.matchScoreProgress, {
+                              target: String(targetPts),
+                            })}
+                          </span>
+                          <span className="font-mono text-xs font-black text-amber-200">
+                            {activeRoundSummary.matchScoreAfter[mySeat]} –{" "}
+                            {activeRoundSummary.matchScoreAfter[mySeat === "p1" ? "p2" : "p1"]}
+                          </span>
                         </div>
+                        <div className="mt-2 grid grid-cols-2 gap-2">
+                          <div>
+                            <div className="mb-1 flex justify-between text-[10px] font-bold text-emerald-300">
+                              <span>{me.username}</span>
+                              <span>
+                                {activeRoundSummary.matchScoreAfter[mySeat]}/{targetPts}
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                              <div
+                                className="h-full rounded-full bg-emerald-400 transition-all"
+                                style={{
+                                  width: `${Math.min(100, (activeRoundSummary.matchScoreAfter[mySeat] / targetPts) * 100)}%`,
+                                }}
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <div className="mb-1 flex justify-between text-[10px] font-bold text-rose-300">
+                              <span>{opp.username}</span>
+                              <span>
+                                {activeRoundSummary.matchScoreAfter[mySeat === "p1" ? "p2" : "p1"]}/
+                                {targetPts}
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                              <div
+                                className="h-full rounded-full bg-rose-400 transition-all"
+                                style={{
+                                  width: `${Math.min(100, (activeRoundSummary.matchScoreAfter[mySeat === "p1" ? "p2" : "p1"] / targetPts) * 100)}%`,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="mt-4 flex justify-end">
                         <button
                           type="button"
-                          onClick={() => setActiveRoundSummary(null)}
-                          className="cursor-pointer rounded-xl bg-amber-400 px-5 py-2 text-xs font-black text-slate-950 shadow-lg transition hover:bg-amber-300"
+                          onClick={handleContinueNextRound}
+                          className="w-full cursor-pointer rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 px-5 py-2.5 text-xs font-black text-slate-950 shadow-lg transition hover:brightness-110"
                         >
-                          {t.bura.nextRoundContinue} →
+                          ▶{" "}
+                          {formatTemplate(t.bura.nextRoundContinue, {
+                            next: String(activeRoundSummary.roundNumber + 1),
+                          })}{" "}
+                          →
                         </button>
                       </div>
                     </div>
@@ -1332,8 +1489,8 @@ export function BuraArena() {
 
                 {/* Match Finished Overlay */}
                 {isFinished && !playback && (
-                  <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
-                    <div className="w-full max-w-md rounded-3xl border border-amber-400/50 bg-[#180a10]/95 p-6 text-center shadow-2xl">
+                  <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/85 p-3 sm:p-4 backdrop-blur-sm">
+                    <div className="w-full max-w-md rounded-3xl border border-amber-400/55 bg-[#180a10]/95 p-6 text-center shadow-2xl">
                       <div className="text-4xl">
                         {activeMatch.winnerUserId === user.id ? "🏆" : "🎴"}
                       </div>
@@ -1366,12 +1523,33 @@ export function BuraArena() {
                       </p>
 
                       {liveView?.lastRoundSummary && (
-                        <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 font-mono text-[11px] text-slate-300">
-                          {roundEndReasonLabel(liveView.lastRoundSummary.kind)} •{" "}
-                          {mySeat === "p1"
-                            ? `${liveView.lastRoundSummary.p1CardPoints} vs ${liveView.lastRoundSummary.p2CardPoints}`
-                            : `${liveView.lastRoundSummary.p2CardPoints} vs ${liveView.lastRoundSummary.p1CardPoints}`}{" "}
-                          {t.bura.pointsShort}
+                        <div className="mt-3.5 space-y-2 rounded-2xl border border-slate-800 bg-slate-950/75 p-3 text-left">
+                          <div className="flex items-center justify-between text-[11px] font-bold">
+                            <span className="text-amber-300">
+                              {formatTemplate(t.bura.roundSummaryTitle, {
+                                round: String(liveView.lastRoundSummary.roundNumber),
+                              })}
+                            </span>
+                            <span className="text-slate-300">
+                              {roundEndReasonLabel(liveView.lastRoundSummary.kind)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between font-mono text-xs font-black">
+                            <span className="text-emerald-300">
+                              {me.username}:{" "}
+                              {mySeat === "p1"
+                                ? liveView.lastRoundSummary.p1CardPoints
+                                : liveView.lastRoundSummary.p2CardPoints}{" "}
+                              {t.bura.pointsShort}
+                            </span>
+                            <span className="text-rose-300">
+                              {opp.username}:{" "}
+                              {mySeat === "p1"
+                                ? liveView.lastRoundSummary.p2CardPoints
+                                : liveView.lastRoundSummary.p1CardPoints}{" "}
+                              {t.bura.pointsShort}
+                            </span>
+                          </div>
                         </div>
                       )}
 
