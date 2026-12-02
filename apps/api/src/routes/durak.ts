@@ -18,6 +18,7 @@ import {
 import {
   DEFAULT_DURAK_WAGER,
   type DurakAction,
+  type DurakBotProfile,
   type DurakGameState,
   type DurakPlayerView,
   type DurakSeat,
@@ -25,7 +26,11 @@ import {
   applyDurakAction,
   buildDurakPlayerView,
   calculateDurakEloUpdate,
+  chooseDurakBotAction,
   createInitialDurakState,
+  getDurakBotProfileInfo,
+  isDurakSeatTurnToAct,
+  pickRandomDurakBotProfile,
 } from "@casino/game-durak/logic";
 import { DURAK_MANIFEST } from "@casino/game-durak/manifest";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -47,6 +52,35 @@ const createChallengeSchema = z.object({
   wager: z.number().int().min(DURAK_MANIFEST.minBet).max(DURAK_MANIFEST.maxBet).optional(),
   variant: z.enum(["podkidnoy", "perevodnoy"]).optional(),
 });
+
+const durakBotProfileSchema = z.enum(["random", "beginner", "professional", "guru"]);
+
+const createBotMatchSchema = z.object({
+  botProfile: durakBotProfileSchema.optional(),
+  variant: z.enum(["podkidnoy", "perevodnoy"]).optional(),
+});
+
+function resolveDurakBotProfile(input?: z.infer<typeof durakBotProfileSchema>): DurakBotProfile {
+  if (!input || input === "random") {
+    return pickRandomDurakBotProfile(secureRandomFloat);
+  }
+  return input;
+}
+
+function runPendingDurakBotTurns(
+  initialState: DurakGameState,
+  profile: DurakBotProfile,
+): DurakGameState {
+  let state = initialState;
+  let guard = 0;
+  while (state.phase !== "finished" && isDurakSeatTurnToAct(state, "p2") && guard < 40) {
+    const action = chooseDurakBotAction(state, "p2", profile, secureRandomFloat);
+    if (!action) break;
+    state = applyDurakAction(state, "p2", action);
+    guard += 1;
+  }
+  return state;
+}
 
 const updateConfigSchema = z.object({
   wager: z.number().int().min(DURAK_MANIFEST.minBet).max(DURAK_MANIFEST.maxBet).optional(),
@@ -73,6 +107,8 @@ export interface SerializedDurakMatch {
   id: string;
   status: string;
   variant: DurakVariant;
+  isBotMatch: boolean;
+  botProfile: DurakBotProfile | null;
   wager: number;
   proposedByUserId: string;
   p1: {
@@ -113,7 +149,7 @@ async function serializeDurakMatchForViewer(
   match: DurakMatchRow,
   viewerUserId: string,
 ): Promise<SerializedDurakMatch> {
-  const playerIds = [match.p1UserId, match.p2UserId];
+  const playerIds = [match.p1UserId, ...(match.p2UserId ? [match.p2UserId] : [])];
   const [userRows, statsRows] = await Promise.all([
     db
       .select({ id: users.id, username: users.username })
@@ -128,11 +164,16 @@ async function serializeDurakMatchForViewer(
   const viewerSeat: DurakSeat = viewerUserId === match.p1UserId ? "p1" : "p2";
   const rawState = (match.gameState as DurakGameState | null) ?? null;
   const view = rawState ? buildDurakPlayerView(rawState, viewerSeat) : null;
+  const botProfile = (match.botProfile as DurakBotProfile | null) ?? null;
+  const botInfo = botProfile ? getDurakBotProfileInfo(botProfile) : null;
+  const botElo = botProfile === "guru" ? 1850 : botProfile === "professional" ? 1450 : 950;
 
   return {
     id: match.id,
     status: match.status,
     variant: match.variant === "perevodnoy" ? "perevodnoy" : "podkidnoy",
+    isBotMatch: match.isBotMatch,
+    botProfile,
     wager: match.wager,
     proposedByUserId: match.proposedByUserId,
     p1: {
@@ -144,15 +185,26 @@ async function serializeDurakMatchForViewer(
       rematch: match.p1Rematch,
       score: match.p1Score,
     },
-    p2: {
-      userId: match.p2UserId,
-      username: userMap.get(match.p2UserId) ?? "Player 2",
-      elo: statsMap.get(match.p2UserId) ?? 1200,
-      online: hub.isOnline(match.p2UserId),
-      ready: match.p2Ready,
-      rematch: match.p2Rematch,
-      score: match.p2Score,
-    },
+    p2:
+      match.isBotMatch || !match.p2UserId
+        ? {
+            userId: "bot",
+            username: botInfo ? `${botInfo.icon} ${botInfo.defaultName} Bot` : "🤖 Durak Bot",
+            elo: botElo,
+            online: true,
+            ready: true,
+            rematch: true,
+            score: match.p2Score,
+          }
+        : {
+            userId: match.p2UserId,
+            username: userMap.get(match.p2UserId) ?? "Player 2",
+            elo: statsMap.get(match.p2UserId) ?? 1200,
+            online: hub.isOnline(match.p2UserId),
+            ready: match.p2Ready,
+            rematch: match.p2Rematch,
+            score: match.p2Score,
+          },
     draws: match.draws,
     gamesPlayed: match.gamesPlayed,
     view,
@@ -184,17 +236,38 @@ async function settleCompletedDurakGame(
   const isDraw = overrideWinnerSeat ? false : finalState.isDraw;
   const winnerSeat = overrideWinnerSeat ?? finalState.winnerSeat;
   const winReason = overrideWinnerSeat ? "forfeit" : (finalState.winReason ?? "emptied");
+
+  // Free $0 NPC practice match: record game outcome & series score with zero wallet/ELO farming!
+  if (match.isBotMatch || !match.p2UserId) {
+    const winnerUserId = !isDraw && winnerSeat === "p1" ? match.p1UserId : null;
+    const [updatedMatch] = await db
+      .update(durakMatches)
+      .set({
+        status: "game_over",
+        gameState: finalState,
+        winnerUserId,
+        winReason,
+        p1Score: match.p1Score + (!isDraw && winnerSeat === "p1" ? 1 : 0),
+        p2Score: match.p2Score + (!isDraw && winnerSeat === "p2" ? 1 : 0),
+        draws: match.draws + (isDraw ? 1 : 0),
+        gamesPlayed: match.gamesPlayed + 1,
+        p1Ready: false,
+        p2Ready: true,
+        p1Rematch: false,
+        p2Rematch: true,
+        updatedAt: new Date(),
+      })
+      .where(eq(durakMatches.id, match.id))
+      .returning();
+    return { updatedMatch: updatedMatch!, p1Balance: 0, p2Balance: 0 };
+  }
+
+  const p2UserId = match.p2UserId;
   const winnerUserId =
-    !isDraw && winnerSeat ? (winnerSeat === "p1" ? match.p1UserId : match.p2UserId) : null;
-  const loserUserId =
-    winnerUserId === match.p1UserId
-      ? match.p2UserId
-      : winnerUserId === match.p2UserId
-        ? match.p1UserId
-        : null;
+    !isDraw && winnerSeat ? (winnerSeat === "p1" ? match.p1UserId : p2UserId) : null;
 
   const pot = match.wager * 2;
-  const orderedIds = [match.p1UserId, match.p2UserId].sort();
+  const orderedIds = [match.p1UserId, p2UserId].sort();
 
   const settled = await db.transaction(async (tx) => {
     const lockedWallets = await tx
@@ -205,7 +278,7 @@ async function settleCompletedDurakGame(
 
     const walletMap = new Map(lockedWallets.map((w) => [w.userId, w]));
     const p1Wallet = walletMap.get(match.p1UserId);
-    const p2Wallet = walletMap.get(match.p2UserId);
+    const p2Wallet = walletMap.get(p2UserId);
     if (!p1Wallet || !p2Wallet) {
       throw new Error("Player wallet not found during settlement");
     }
@@ -223,7 +296,7 @@ async function settleCompletedDurakGame(
       await tx
         .update(wallets)
         .set({ balance: p2Balance, updatedAt: new Date() })
-        .where(eq(wallets.userId, match.p2UserId));
+        .where(eq(wallets.userId, p2UserId));
 
       await tx.insert(ledgerEntries).values([
         {
@@ -236,7 +309,7 @@ async function settleCompletedDurakGame(
         },
         {
           walletId: p2Wallet.id,
-          userId: match.p2UserId,
+          userId: p2UserId,
           type: "DURAK_DRAW_REFUND",
           amount: match.wager,
           balanceAfter: p2Balance,
@@ -270,7 +343,7 @@ async function settleCompletedDurakGame(
     // Ensure stats rows exist and compute ELO
     await tx
       .insert(durakStats)
-      .values([{ userId: match.p1UserId }, { userId: match.p2UserId }])
+      .values([{ userId: match.p1UserId }, { userId: p2UserId }])
       .onConflictDoNothing();
 
     const statsRows = await tx
@@ -280,7 +353,7 @@ async function settleCompletedDurakGame(
       .for("update");
     const statsMap = new Map(statsRows.map((s) => [s.userId, s]));
     const p1Stat = statsMap.get(match.p1UserId)!;
-    const p2Stat = statsMap.get(match.p2UserId)!;
+    const p2Stat = statsMap.get(p2UserId)!;
 
     const p1ScoreVal: 0 | 0.5 | 1 = isDraw ? 0.5 : winnerSeat === "p1" ? 1 : 0;
     const eloRes = calculateDurakEloUpdate(p1Stat.elo, p2Stat.elo, p1ScoreVal);
@@ -303,7 +376,7 @@ async function settleCompletedDurakGame(
           totalWagered: p2Stat.totalWagered + match.wager,
           updatedAt: new Date(),
         })
-        .where(eq(durakStats.userId, match.p2UserId));
+        .where(eq(durakStats.userId, p2UserId));
     } else if (winnerSeat === "p1") {
       const nextStreak = p1Stat.winStreak + 1;
       await tx
@@ -328,7 +401,7 @@ async function settleCompletedDurakGame(
           totalWagered: p2Stat.totalWagered + match.wager,
           updatedAt: new Date(),
         })
-        .where(eq(durakStats.userId, match.p2UserId));
+        .where(eq(durakStats.userId, p2UserId));
     } else {
       const nextStreak = p2Stat.winStreak + 1;
       await tx
@@ -342,7 +415,7 @@ async function settleCompletedDurakGame(
           totalWagered: p2Stat.totalWagered + match.wager,
           updatedAt: new Date(),
         })
-        .where(eq(durakStats.userId, match.p2UserId));
+        .where(eq(durakStats.userId, p2UserId));
       await tx
         .update(durakStats)
         .set({
@@ -381,7 +454,7 @@ async function settleCompletedDurakGame(
 
   // Broadcast live wallet balances
   hub.sendToUser(match.p1UserId, { type: "wallet:update", balance: settled.p1Balance });
-  hub.sendToUser(match.p2UserId, { type: "wallet:update", balance: settled.p2Balance });
+  hub.sendToUser(p2UserId, { type: "wallet:update", balance: settled.p2Balance });
 
   // Publish win to global live casino feed
   if (winnerUserId) {
@@ -413,12 +486,13 @@ export function registerDurakRoutes(
   hub: LiveBetHub,
 ): void {
   async function pushMatchToBoth(match: DurakMatchRow, eventType = "durak:update") {
-    const [p1View, p2View] = await Promise.all([
-      serializeDurakMatchForViewer(db, hub, match, match.p1UserId),
-      serializeDurakMatchForViewer(db, hub, match, match.p2UserId),
-    ]);
+    const p1View = await serializeDurakMatchForViewer(db, hub, match, match.p1UserId);
     hub.sendToUser(match.p1UserId, { type: eventType, match: p1View });
-    hub.sendToUser(match.p2UserId, { type: eventType, match: p2View });
+    let p2View: SerializedDurakMatch = p1View;
+    if (match.p2UserId) {
+      p2View = await serializeDurakMatchForViewer(db, hub, match, match.p2UserId);
+      hub.sendToUser(match.p2UserId, { type: eventType, match: p2View });
+    }
     return { p1View, p2View };
   }
 
@@ -490,6 +564,45 @@ export function registerDurakRoutes(
     return reply.send({
       match: await serializeDurakMatchForViewer(db, hub, match, user.id),
     });
+  });
+
+  /** POST /api/durak/matches/bot — start an instant $0 free practice Durak match vs NPC Bot */
+  app.post("/api/durak/matches/bot", async (request, reply) => {
+    const user = await requireAuth(request, reply, db);
+    if (!user) return;
+
+    const parsed = createBotMatchSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "Invalid bot match options" });
+    }
+
+    const variant: DurakVariant = parsed.data.variant ?? "podkidnoy";
+    const resolvedProfile = resolveDurakBotProfile(parsed.data.botProfile);
+    const initialState = createInitialDurakState(variant, secureRandomFloat, "p1");
+    const liveState = runPendingDurakBotTurns(initialState, resolvedProfile);
+
+    await ensureStatsRow(db, user.id);
+
+    const [created] = await db
+      .insert(durakMatches)
+      .values({
+        p1UserId: user.id,
+        p2UserId: null,
+        isBotMatch: true,
+        botProfile: resolvedProfile,
+        status: "playing",
+        variant,
+        wager: 0,
+        proposedByUserId: user.id,
+        p1Ready: true,
+        p2Ready: true,
+        p2Rematch: true,
+        gameState: liveState,
+      })
+      .returning();
+
+    const views = await pushMatchToBoth(created!, "durak:update");
+    return reply.code(201).send({ match: views.p1View });
   });
 
   /** POST /api/durak/matches — challenge an accepted friend (default $50, Podkidnoy) */
@@ -718,7 +831,11 @@ export function registerDurakRoutes(
       }
 
       // Both players agreed! Lock both wallets in deterministic sorted userId order to avoid deadlocks.
-      const orderedIds = [match.p1UserId, match.p2UserId].sort();
+      const p2Id = match.p2UserId;
+      if (!p2Id) {
+        return { error: "Bot matches start immediately", status: 400 as const };
+      }
+      const orderedIds = [match.p1UserId, p2Id].sort();
       const lockedWallets = await tx
         .select()
         .from(wallets)
@@ -726,7 +843,7 @@ export function registerDurakRoutes(
         .for("update");
       const walletMap = new Map(lockedWallets.map((w) => [w.userId, w]));
       const p1W = walletMap.get(match.p1UserId);
-      const p2W = walletMap.get(match.p2UserId);
+      const p2W = walletMap.get(p2Id);
 
       if (!p1W || p1W.balance < match.wager) {
         return {
@@ -751,7 +868,7 @@ export function registerDurakRoutes(
       await tx
         .update(wallets)
         .set({ balance: newP2Bal, updatedAt: new Date() })
-        .where(eq(wallets.userId, match.p2UserId));
+        .where(eq(wallets.userId, p2Id));
 
       await tx.insert(ledgerEntries).values([
         {
@@ -764,7 +881,7 @@ export function registerDurakRoutes(
         },
         {
           walletId: p2W.id,
-          userId: match.p2UserId,
+          userId: p2Id,
           type: "DURAK_STAKE",
           amount: -match.wager,
           balanceAfter: newP2Bal,
@@ -809,10 +926,12 @@ export function registerDurakRoutes(
         type: "wallet:update",
         balance: orderedResult.p1Balance,
       });
-      hub.sendToUser(orderedResult.match.p2UserId, {
-        type: "wallet:update",
-        balance: orderedResult.p2Balance,
-      });
+      if (orderedResult.match.p2UserId) {
+        hub.sendToUser(orderedResult.match.p2UserId, {
+          type: "wallet:update",
+          balance: orderedResult.p2Balance,
+        });
+      }
     }
 
     const views = await pushMatchToBoth(orderedResult.match, "durak:update");
@@ -850,6 +969,12 @@ export function registerDurakRoutes(
       return reply.code(400).send({
         error: err instanceof Error ? err.message : "Illegal move",
       });
+    }
+
+    // If playing vs NPC Bot, automatically execute bot responses until it's the human's turn or game over
+    if (match.isBotMatch && nextState.phase !== "finished") {
+      const botProfile = (match.botProfile as DurakBotProfile) ?? "professional";
+      nextState = runPendingDurakBotTurns(nextState, botProfile);
     }
 
     if (nextState.phase === "finished") {
@@ -915,6 +1040,34 @@ export function registerDurakRoutes(
     }
     if (match.status !== "game_over") {
       return reply.code(400).send({ error: "Rematch is only available after a game finishes" });
+    }
+
+    // Instant 1-click rematch against NPC Bot!
+    if (match.isBotMatch) {
+      const variant: DurakVariant = match.variant === "perevodnoy" ? "perevodnoy" : "podkidnoy";
+      const botProfile = (match.botProfile as DurakBotProfile) ?? "professional";
+      const fallbackFirst: DurakSeat = match.gamesPlayed % 2 === 0 ? "p1" : "p2";
+      const nextState = runPendingDurakBotTurns(
+        createInitialDurakState(variant, secureRandomFloat, fallbackFirst),
+        botProfile,
+      );
+      const [restarted] = await db
+        .update(durakMatches)
+        .set({
+          status: "playing",
+          p1Ready: true,
+          p2Ready: true,
+          p1Rematch: false,
+          p2Rematch: true,
+          gameState: nextState,
+          winnerUserId: null,
+          winReason: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(durakMatches.id, match.id))
+        .returning();
+      const views = await pushMatchToBoth(restarted!, "durak:update");
+      return reply.send({ match: views.p1View });
     }
 
     const isP1 = user.id === match.p1UserId;

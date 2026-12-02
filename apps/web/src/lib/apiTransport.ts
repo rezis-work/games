@@ -3,7 +3,12 @@ import type {
   BackgammonMove,
   BackgammonWinType,
 } from "@casino/game-backgammon/logic";
-import type { DurakAction, DurakPlayerView, DurakVariant } from "@casino/game-durak/logic";
+import type {
+  DurakAction,
+  DurakBotProfile,
+  DurakPlayerView,
+  DurakVariant,
+} from "@casino/game-durak/logic";
 import type {
   JokerBotProfile,
   JokerDoublePassBonus,
@@ -455,6 +460,8 @@ export interface DurakMatchView {
     | "declined"
     | "cancelled";
   readonly variant: DurakVariant;
+  readonly isBotMatch?: boolean;
+  readonly botProfile?: DurakBotProfile | null;
   readonly wager: MinorUnits;
   readonly proposedByUserId: string;
   readonly p1: DurakMatchSeatInfo;
@@ -493,6 +500,14 @@ export const durakApi = {
     apiFetch<{ match: DurakMatchView }>("/api/durak/matches", {
       method: "POST",
       body: JSON.stringify({ friendUserId, wager, variant }),
+    }),
+  createBotMatch: (
+    botProfile: DurakBotProfile | "random" = "random",
+    variant: DurakVariant = "podkidnoy",
+  ) =>
+    apiFetch<{ match: DurakMatchView }>("/api/durak/matches/bot", {
+      method: "POST",
+      body: JSON.stringify({ botProfile, variant }),
     }),
   accept: (id: string) =>
     apiFetch<{ match: DurakMatchView }>(`/api/durak/matches/${id}/accept`, {

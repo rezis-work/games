@@ -207,9 +207,11 @@ export const durakMatches = pgTable(
     p1UserId: uuid("p1_user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    p2UserId: uuid("p2_user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
+    /** Null when playing against an NPC bot */
+    p2UserId: uuid("p2_user_id").references(() => users.id, { onDelete: "cascade" }),
+    isBotMatch: boolean("is_bot_match").notNull().default(false),
+    /** NPC difficulty when isBotMatch=true: "beginner" | "professional" | "guru" */
+    botProfile: varchar("bot_profile", { length: 16 }),
     /**
      * pending_invite -> negotiating -> playing -> game_over -> finished
      * declined / cancelled

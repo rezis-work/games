@@ -1,14 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
+  DURAK_BOT_PROFILE_IDS,
+  type DurakBotProfile,
   type DurakCard,
   type DurakGameState,
   applyDurakAction,
   buildDurakPlayerView,
   calculateDurakEloUpdate,
   canBeat,
+  chooseDurakBotAction,
   createDurakDeck,
   createInitialDurakState,
   getLegalActionsForSeat,
+  isDurakSeatTurnToAct,
+  pickRandomDurakBotProfile,
 } from "../src/logic.js";
 
 function card(rank: DurakCard["rank"], suit: DurakCard["suit"]): DurakCard {
@@ -270,5 +275,65 @@ describe("Durak PvP Engine (36-Card Podkidnoy & Perevodnoy)", () => {
     const drawElo = calculateDurakEloUpdate(1200, 1200, 0.5);
     expect(drawElo.p1Delta).toBe(0);
     expect(drawElo.p2Delta).toBe(0);
+  });
+
+  it("runs Beginner, Professional, and Guru Durak NPCs cleanly to completion in both Podkidnoy and Perevodnoy", () => {
+    expect(DURAK_BOT_PROFILE_IDS).toEqual(["beginner", "professional", "guru"]);
+    expect(DURAK_BOT_PROFILE_IDS).toContain(pickRandomDurakBotProfile(() => 0.4));
+
+    const matchups: Array<["podkidnoy" | "perevodnoy", DurakBotProfile, DurakBotProfile]> = [
+      ["podkidnoy", "beginner", "professional"],
+      ["podkidnoy", "professional", "guru"],
+      ["perevodnoy", "beginner", "guru"],
+    ];
+
+    for (let idx = 0; idx < matchups.length; idx++) {
+      const [variant, p1Prof, p2Prof] = matchups[idx]!;
+      let seed = 31337 + idx * 997;
+      const rng = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+      let st = createInitialDurakState(variant, rng, "p1");
+      let steps = 0;
+      while (st.phase !== "finished" && steps < 400) {
+        steps++;
+        const actor = isDurakSeatTurnToAct(st, "p1") ? "p1" : "p2";
+        const prof = actor === "p1" ? p1Prof : p2Prof;
+        const action = chooseDurakBotAction(st, actor, prof, rng);
+        expect(action).not.toBeNull();
+        st = applyDurakAction(st, actor, action!);
+      }
+      expect(st.phase).toBe("finished");
+      expect(st.deck).toHaveLength(0);
+    }
+  });
+
+  it("Guru NPC protects Aces during taking phase (passes instead of donating Ace)", () => {
+    const takingState: DurakGameState = {
+      variant: "podkidnoy",
+      deck: [card("7", "hearts"), card("8", "diamonds")],
+      trumpSuit: "hearts",
+      trumpCard: card("8", "diamonds"),
+      hands: {
+        p1: [card("A", "clubs"), card("9", "diamonds")],
+        p2: [card("6", "spades"), card("7", "clubs"), card("8", "spades")],
+      },
+      table: [{ attack: card("A", "spades"), defense: null }],
+      discardCount: 0,
+      attacker: "p1",
+      defender: "p2",
+      phase: "taking",
+      maxAttacksForBout: 3,
+      boutNumber: 1,
+      turnNumber: 3,
+      winnerSeat: null,
+      isDraw: false,
+      winReason: null,
+      lastEvent: "",
+    };
+
+    const guruChoice = chooseDurakBotAction(takingState, "p1", "guru");
+    expect(guruChoice).toEqual({ type: "pass" });
   });
 });

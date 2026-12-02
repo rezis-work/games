@@ -787,6 +787,59 @@ describe("@casino/api integration (PostgreSQL + Fastify)", () => {
       headers: outsiderAuth,
     });
     expect(forbiddenChat.statusCode).toBe(403);
+
+    // 14. Instant $0 Durak vs NPC Bot (Beginner / Professional / Guru) + auto bot reply + 1-click rematch
+    const botCreate = await app.inject({
+      method: "POST",
+      url: "/api/durak/matches/bot",
+      headers: auth1,
+      payload: { botProfile: "guru", variant: "perevodnoy" },
+    });
+    expect(botCreate.statusCode).toBe(201);
+    const botMatch = botCreate.json().match;
+    expect(botMatch.isBotMatch).toBe(true);
+    expect(botMatch.botProfile).toBe("guru");
+    expect(botMatch.status).toBe("playing");
+    expect(botMatch.wager).toBe(0);
+    expect(botMatch.view).toBeTruthy();
+
+    // Execute 1 legal human move and verify bot responds automatically
+    const legal = botMatch.view.legalActions;
+    const humanAction =
+      legal.canAttackCardIds.length > 0
+        ? { type: "attack", cardId: legal.canAttackCardIds[0] }
+        : legal.canDefendPairs.length > 0
+          ? {
+              type: "defend",
+              cardId: legal.canDefendPairs[0].cardId,
+              attackIndex: legal.canDefendPairs[0].attackIndex,
+            }
+          : { type: "take" };
+    const botTurnRes = await app.inject({
+      method: "POST",
+      url: `/api/durak/matches/${botMatch.id}/action`,
+      headers: auth1,
+      payload: humanAction,
+    });
+    expect(botTurnRes.statusCode).toBe(200);
+    expect(botTurnRes.json().match.view.turnNumber).toBeGreaterThan(botMatch.view.turnNumber);
+
+    // Forfeit -> game_over ($0 balance unchanged) -> 1-click rematch immediately returns to "playing"
+    const botForfeit = await app.inject({
+      method: "POST",
+      url: `/api/durak/matches/${botMatch.id}/forfeit`,
+      headers: auth1,
+    });
+    expect(botForfeit.statusCode).toBe(200);
+    expect(botForfeit.json().match.status).toBe("game_over");
+
+    const botRematch = await app.inject({
+      method: "POST",
+      url: `/api/durak/matches/${botMatch.id}/rematch`,
+      headers: auth1,
+    });
+    expect(botRematch.statusCode).toBe(200);
+    expect(botRematch.json().match.status).toBe("playing");
   });
 
   it("supports full 4-Player Georgian Joker (ჯოკერი) flow: friend invite, bots, config, escrow, trump/bid/play, chat, settle & leaderboard", async () => {

@@ -35,7 +35,7 @@ async function resolveMatchParticipants(
       .from(backgammonMatches)
       .where(eq(backgammonMatches.id, matchId))
       .limit(1);
-    return row ? [row.p1, row.p2] : null;
+    return row ? [row.p1, row.p2].filter((id): id is string => Boolean(id)) : null;
   }
 
   if (gameSlug === "durak") {
@@ -44,7 +44,7 @@ async function resolveMatchParticipants(
       .from(durakMatches)
       .where(eq(durakMatches.id, matchId))
       .limit(1);
-    return row ? [row.p1, row.p2] : null;
+    return row ? [row.p1, row.p2].filter((id): id is string => Boolean(id)) : null;
   }
 
   const [row] = await db

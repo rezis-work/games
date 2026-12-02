@@ -12,6 +12,7 @@ import { formatTemplate, useI18n } from "@/lib/i18n";
 import {
   DEFAULT_DURAK_WAGER,
   type DurakAction,
+  type DurakBotProfile,
   type DurakVariant,
   SUIT_SYMBOL,
 } from "@casino/game-durak/logic";
@@ -60,6 +61,10 @@ export function DurakArena() {
   const [searching, setSearching] = useState(false);
 
   const [customStakeDollars, setCustomStakeDollars] = useState("50");
+  const [selectedBotProfile, setSelectedBotProfile] = useState<DurakBotProfile | "random">(
+    "random",
+  );
+  const [selectedBotVariant, setSelectedBotVariant] = useState<DurakVariant>("podkidnoy");
   const [copiedTag, setCopiedTag] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -247,6 +252,21 @@ export function DurakArena() {
     router.replace("/durak", { scroll: false });
     void loadSocialAndMatches();
     void loadLeaderboard();
+  };
+
+  const handlePlayVsBot = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await durakApi.createBotMatch(selectedBotProfile, selectedBotVariant);
+      openMatchRoom(res.match);
+      void loadSocialAndMatches();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start bot match");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleCopyTag = async () => {
@@ -592,7 +612,13 @@ export function DurakArena() {
         )}
 
         {/* Main 2-Column Desktop / Single-Column Mobile Workspace + Live Match Chat */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+        <div
+          className={
+            activeMatch.isBotMatch
+              ? "mx-auto max-w-4xl"
+              : "grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start"
+          }
+        >
           <div className="min-w-0 space-y-3.5 sm:space-y-4">
             {/* Players Strip (Compact 2-Col on Mobile) */}
             <div className="grid grid-cols-2 gap-2 sm:gap-3">
@@ -1003,9 +1029,11 @@ export function DurakArena() {
                           >
                             {me.rematch
                               ? `${t.pvp.readyWaiting} ${opp.username}...`
-                              : opp.rematch
-                                ? t.pvp.acceptRetry
-                                : t.pvp.retryRematch}
+                              : activeMatch.isBotMatch
+                                ? t.pvp.retryRematch
+                                : opp.rematch
+                                  ? t.pvp.acceptRetry
+                                  : t.pvp.retryRematch}
                           </button>
                           <button
                             type="button"
@@ -1080,14 +1108,16 @@ export function DurakArena() {
             )}
           </div>
 
-          {/* Live Match Chat Room (Sidebar on Desktop, Floating Bottom Sheet on Mobile) */}
-          <MatchChat
-            game="durak"
-            matchId={activeMatch.id}
-            opponentUsername={opp.username}
-            opponentOnline={opp.online}
-            accent="rose"
-          />
+          {/* Live Match Chat Room (only for human vs human PvP) */}
+          {!activeMatch.isBotMatch && (
+            <MatchChat
+              game="durak"
+              matchId={activeMatch.id}
+              opponentUsername={opp.username}
+              opponentOnline={opp.online}
+              accent="rose"
+            />
+          )}
         </div>
       </div>
     );
@@ -1341,6 +1371,95 @@ export function DurakArena() {
                   </div>
                 </div>
               )}
+
+              {/* Instant Practice vs NPC Bot (Beginner, Professional, Guru or Random!) */}
+              <div className="space-y-3 rounded-2xl border border-rose-500/30 bg-gradient-to-br from-[#1b0f1b] via-[#101627] to-[#0c1a1d] p-5 shadow-xl">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-black text-white">{t.durak.npcSectionTitle}</h2>
+                    <p className="text-xs text-slate-400">{t.durak.npcSectionSub}</p>
+                  </div>
+                  <span className="rounded-lg bg-emerald-500/15 px-2.5 py-1 font-mono text-[11px] font-black text-emerald-300">
+                    {t.durak.practiceFreeBadge}
+                  </span>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {/* NPC Tier Selector */}
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          { id: "random", label: t.durak.npcRandom, desc: t.durak.npcRandomDesc },
+                          {
+                            id: "beginner",
+                            label: t.durak.npcBeginner,
+                            desc: t.durak.npcBeginnerDesc,
+                          },
+                          {
+                            id: "professional",
+                            label: t.durak.npcProfessional,
+                            desc: t.durak.npcProfessionalDesc,
+                          },
+                          { id: "guru", label: t.durak.npcGuru, desc: t.durak.npcGuruDesc },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setSelectedBotProfile(opt.id)}
+                          className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                            selectedBotProfile === opt.id
+                              ? "border-rose-400 bg-rose-500/25 text-white"
+                              : "border-slate-700 bg-slate-900 text-slate-300 hover:border-rose-400/50"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      {selectedBotProfile === "random"
+                        ? t.durak.npcRandomDesc
+                        : selectedBotProfile === "beginner"
+                          ? t.durak.npcBeginnerDesc
+                          : selectedBotProfile === "professional"
+                            ? t.durak.npcProfessionalDesc
+                            : t.durak.npcGuruDesc}
+                    </p>
+                  </div>
+
+                  {/* Variant + Start CTA */}
+                  <div className="flex flex-col justify-between gap-2">
+                    <div className="grid grid-cols-2 gap-2">
+                      {(["podkidnoy", "perevodnoy"] as const).map((v) => (
+                        <button
+                          key={v}
+                          type="button"
+                          onClick={() => setSelectedBotVariant(v)}
+                          className={`cursor-pointer rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                            selectedBotVariant === v
+                              ? "border-amber-400 bg-amber-500/20 text-amber-200"
+                              : "border-slate-700 bg-slate-900 text-slate-300 hover:text-white"
+                          }`}
+                        >
+                          {v === "podkidnoy"
+                            ? t.durak.podkidnoyTitle.split(" ")[0]
+                            : t.durak.perevodnoyTitle.split(" ")[0]}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handlePlayVsBot()}
+                      className="w-full cursor-pointer rounded-xl bg-gradient-to-r from-rose-500 via-fuchsia-500 to-amber-400 px-4 py-2.5 text-xs font-black text-slate-950 shadow-lg shadow-rose-500/20 transition hover:brightness-110 disabled:opacity-50"
+                    >
+                      {t.durak.playVsBotBtn}
+                    </button>
+                  </div>
+                </div>
+              </div>
 
               {/* Quick Challenge Friends List */}
               <div className="space-y-3 rounded-2xl border border-slate-800 bg-[#0d1424] p-5">

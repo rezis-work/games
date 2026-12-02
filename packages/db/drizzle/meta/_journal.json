@@ -50,6 +50,13 @@
       "when": 1796206099888,
       "tag": "0006_sour_mephisto",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796206546117,
+      "tag": "0007_bumpy_annihilus",
+      "breakpoints": true
     }
   ]
 }

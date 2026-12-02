@@ -603,3 +603,265 @@ export function calculateDurakEloUpdate(
     p2Delta,
   };
 }
+
+// ============================================================================
+// NPC BOT ENGINE (Beginner, Professional, Guru)
+// ============================================================================
+
+export type DurakBotProfile = "beginner" | "professional" | "guru";
+
+export interface DurakBotProfileInfo {
+  readonly id: DurakBotProfile;
+  readonly icon: string;
+  readonly defaultName: string;
+  readonly tier: number;
+}
+
+export const DURAK_BOT_PROFILES: readonly DurakBotProfileInfo[] = [
+  { id: "beginner", icon: "🐣", defaultName: "Beginner", tier: 1 },
+  { id: "professional", icon: "💼", defaultName: "Professional", tier: 2 },
+  { id: "guru", icon: "🧠", defaultName: "Guru", tier: 3 },
+] as const;
+
+export const DURAK_BOT_PROFILE_IDS: readonly DurakBotProfile[] = DURAK_BOT_PROFILES.map(
+  (p) => p.id,
+);
+
+export function pickRandomDurakBotProfile(rng: () => number = Math.random): DurakBotProfile {
+  const idx = Math.floor(rng() * DURAK_BOT_PROFILE_IDS.length);
+  return DURAK_BOT_PROFILE_IDS[idx] ?? "professional";
+}
+
+export function getDurakBotProfileInfo(profile: DurakBotProfile): DurakBotProfileInfo {
+  return DURAK_BOT_PROFILES.find((p) => p.id === profile) ?? DURAK_BOT_PROFILES[1]!;
+}
+
+/** Returns true when `seat` is the player currently expected to take an action. */
+export function isDurakSeatTurnToAct(state: DurakGameState, seat: DurakSeat): boolean {
+  if (state.phase === "finished") return false;
+  if (state.phase === "taking") {
+    return seat === state.attacker;
+  }
+  // phase === "bout"
+  const undefended = countUndefended(state.table);
+  if (state.table.length === 0 || undefended === 0) {
+    return seat === state.attacker;
+  }
+  return seat === state.defender;
+}
+
+function durakCardCost(card: DurakCard, trumpSuit: DurakSuit, deckCount: number): number {
+  const isTrump = card.suit === trumpSuit;
+  return card.value + (isTrump ? (deckCount > 0 ? 18 : 14) : 0);
+}
+
+/**
+ * Selects a legal Durak action for an NPC seat at the requested skill tier:
+ * - beginner: casual, noisy card choices
+ * - professional: clean fundamentals, cheapest defense, non-trump attacks, Perevodnoy transfers
+ * - guru: pair-cluster attacks, avoids introducing new ranks on defense, protects trumps/Aces, tactical endgame
+ */
+export function chooseDurakBotAction(
+  state: DurakGameState,
+  seat: DurakSeat,
+  profile: DurakBotProfile = "professional",
+  rng: () => number = Math.random,
+): DurakAction | null {
+  if (!isDurakSeatTurnToAct(state, seat)) return null;
+
+  const legal = getLegalActionsForSeat(state, seat);
+  const hand = state.hands[seat];
+  const cardById = new Map(hand.map((c) => [c.id, c]));
+  const deckCount = state.deck.length;
+
+  // =========================================================================
+  // ATTACKER DECISIONS (open bout, follow-up throw-in, or taking throw-in)
+  // =========================================================================
+  if (seat === state.attacker) {
+    const attackCards = legal.canAttackCardIds
+      .map((id) => cardById.get(id))
+      .filter((c): c is DurakCard => Boolean(c));
+
+    // 1. Opening a fresh bout (table empty -> MUST attack!)
+    if (state.table.length === 0) {
+      if (attackCards.length === 0) return null;
+
+      if (profile === "beginner" && rng() < 0.45) {
+        const pick = attackCards[Math.floor(rng() * attackCards.length)]!;
+        return { type: "attack", cardId: pick.id };
+      }
+
+      if (profile === "guru") {
+        // Count duplicates per rank (pairs/triples are deadly opening leads!)
+        const rankCounts = new Map<DurakRank, number>();
+        for (const c of hand) {
+          rankCounts.set(c.rank, (rankCounts.get(c.rank) ?? 0) + 1);
+        }
+        const sorted = [...attackCards].sort((a, b) => {
+          const aCost = durakCardCost(a, state.trumpSuit, deckCount);
+          const bCost = durakCardCost(b, state.trumpSuit, deckCount);
+          // Give a strong bonus to low non-trump pairs
+          const aPairBonus =
+            (rankCounts.get(a.rank) ?? 1) >= 2 && a.suit !== state.trumpSuit && a.value <= 11
+              ? -4.5
+              : 0;
+          const bPairBonus =
+            (rankCounts.get(b.rank) ?? 1) >= 2 && b.suit !== state.trumpSuit && b.value <= 11
+              ? -4.5
+              : 0;
+          return aCost + aPairBonus - (bCost + bPairBonus);
+        });
+        return { type: "attack", cardId: sorted[0]!.id };
+      }
+
+      // Professional / Beginner fallback: cheapest card
+      const sorted = [...attackCards].sort(
+        (a, b) =>
+          durakCardCost(a, state.trumpSuit, deckCount) -
+          durakCardCost(b, state.trumpSuit, deckCount),
+      );
+      return { type: "attack", cardId: sorted[0]!.id };
+    }
+
+    // 2. Follow-up throw-in (during "bout" when all defended, OR during "taking")
+    if (attackCards.length > 0) {
+      const sorted = [...attackCards].sort(
+        (a, b) =>
+          durakCardCost(a, state.trumpSuit, deckCount) -
+          durakCardCost(b, state.trumpSuit, deckCount),
+      );
+      const cheapest = sorted[0]!;
+      const isTrump = cheapest.suit === state.trumpSuit;
+
+      // Instant win check in endgame: if throwing in empties our hand with 0 deck, ALWAYS throw it!
+      if (deckCount === 0 && hand.length === 1) {
+        return { type: "attack", cardId: cheapest.id };
+      }
+
+      if (profile === "beginner") {
+        if (!legal.canPass || rng() < 0.65) {
+          const pick = sorted[Math.floor(rng() * Math.min(2, sorted.length))]!;
+          return { type: "attack", cardId: pick.id };
+        }
+        return { type: "pass" };
+      }
+
+      if (state.phase === "taking") {
+        // Defender is already picking up! Never donate valuable Aces or trumps unless endgame kill!
+        if (profile === "guru") {
+          const shouldThrow =
+            (!isTrump && cheapest.value <= 10) ||
+            (deckCount === 0 && !isTrump && cheapest.value <= 12) ||
+            (deckCount === 0 && hand.length <= 2);
+          return shouldThrow ? { type: "attack", cardId: cheapest.id } : { type: "pass" };
+        }
+        // Professional: throw non-trumps <= Jack
+        return !isTrump && cheapest.value <= 11
+          ? { type: "attack", cardId: cheapest.id }
+          : { type: "pass" };
+      }
+
+      // Phase === "bout" (all cards defended -> decide whether to keep attacking or Bita)
+      if (profile === "guru") {
+        const shouldPress =
+          !isTrump ||
+          (deckCount === 0 && (cheapest.value <= 10 || hand.length <= 2)) ||
+          (deckCount > 0 && cheapest.value <= 8 && hand.length >= 4);
+        if (shouldPress) {
+          return { type: "attack", cardId: cheapest.id };
+        }
+        return legal.canPass ? { type: "pass" } : { type: "attack", cardId: cheapest.id };
+      }
+
+      // Professional: press with any non-trump or low trump in endgame
+      if (!isTrump || (deckCount === 0 && cheapest.value <= 9)) {
+        return { type: "attack", cardId: cheapest.id };
+      }
+      return legal.canPass ? { type: "pass" } : { type: "attack", cardId: cheapest.id };
+    }
+
+    if (legal.canPass) {
+      return { type: "pass" };
+    }
+    return null;
+  }
+
+  // =========================================================================
+  // DEFENDER DECISIONS (transfer, defend, or take)
+  // =========================================================================
+  if (seat === state.defender) {
+    // 1. Perevodnoy transfer check
+    if (legal.canTransferCardIds.length > 0) {
+      const transferCards = legal.canTransferCardIds
+        .map((id) => cardById.get(id))
+        .filter((c): c is DurakCard => Boolean(c))
+        .sort(
+          (a, b) =>
+            durakCardCost(a, state.trumpSuit, deckCount) -
+            durakCardCost(b, state.trumpSuit, deckCount),
+        );
+      const bestTransfer = transferCards[0]!;
+      const isTrumpTransfer = bestTransfer.suit === state.trumpSuit;
+
+      if (profile === "guru") {
+        if (!isTrumpTransfer || deckCount === 0 || bestTransfer.value <= 9) {
+          return { type: "transfer", cardId: bestTransfer.id };
+        }
+      } else if (profile === "professional") {
+        if (!isTrumpTransfer || bestTransfer.value <= 8) {
+          return { type: "transfer", cardId: bestTransfer.id };
+        }
+      } else if (rng() < 0.35) {
+        return { type: "transfer", cardId: bestTransfer.id };
+      }
+    }
+
+    // 2. Defend undefended attack card
+    if (legal.canDefendPairs.length > 0) {
+      if (profile === "beginner" && rng() < 0.4) {
+        const pick = legal.canDefendPairs[Math.floor(rng() * legal.canDefendPairs.length)]!;
+        return { type: "defend", cardId: pick.cardId, attackIndex: pick.attackIndex };
+      }
+
+      const tableRanks = getTableRanks(state.table);
+      const scored = legal.canDefendPairs
+        .map((pair) => {
+          const c = cardById.get(pair.cardId)!;
+          let cost = durakCardCost(c, state.trumpSuit, deckCount);
+          if (profile === "guru") {
+            // Grandmaster Durak rule: prefer defending with a rank ALREADY on the table
+            // so we don't unlock a brand-new rank for the attacker to throw in!
+            if (tableRanks.has(c.rank)) {
+              cost -= 3.5;
+            }
+          }
+          return { pair, card: c, cost };
+        })
+        .sort((a, b) => a.cost - b.cost);
+
+      const best = scored[0]!;
+
+      // Strategic Take (Guru / Professional): while deck is deep (> 8 cards), don't burn Ace/King
+      // of trumps just to survive a small early bout — take the cards & dominate the endgame!
+      if (
+        profile === "guru" &&
+        deckCount > 8 &&
+        best.card.suit === state.trumpSuit &&
+        best.card.value >= 13 &&
+        state.table.length <= 2 &&
+        legal.canTake
+      ) {
+        return { type: "take" };
+      }
+
+      return { type: "defend", cardId: best.pair.cardId, attackIndex: best.pair.attackIndex };
+    }
+
+    // 3. Cannot defend -> Take
+    if (legal.canTake) {
+      return { type: "take" };
+    }
+  }
+
+  return null;
+}
