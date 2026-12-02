@@ -1,6 +1,11 @@
 "use client";
 
-import type { DurakAction, DurakPlayerView, DurakRendererHandle } from "@casino/game-durak";
+import type {
+  DurakAction,
+  DurakPlaybackOverlay,
+  DurakPlayerView,
+  DurakRendererHandle,
+} from "@casino/game-durak";
 import { useEffect, useRef } from "react";
 
 interface DurakBoardCanvasProps {
@@ -9,6 +14,7 @@ interface DurakBoardCanvasProps {
   readonly locale?: "en" | "ka";
   readonly muted: boolean;
   readonly fullscreen?: boolean;
+  readonly playback?: DurakPlaybackOverlay | null;
   readonly onAction: (action: DurakAction) => void;
 }
 
@@ -18,15 +24,16 @@ export function DurakBoardCanvas({
   locale = "en",
   muted,
   fullscreen = false,
+  playback = null,
   onAction,
 }: DurakBoardCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const handleRef = useRef<DurakRendererHandle | null>(null);
   const onActionRef = useRef(onAction);
-  const latestRef = useRef({ view, canAct, locale, muted });
+  const latestRef = useRef({ view, canAct, locale, muted, playback });
 
   onActionRef.current = onAction;
-  latestRef.current = { view, canAct, locale, muted };
+  latestRef.current = { view, canAct, locale, muted, playback };
 
   useEffect(() => {
     const container = containerRef.current;
@@ -57,6 +64,7 @@ export function DurakBoardCanvas({
           latestRef.current.view,
           latestRef.current.canAct,
           latestRef.current.locale,
+          latestRef.current.playback,
         );
       } catch (err) {
         if (!controller.signal.aborted) {
@@ -74,8 +82,8 @@ export function DurakBoardCanvas({
   }, []);
 
   useEffect(() => {
-    handleRef.current?.updateState(view, canAct, locale);
-  }, [view, canAct, locale]);
+    handleRef.current?.updateState(view, canAct, locale, playback);
+  }, [view, canAct, locale, playback]);
 
   useEffect(() => {
     handleRef.current?.setMuted(muted);

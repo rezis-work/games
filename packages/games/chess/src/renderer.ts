@@ -294,6 +294,7 @@ export async function mountChessRenderer(
   let selectedSq: number | null = null;
   let prevPly = -1;
   let prevFinished = false;
+  let lastRenderSig = "";
   let activeTweens: PieceTween[] = [];
   let dragCtx: DragContext | null = null;
   let boardGeom = { originX: 0, originY: 0, sqSize: 60 };
@@ -682,6 +683,15 @@ export async function mountChessRenderer(
   return {
     updateState(nextState, nextMyColor, nextCanAct) {
       const nextPly = nextState?.history.length ?? 0;
+      const lastMv = nextState?.lastMove;
+      const sig = nextState
+        ? `${nextPly}|${nextState.turn}|${nextState.phase}|${nextState.inCheck ? 1 : 0}|${lastMv ? `${lastMv.from}-${lastMv.to}-${lastMv.promotion ?? ""}` : ""}|${nextMyColor}|${nextCanAct ? 1 : 0}`
+        : `null|${nextMyColor}|${nextCanAct ? 1 : 0}`;
+      if (sig === lastRenderSig) {
+        return;
+      }
+      lastRenderSig = sig;
+
       const plyAdvanced = nextState !== null && prevPly >= 0 && nextPly > prevPly;
       const justFinished = nextState !== null && nextState.phase === "finished" && !prevFinished;
 

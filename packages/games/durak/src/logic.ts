@@ -17,6 +17,25 @@ export interface DurakTablePair {
   defense: DurakCard | null;
 }
 
+export type DurakReplayEvent =
+  | {
+      readonly turnNumber: number;
+      readonly boutNumber: number;
+      readonly kind: "attack" | "defend" | "transfer";
+      readonly seat: DurakSeat;
+      readonly card: DurakCard;
+      readonly attackIndex?: number;
+      readonly tableAfter: readonly DurakTablePair[];
+    }
+  | {
+      readonly turnNumber: number;
+      readonly boutNumber: number;
+      readonly kind: "bita" | "take";
+      readonly takerSeat: DurakSeat | null;
+      readonly tableSnapshot: readonly DurakTablePair[];
+      readonly discardCountAfter: number;
+    };
+
 export interface DurakGameState {
   variant: DurakVariant;
   deck: DurakCard[]; // deck[0] = next draw; deck[deck.length - 1] = trumpCard
@@ -35,6 +54,7 @@ export interface DurakGameState {
   isDraw: boolean;
   winReason: DurakWinReason | null;
   lastEvent: string;
+  recentActions?: DurakReplayEvent[];
 }
 
 export interface DurakLegalActions {
@@ -67,6 +87,7 @@ export interface DurakPlayerView {
   winReason: DurakWinReason | null;
   lastEvent: string;
   legalActions: DurakLegalActions;
+  recentActions?: readonly DurakReplayEvent[];
 }
 
 export type DurakAction =
@@ -335,6 +356,15 @@ export function getLegalActionsForSeat(state: DurakGameState, seat: DurakSeat): 
   return empty;
 }
 
+function cloneTable(table: readonly DurakTablePair[]): DurakTablePair[] {
+  return table.map((p) => ({ attack: p.attack, defense: p.defense }));
+}
+
+function pushReplayEvent(state: DurakGameState, ev: DurakReplayEvent): void {
+  const list = [...(state.recentActions ?? []), ev];
+  state.recentActions = list.length > 16 ? list.slice(-16) : list;
+}
+
 function cloneState(state: DurakGameState): DurakGameState {
   return {
     ...state,
@@ -343,7 +373,8 @@ function cloneState(state: DurakGameState): DurakGameState {
       p1: [...state.hands.p1],
       p2: [...state.hands.p2],
     },
-    table: state.table.map((p) => ({ attack: p.attack, defense: p.defense })),
+    table: cloneTable(state.table),
+    recentActions: [...(state.recentActions ?? [])],
   };
 }
 
@@ -384,11 +415,20 @@ function checkGameEnd(state: DurakGameState): boolean {
 }
 
 function finalizeBita(state: DurakGameState, reasonNote?: string): DurakGameState {
+  const tableSnapshot = cloneTable(state.table);
   let discardedNow = 0;
   for (const pair of state.table) {
     discardedNow += 1 + (pair.defense ? 1 : 0);
   }
   state.discardCount += discardedNow;
+  pushReplayEvent(state, {
+    turnNumber: state.turnNumber,
+    boutNumber: state.boutNumber,
+    kind: "bita",
+    takerSeat: null,
+    tableSnapshot,
+    discardCountAfter: state.discardCount,
+  });
   state.table = [];
 
   // Attacker refills first, defender refills second (official Durak rule)
@@ -410,11 +450,20 @@ function finalizeBita(state: DurakGameState, reasonNote?: string): DurakGameStat
 }
 
 function finalizeTake(state: DurakGameState): DurakGameState {
+  const tableSnapshot = cloneTable(state.table);
   const pickedUp: DurakCard[] = [];
   for (const pair of state.table) {
     pickedUp.push(pair.attack);
     if (pair.defense) pickedUp.push(pair.defense);
   }
+  pushReplayEvent(state, {
+    turnNumber: state.turnNumber,
+    boutNumber: state.boutNumber,
+    kind: "take",
+    takerSeat: state.defender,
+    tableSnapshot,
+    discardCountAfter: state.discardCount,
+  });
   state.hands[state.defender] = sortHand(
     [...state.hands[state.defender], ...pickedUp],
     state.trumpSuit,
@@ -456,6 +505,14 @@ export function applyDurakAction(
     const idx = next.hands[seat].findIndex((c) => c.id === action.cardId);
     const [card] = next.hands[seat].splice(idx, 1);
     next.table.push({ attack: card!, defense: null });
+    pushReplayEvent(next, {
+      turnNumber: next.turnNumber,
+      boutNumber: next.boutNumber,
+      kind: "attack",
+      seat,
+      card: card!,
+      tableAfter: cloneTable(next.table),
+    });
 
     if (next.phase === "taking") {
       next.lastEvent = `Attacker threw in ${formatCardLabel(card!)} for the defender to pick up!`;
@@ -485,6 +542,15 @@ export function applyDurakAction(
     const [card] = next.hands[seat].splice(idx, 1);
     const targetPair = next.table[action.attackIndex]!;
     targetPair.defense = card!;
+    pushReplayEvent(next, {
+      turnNumber: next.turnNumber,
+      boutNumber: next.boutNumber,
+      kind: "defend",
+      seat,
+      card: card!,
+      attackIndex: action.attackIndex,
+      tableAfter: cloneTable(next.table),
+    });
     next.lastEvent = `Defended ${formatCardLabel(targetPair.attack)} with ${formatCardLabel(card!)}.`;
 
     const remainingUndefended = countUndefended(next.table);
@@ -512,6 +578,14 @@ export function applyDurakAction(
     const idx = next.hands[seat].findIndex((c) => c.id === action.cardId);
     const [card] = next.hands[seat].splice(idx, 1);
     next.table.push({ attack: card!, defense: null });
+    pushReplayEvent(next, {
+      turnNumber: next.turnNumber,
+      boutNumber: next.boutNumber,
+      kind: "transfer",
+      seat,
+      card: card!,
+      tableAfter: cloneTable(next.table),
+    });
 
     // Swap attacker and defender!
     const newAttacker = next.defender;
@@ -583,6 +657,7 @@ export function buildDurakPlayerView(state: DurakGameState, seat: DurakSeat): Du
     winReason: state.winReason,
     lastEvent: state.lastEvent,
     legalActions: getLegalActionsForSeat(state, seat),
+    recentActions: state.recentActions ?? [],
   };
 }
 

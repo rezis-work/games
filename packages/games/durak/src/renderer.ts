@@ -11,9 +11,20 @@ import {
   type DurakAction,
   type DurakCard,
   type DurakPlayerView,
+  type DurakSeat,
   type DurakSuit,
+  type DurakTablePair,
   SUIT_SYMBOL,
 } from "./logic.js";
+
+export interface DurakPlaybackOverlay {
+  readonly table: readonly DurakTablePair[];
+  readonly sweepTo?: "bita" | "me" | "opp" | null;
+  readonly bannerText?: string | null;
+  readonly bannerTone?: "bita" | "take" | "info";
+  readonly holdHands?: boolean;
+  readonly attackerSeat?: DurakSeat;
+}
 
 export interface DurakRendererOptions {
   readonly container: HTMLElement;
@@ -22,7 +33,12 @@ export interface DurakRendererOptions {
 }
 
 export interface DurakRendererHandle {
-  updateState(view: DurakPlayerView | null, canAct: boolean, locale?: "en" | "ka"): void;
+  updateState(
+    view: DurakPlayerView | null,
+    canAct: boolean,
+    locale?: "en" | "ka",
+    playback?: DurakPlaybackOverlay | null,
+  ): void;
   setMuted(muted: boolean): void;
   destroy(): void;
 }
@@ -212,6 +228,7 @@ interface CardTween {
   readonly fromScale: number;
   readonly toScale: number;
   readonly fadeIn: boolean;
+  readonly fadeOut?: boolean;
   delay: number;
   elapsed: number;
   readonly duration: number;
@@ -247,14 +264,21 @@ export async function mountDurakRenderer(
 ): Promise<DurakRendererHandle> {
   const sound = new SoundEngine();
   let view: DurakPlayerView | null = null;
+  let playback: DurakPlaybackOverlay | null = null;
   let canAct = false;
   let locale: "en" | "ka" = "en";
   let selectedCardId: string | null = null;
   let prevTurnNumber = -1;
   let prevPhase: string | null = null;
   let prevHandCardIds = new Set<string>();
+  let heldMyHand: DurakCard[] = [];
+  let heldOppCount = 0;
   let prevOppCount = 0;
   let prevTableCardIds = new Set<string>();
+  let lastRenderSig = "";
+  let lastTableW = 0;
+  let lastTableH = 0;
+  let lastTableLocale: "en" | "ka" | null = null;
   let activeTweens: CardTween[] = [];
   let dragState: DragState | null = null;
   let battleSlotPositions: BattleSlotPos[] = [];
@@ -303,6 +327,8 @@ export async function mountDurakRenderer(
       anim.node.scale.set(sc);
       if (anim.fadeIn) {
         anim.node.alpha = Math.min(1, rawT * 2.2);
+      } else if (anim.fadeOut) {
+        anim.node.alpha = Math.max(0, 1 - rawT * 1.15);
       }
       if (rawT < 1) {
         remaining.push(anim);
@@ -467,8 +493,6 @@ export async function mountDurakRenderer(
     dragState = null;
     activeTweens = [];
     battleSlotPositions = [];
-    tableLayer.removeChildren();
-    dropZoneLayer.removeChildren();
     deckLayer.removeChildren();
     oppLayer.removeChildren();
     battleLayer.removeChildren();
@@ -477,57 +501,65 @@ export async function mountDurakRenderer(
 
     const compact = W < 640;
     const pad = compact ? 6 : 12;
-
-    // 1. Luxury Emerald & Gold Table Felt
-    const felt = drawRoundedPanel({
-      width: W - pad * 2,
-      height: H - pad * 2,
-      radius: compact ? 16 : 22,
-      fill: 0x0b2a25,
-      stroke: 0xc49a45,
-      strokeWidth: compact ? 2 : 2.5,
-    });
-    felt.position.set(pad, pad);
-    tableLayer.addChild(felt);
-
-    const innerBorder = new Graphics();
-    innerBorder.roundRect(
-      pad + 8,
-      pad + 8,
-      W - (pad + 8) * 2,
-      H - (pad + 8) * 2,
-      compact ? 11 : 16,
-    );
-    innerBorder.stroke({ width: 1, color: 0xfbbf24, alpha: 0.22 });
-    tableLayer.addChild(innerBorder);
-
     const centerY = H * (compact ? 0.46 : 0.44);
-    const ovalRx = Math.min(W * 0.36, 230);
-    const ovalRy = Math.min(H * 0.2, 115);
 
-    // Drag-and-Drop Zone Highlight Ring
-    const dzWrap = new Container();
-    dzWrap.visible = false;
-    const dzGlow = new Graphics();
-    dzGlow.ellipse(W / 2, centerY, ovalRx, ovalRy);
-    dzGlow.fill({ color: 0x10b981, alpha: 0.14 });
-    dzGlow.stroke({ width: 2.5, color: 0x34d399, alpha: 0.92 });
-    const dzLabel = new Text({
-      text: locale === "ka" ? "⬇ ჩამოდი აქ ⬇" : "⬇ DROP CARD HERE ⬇",
-      style: new TextStyle({
-        fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-        fontSize: compact ? 11 : 13,
-        fontWeight: "900",
-        letterSpacing: 1.2,
-        fill: 0x6ee7b7,
-      }),
-    });
-    dzLabel.anchor.set(0.5);
-    dzLabel.position.set(W / 2, centerY);
-    dzWrap.addChild(dzGlow, dzLabel);
-    dropZoneLayer.addChild(dzWrap);
-    dropZoneWrap = dzWrap;
-    dropZoneGlow = dzGlow;
+    // 1. Luxury Emerald & Gold Table Felt (cached — only rebuilt on resize or locale change!)
+    if (lastTableW !== W || lastTableH !== H || lastTableLocale !== locale) {
+      lastTableW = W;
+      lastTableH = H;
+      lastTableLocale = locale;
+      tableLayer.removeChildren();
+      dropZoneLayer.removeChildren();
+
+      const felt = drawRoundedPanel({
+        width: W - pad * 2,
+        height: H - pad * 2,
+        radius: compact ? 16 : 22,
+        fill: 0x0b2a25,
+        stroke: 0xc49a45,
+        strokeWidth: compact ? 2 : 2.5,
+      });
+      felt.position.set(pad, pad);
+      tableLayer.addChild(felt);
+
+      const innerBorder = new Graphics();
+      innerBorder.roundRect(
+        pad + 8,
+        pad + 8,
+        W - (pad + 8) * 2,
+        H - (pad + 8) * 2,
+        compact ? 11 : 16,
+      );
+      innerBorder.stroke({ width: 1, color: 0xfbbf24, alpha: 0.22 });
+      tableLayer.addChild(innerBorder);
+
+      const ovalRx = Math.min(W * 0.36, 230);
+      const ovalRy = Math.min(H * 0.2, 115);
+
+      // Drag-and-Drop Zone Highlight Ring
+      const dzWrap = new Container();
+      dzWrap.visible = false;
+      const dzGlow = new Graphics();
+      dzGlow.ellipse(W / 2, centerY, ovalRx, ovalRy);
+      dzGlow.fill({ color: 0x10b981, alpha: 0.14 });
+      dzGlow.stroke({ width: 2.5, color: 0x34d399, alpha: 0.92 });
+      const dzLabel = new Text({
+        text: locale === "ka" ? "⬇ ჩამოდი აქ ⬇" : "⬇ DROP CARD HERE ⬇",
+        style: new TextStyle({
+          fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
+          fontSize: compact ? 11 : 13,
+          fontWeight: "900",
+          letterSpacing: 1.2,
+          fill: 0x6ee7b7,
+        }),
+      });
+      dzLabel.anchor.set(0.5);
+      dzLabel.position.set(W / 2, centerY);
+      dzWrap.addChild(dzGlow, dzLabel);
+      dropZoneLayer.addChild(dzWrap);
+      dropZoneWrap = dzWrap;
+      dropZoneGlow = dzGlow;
+    }
 
     if (!view) {
       const waitText = new Text({
@@ -563,9 +595,13 @@ export async function mountDurakRenderer(
     const deckOriginY = compact ? pad + 44 : H * 0.44;
 
     // 2. Top Zone: Opponent Fanned Card Backs (with smooth draw-from-talon animation!)
-    const oppCount = v.opponentHandCount;
+    const holdHands = Boolean(playback?.holdHands);
+    const oppCount = holdHands ? heldOppCount : v.opponentHandCount;
+    if (!holdHands) {
+      heldOppCount = v.opponentHandCount;
+    }
     const oppY = pad + (compact ? 42 : 46);
-    const oppNewlyDrawn = Math.max(0, oppCount - prevOppCount);
+    const oppNewlyDrawn = holdHands ? 0 : Math.max(0, oppCount - prevOppCount);
     if (oppCount > 0) {
       const visible = Math.min(oppCount, compact ? 8 : 12);
       const spacing = Math.min(compact ? 18 : 26, (W * 0.38) / Math.max(1, visible));
@@ -591,9 +627,9 @@ export async function mountDurakRenderer(
             fromScale: 0.5,
             toScale: 1,
             fadeIn: true,
-            delay: (i - (visible - oppNewlyDrawn)) * 0.045,
+            delay: (i - (visible - oppNewlyDrawn)) * 0.05,
             elapsed: 0,
-            duration: 0.26,
+            duration: 0.3,
           });
         } else {
           back.position.set(tx, ty);
@@ -602,9 +638,12 @@ export async function mountDurakRenderer(
         oppLayer.addChild(back);
       }
     }
-    prevOppCount = oppCount;
+    if (!holdHands) {
+      prevOppCount = oppCount;
+    }
 
-    const oppIsAttacker = v.attacker !== v.mySeat;
+    const effectiveAttacker = playback?.attackerSeat ?? v.attacker;
+    const oppIsAttacker = effectiveAttacker !== v.mySeat;
     const oppRoleText =
       locale === "ka"
         ? oppIsAttacker
@@ -775,10 +814,11 @@ export async function mountDurakRenderer(
       }
     }
 
-    // 5. Center Battle Arena (with smooth card-flight animations!)
+    // 5. Center Battle Arena (with smooth card-flight & round-end sweep animations!)
     const legal = v.legalActions;
+    const effectiveCanAct = canAct && !playback;
     const selectedCanBeatIndices = new Set<number>();
-    if (selectedCardId && canAct) {
+    if (selectedCardId && effectiveCanAct) {
       for (const pair of legal.canDefendPairs) {
         if (pair.cardId === selectedCardId) {
           selectedCanBeatIndices.add(pair.attackIndex);
@@ -787,11 +827,23 @@ export async function mountDurakRenderer(
     }
 
     const handY = H - pad - handCardH * 0.56;
+    const activeTable = playback ? playback.table : v.table;
+    const sweepTarget = playback?.sweepTo ?? null;
+    const sweepDestX = sweepTarget === "bita" ? (compact ? W - pad - 44 : W - pad - 74) : W / 2;
+    const sweepDestY =
+      sweepTarget === "bita"
+        ? compact
+          ? pad + 44
+          : H * 0.44
+        : sweepTarget === "me"
+          ? handY
+          : oppY;
     const nextTableCardIds = new Set<string>();
 
-    if (v.table.length === 0) {
-      const promptStr =
-        v.phase === "finished"
+    if (activeTable.length === 0) {
+      const promptStr = playback
+        ? ""
+        : v.phase === "finished"
           ? v.isDraw
             ? locale === "ka"
               ? "ფრე — ორივე ხელი დაიცალა!"
@@ -803,7 +855,7 @@ export async function mountDurakRenderer(
               : locale === "ka"
                 ? "დურაკა! სცადე რევანში"
                 : "DURAK! BETTER LUCK NEXT GAME"
-          : v.attacker === v.mySeat
+          : effectiveAttacker === v.mySeat
             ? locale === "ka"
               ? "შენი შეტევაა — დააჭირე ან გადაათრიე კარტი"
               : "YOUR ATTACK — Tap or drag any card onto the table"
@@ -811,20 +863,22 @@ export async function mountDurakRenderer(
               ? "ველოდებით მეტოქის შეტევას..."
               : "Waiting for opponent to open the attack...";
 
-      const emptyPrompt = new Text({
-        text: promptStr,
-        style: new TextStyle({
-          fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-          fontSize: compact ? 11.5 : 14,
-          fontWeight: "700",
-          fill: v.attacker === v.mySeat ? 0x6ee7b7 : 0x94a3b8,
-        }),
-      });
-      emptyPrompt.anchor.set(0.5);
-      emptyPrompt.position.set(W / 2, H * 0.45);
-      battleLayer.addChild(emptyPrompt);
+      if (promptStr) {
+        const emptyPrompt = new Text({
+          text: promptStr,
+          style: new TextStyle({
+            fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
+            fontSize: compact ? 11.5 : 14,
+            fontWeight: "700",
+            fill: effectiveAttacker === v.mySeat ? 0x6ee7b7 : 0x94a3b8,
+          }),
+        });
+        emptyPrompt.anchor.set(0.5);
+        emptyPrompt.position.set(W / 2, H * 0.45);
+        battleLayer.addChild(emptyPrompt);
+      }
     } else {
-      const count = v.table.length;
+      const count = activeTable.length;
       const twoRows = count > 3;
       const topRowCount = twoRows ? Math.ceil(count / 2) : count;
       const botRowCount = twoRows ? count - topRowCount : 0;
@@ -838,7 +892,7 @@ export async function mountDurakRenderer(
       const rowGap = battleCardH * (compact ? 0.78 : 0.85);
 
       for (let i = 0; i < count; i++) {
-        const pair = v.table[i]!;
+        const pair = activeTable[i]!;
         const inTopRow = i < topRowCount;
         const rowLen = inTopRow ? topRowCount : botRowCount;
         const rowIdx = inTopRow ? i : i - topRowCount;
@@ -859,9 +913,28 @@ export async function mountDurakRenderer(
           targetGlow: isTarget,
         });
 
-        const isNewAttack = !prevTableCardIds.has(pair.attack.id);
-        if (isNewAttack) {
-          const fromMe = v.attacker === v.mySeat;
+        const isNewAttack = !sweepTarget && !prevTableCardIds.has(pair.attack.id);
+        if (sweepTarget) {
+          atkSprite.position.set(px, py);
+          activeTweens.push({
+            node: atkSprite,
+            fromX: px,
+            fromY: py,
+            toX: sweepDestX,
+            toY: sweepDestY,
+            fromRot: 0,
+            toRot: sweepTarget === "bita" ? 0.42 : -0.18,
+            fromScale: 1,
+            toScale: 0.46,
+            fadeIn: false,
+            fadeOut: true,
+            delay: i * 0.03,
+            elapsed: 0,
+            duration: 0.4,
+            onStartSound: i === 0 ? () => sound.cardFlip() : undefined,
+          });
+        } else if (isNewAttack) {
+          const fromMe = effectiveAttacker === v.mySeat;
           const origin =
             fromMe && lastPlayedOrigin.has(pair.attack.id)
               ? lastPlayedOrigin.get(pair.attack.id)!
@@ -881,7 +954,7 @@ export async function mountDurakRenderer(
             fadeIn: false,
             delay: 0,
             elapsed: 0,
-            duration: 0.27,
+            duration: 0.28,
             onStartSound: () => sound.cardFlip(),
           });
         } else {
@@ -935,9 +1008,28 @@ export async function mountDurakRenderer(
           });
           const targetDefX = px + 13;
           const targetDefY = py + 15;
-          const isNewDef = !prevTableCardIds.has(pair.defense.id);
-          if (isNewDef) {
-            const fromMe = v.defender === v.mySeat;
+          const isNewDef = !sweepTarget && !prevTableCardIds.has(pair.defense.id);
+          if (sweepTarget) {
+            defSprite.position.set(targetDefX, targetDefY);
+            defSprite.rotation = 0.11;
+            activeTweens.push({
+              node: defSprite,
+              fromX: targetDefX,
+              fromY: targetDefY,
+              toX: sweepDestX,
+              toY: sweepDestY,
+              fromRot: 0.11,
+              toRot: sweepTarget === "bita" ? 0.5 : -0.1,
+              fromScale: 1,
+              toScale: 0.46,
+              fadeIn: false,
+              fadeOut: true,
+              delay: i * 0.03 + 0.02,
+              elapsed: 0,
+              duration: 0.4,
+            });
+          } else if (isNewDef) {
+            const fromMe = effectiveAttacker !== v.mySeat;
             const origin =
               fromMe && lastPlayedOrigin.has(pair.defense.id)
                 ? lastPlayedOrigin.get(pair.defense.id)!
@@ -957,7 +1049,7 @@ export async function mountDurakRenderer(
               fadeIn: false,
               delay: 0,
               elapsed: 0,
-              duration: 0.27,
+              duration: 0.28,
               onStartSound: () => sound.cardFlip(),
             });
           } else {
@@ -968,10 +1060,47 @@ export async function mountDurakRenderer(
         }
       }
     }
-    prevTableCardIds = nextTableCardIds;
+    if (!sweepTarget) {
+      prevTableCardIds = nextTableCardIds;
+    } else {
+      prevTableCardIds = new Set();
+    }
+
+    // Floating On-Felt Playback Status Pill (e.g. "✓ BITA — CUT!", "📥 PICKED UP!")
+    if (playback?.bannerText) {
+      const tone = playback.bannerTone ?? "info";
+      const fillCol = tone === "bita" ? 0x064e3b : tone === "take" ? 0x78350f : 0x0f172a;
+      const strokeCol = tone === "bita" ? 0x34d399 : tone === "take" ? 0xfbbf24 : 0x64748b;
+      const textCol = tone === "bita" ? 0xa7f3d0 : tone === "take" ? 0xfef08a : 0xf1f5f9;
+      const bTxt = new Text({
+        text: playback.bannerText,
+        style: new TextStyle({
+          fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
+          fontSize: compact ? 11 : 13,
+          fontWeight: "900",
+          letterSpacing: 0.6,
+          fill: textCol,
+        }),
+      });
+      bTxt.anchor.set(0.5);
+      const bW = Math.min(W - pad * 4, bTxt.width + 28);
+      const bH = compact ? 28 : 32;
+      const bBg = drawRoundedPanel({
+        width: bW,
+        height: bH,
+        radius: 12,
+        fill: fillCol,
+        stroke: strokeCol,
+        strokeWidth: 2,
+      });
+      const bY = pad + (compact ? 64 : 84);
+      bBg.position.set(W / 2 - bW / 2, bY);
+      bTxt.position.set(W / 2, bY + bH / 2);
+      hudLayer.addChild(bBg, bTxt);
+    }
 
     // 6. On-board Action Buttons (Perevodnoy Transfer OR Optional Throw-In / Bita)
-    if (selectedCardId && canAct && legal.canTransferCardIds.includes(selectedCardId)) {
+    if (selectedCardId && effectiveCanAct && legal.canTransferCardIds.includes(selectedCardId)) {
       const label = new Text({
         text: locale === "ka" ? "⇄ შეტევის გადატანა" : "⇄ TRANSFER ATTACK",
         style: new TextStyle({
@@ -1004,7 +1133,7 @@ export async function mountDurakRenderer(
         options.onAction?.({ type: "transfer", cardId: transferId });
       });
       hudLayer.addChild(btn);
-    } else if (canAct && legal.canPass) {
+    } else if (effectiveCanAct && legal.canPass) {
       const isTaking = v.phase === "taking";
       const btnLabel = isTaking
         ? locale === "ka"
@@ -1081,18 +1210,23 @@ export async function mountDurakRenderer(
     }
 
     // 7. Bottom Zone: Player's Interactive Fanned Hand (Deal/Draw Animation + Drag-and-Drop + Zero-Flicker Hover!)
-    const myHand = v.myHand;
+    const myHand = holdHands ? heldMyHand : v.myHand;
+    if (!holdHands) {
+      heldMyHand = v.myHand;
+    }
     const attackSet = new Set(legal.canAttackCardIds);
     const defendCardSet = new Set(legal.canDefendPairs.map((p) => p.cardId));
     const transferSet = new Set(legal.canTransferCardIds);
 
     const newlyDrawnIds = new Set<string>();
-    for (const c of myHand) {
-      if (!prevHandCardIds.has(c.id)) {
-        newlyDrawnIds.add(c.id);
+    if (!holdHands) {
+      for (const c of myHand) {
+        if (!prevHandCardIds.has(c.id)) {
+          newlyDrawnIds.add(c.id);
+        }
       }
+      prevHandCardIds = new Set(myHand.map((c) => c.id));
     }
-    prevHandCardIds = new Set(myHand.map((c) => c.id));
 
     if (myHand.length > 0) {
       const maxSpread = W - pad * 2 - handCardW - (compact ? 14 : 28);
@@ -1106,7 +1240,7 @@ export async function mountDurakRenderer(
       for (let i = 0; i < myHand.length; i++) {
         const card = myHand[i]!;
         const isPlayable =
-          canAct &&
+          effectiveCanAct &&
           (attackSet.has(card.id) || defendCardSet.has(card.id) || transferSet.has(card.id));
         const isSelected = selectedCardId === card.id;
         const norm = myHand.length > 1 ? i / (myHand.length - 1) - 0.5 : 0;
@@ -1115,7 +1249,7 @@ export async function mountDurakRenderer(
           isTrump: card.suit === v.trumpSuit,
           playable: isPlayable,
           selected: isSelected,
-          dimmed: canAct && !isPlayable,
+          dimmed: effectiveCanAct && !isPlayable,
         });
 
         const baseLift = isSelected ? -24 : isPlayable ? -8 : 0;
@@ -1221,24 +1355,60 @@ export async function mountDurakRenderer(
   render();
 
   return {
-    updateState(nextView, nextCanAct, nextLocale) {
+    updateState(nextView, nextCanAct, nextLocale, nextPlayback = null) {
+      const resolvedLocale = nextLocale ?? locale;
+      const pbTableKey = nextPlayback
+        ? nextPlayback.table.map((p) => `${p.attack.id}:${p.defense?.id ?? ""}`).join(",")
+        : "";
+      const pbKey = nextPlayback
+        ? `${pbTableKey}|${nextPlayback.sweepTo ?? ""}|${nextPlayback.bannerText ?? ""}|${nextPlayback.bannerTone ?? ""}|${nextPlayback.holdHands ? 1 : 0}|${nextPlayback.attackerSeat ?? ""}`
+        : "";
+      const viewKey = nextView
+        ? [
+            nextView.turnNumber,
+            nextView.boutNumber,
+            nextView.phase,
+            nextView.attacker,
+            nextView.deckCount,
+            nextView.discardCount,
+            nextView.opponentHandCount,
+            nextView.myHand.map((c) => c.id).join(","),
+            nextView.table.map((p) => `${p.attack.id}:${p.defense?.id ?? ""}`).join(","),
+            nextView.legalActions.canPass ? 1 : 0,
+            nextView.legalActions.canTake ? 1 : 0,
+            nextView.legalActions.canAttackCardIds.length,
+            nextView.legalActions.canDefendPairs.length,
+          ].join("|")
+        : "null";
+      const sig = `${viewKey}#${nextCanAct ? 1 : 0}#${resolvedLocale}#${pbKey}`;
+      if (sig === lastRenderSig) {
+        return;
+      }
+      lastRenderSig = sig;
+
       const turnChanged = nextView !== null && nextView.turnNumber !== prevTurnNumber;
       const justFinished =
         nextView !== null && nextView.phase === "finished" && prevPhase !== "finished";
 
-      if (nextLocale) locale = nextLocale;
+      locale = resolvedLocale;
       view = nextView;
+      playback = nextPlayback;
       canAct = nextCanAct;
       prevTurnNumber = nextView?.turnNumber ?? -1;
       prevPhase = nextView?.phase ?? null;
 
-      if (!canAct || !nextView || !nextView.myHand.some((c) => c.id === selectedCardId)) {
+      if (
+        !canAct ||
+        playback ||
+        !nextView ||
+        !nextView.myHand.some((c) => c.id === selectedCardId)
+      ) {
         selectedCardId = null;
       }
 
       render();
 
-      if (justFinished && stageRef && nextView) {
+      if (justFinished && stageRef && nextView && !playback) {
         if (nextView.isDraw) {
           sound.tick(1.0);
         } else if (nextView.winnerSeat === nextView.mySeat) {
@@ -1254,7 +1424,7 @@ export async function mountDurakRenderer(
         } else {
           sound.lose();
         }
-      } else if (turnChanged && nextView && nextView.table.length === 0) {
+      } else if (turnChanged && nextView && !playback && nextView.table.length === 0) {
         sound.tick(1.05);
       }
     },

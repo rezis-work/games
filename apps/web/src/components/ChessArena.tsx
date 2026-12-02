@@ -249,8 +249,22 @@ export function ChessArena() {
           return exists ? prev.map((x) => (x.id === m.id ? m : x)) : [m, ...prev];
         });
         if (activeMatchIdRef.current === m.id) {
+          // For bot matches, HTTP response paces the player's move -> NPC reply cleanly; ignore WS echoes mid-move!
+          if (m.isBotMatch) {
+            return;
+          }
+          setActiveMatch((prev) => {
+            if (
+              prev &&
+              prev.status === m.status &&
+              prev.boardState?.history.length === m.boardState?.history.length &&
+              prev.updatedAt === m.updatedAt
+            ) {
+              return prev;
+            }
+            return m;
+          });
           setOptimisticBoard(null);
-          setActiveMatch(m);
           setCustomStakeDollars((m.wager / 100).toFixed(0));
           if (m.status === "finished") {
             void chessApi.leaderboard().then((r) => setLeaderboard(r.leaderboard));
@@ -281,7 +295,19 @@ export function ChessArena() {
     const timer = window.setInterval(() => {
       void chessApi
         .getMatch(mid)
-        .then((res) => setActiveMatch(res.match))
+        .then((res) =>
+          setActiveMatch((prev) => {
+            if (
+              prev &&
+              prev.status === res.match.status &&
+              prev.boardState?.history.length === res.match.boardState?.history.length &&
+              prev.updatedAt === res.match.updatedAt
+            ) {
+              return prev;
+            }
+            return res.match;
+          }),
+        )
         .catch(() => {});
     }, 3500);
     return () => window.clearInterval(timer);
@@ -512,13 +538,13 @@ export function ChessArena() {
           res.match.boardState.history.length >= baseBoard.history.length + 2;
 
         if (botReplied) {
-          // Give the user a crisp 320ms beat to see their own move land before the NPC smoothly replies
+          // Give the user a smooth 520ms beat to see their piece land before the NPC glides its reply!
           if (botPaceTimerRef.current) clearTimeout(botPaceTimerRef.current);
           botPaceTimerRef.current = setTimeout(() => {
             setOptimisticBoard(null);
             setActiveMatch(res.match);
             setBusy(false);
-          }, 320);
+          }, 520);
         } else {
           setOptimisticBoard(null);
           setActiveMatch(res.match);

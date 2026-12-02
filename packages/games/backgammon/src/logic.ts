@@ -12,6 +12,22 @@ export interface BackgammonMove {
   readonly hit?: boolean;
 }
 
+export interface BackgammonReplayStep {
+  readonly seq: number;
+  readonly kind: "roll" | "move";
+  readonly actor: BackgammonColor;
+  readonly points: readonly number[];
+  readonly bar: { readonly white: number; readonly black: number };
+  readonly borneOff: { readonly white: number; readonly black: number };
+  readonly turn: BackgammonColor;
+  readonly phase: "rolling" | "moving" | "finished";
+  readonly dice: readonly [number, number] | null;
+  readonly remainingDice: readonly number[];
+  readonly lastMove: BackgammonMove | null;
+  readonly moveCount: number;
+  readonly turnNotice: string | null;
+}
+
 export interface BackgammonBoardState {
   /**
    * 24 points (index 0 = Point 1, index 23 = Point 24).
@@ -30,6 +46,8 @@ export interface BackgammonBoardState {
   readonly lastMove: BackgammonMove | null;
   readonly moveCount: number;
   readonly turnNotice: string | null;
+  readonly stepSeq?: number;
+  readonly recentSteps?: readonly BackgammonReplayStep[];
 }
 
 export interface PipCounts {
@@ -322,6 +340,36 @@ export function determineWinType(
   return "gammon";
 }
 
+function appendReplayStep(
+  prev: BackgammonBoardState,
+  next: BackgammonBoardState,
+  kind: "roll" | "move",
+  actor: BackgammonColor,
+): BackgammonBoardState {
+  const seq = (prev.stepSeq ?? prev.moveCount) + 1;
+  const step: BackgammonReplayStep = {
+    seq,
+    kind,
+    actor,
+    points: [...next.points],
+    bar: { ...next.bar },
+    borneOff: { ...next.borneOff },
+    turn: next.turn,
+    phase: next.phase,
+    dice: next.dice ? [next.dice[0], next.dice[1]] : null,
+    remainingDice: [...next.remainingDice],
+    lastMove: next.lastMove ? { ...next.lastMove } : null,
+    moveCount: next.moveCount,
+    turnNotice: next.turnNotice,
+  };
+  const recent = [...(prev.recentSteps ?? []), step];
+  return {
+    ...next,
+    stepSeq: seq,
+    recentSteps: recent.length > 8 ? recent.slice(-8) : recent,
+  };
+}
+
 export function rollTurnDice(
   board: BackgammonBoardState,
   dice: readonly [number, number],
@@ -340,22 +388,24 @@ export function rollTurnDice(
     phase: "moving",
     dice: [d1, d2],
     remainingDice: remaining,
+    lastMove: null,
     turnNotice: d1 === d2 ? `Doubles ${d1}–${d2}! Four moves!` : null,
   };
 
   const legal = getLegalMoves(rolled);
   if (legal.length === 0) {
     const nextTurn = opponentColor(board.turn);
-    return {
+    const passed: BackgammonBoardState = {
       ...rolled,
       turn: nextTurn,
       phase: "rolling",
       remainingDice: [],
       turnNotice: `${board.turn === "white" ? "White" : "Black"} rolled ${d1}–${d2} with no legal moves — turn passed!`,
     };
+    return appendReplayStep(board, passed, "roll", board.turn);
   }
 
-  return rolled;
+  return appendReplayStep(board, rolled, "roll", board.turn);
 }
 
 export function applyBackgammonMove(
@@ -379,42 +429,62 @@ export function applyBackgammonMove(
   // Victory check
   if (moved.borneOff[board.turn] >= TOTAL_CHECKERS) {
     const winType = determineWinType(moved, board.turn);
-    return {
-      ...moved,
-      phase: "finished",
-      remainingDice: [],
-      winner: board.turn,
-      winType,
-      turnNotice: `${board.turn === "white" ? "White" : "Black"} wins${winType !== "normal" ? ` (${winType.toUpperCase()})` : ""}!`,
-    };
+    return appendReplayStep(
+      board,
+      {
+        ...moved,
+        phase: "finished",
+        remainingDice: [],
+        winner: board.turn,
+        winType,
+        turnNotice: `${board.turn === "white" ? "White" : "Black"} wins${winType !== "normal" ? ` (${winType.toUpperCase()})` : ""}!`,
+      },
+      "move",
+      board.turn,
+    );
   }
 
   // Turn completion check
   if (moved.remainingDice.length === 0) {
-    return {
-      ...moved,
-      turn: opponentColor(board.turn),
-      phase: "rolling",
-      turnNotice: matched.hit ? "Checker hit! Sent to the bar!" : null,
-    };
+    return appendReplayStep(
+      board,
+      {
+        ...moved,
+        turn: opponentColor(board.turn),
+        phase: "rolling",
+        turnNotice: matched.hit ? "Checker hit! Sent to the bar!" : null,
+      },
+      "move",
+      board.turn,
+    );
   }
 
   // Check if any remaining dice can legally be played
   const nextLegal = getLegalMoves(moved);
   if (nextLegal.length === 0) {
-    return {
-      ...moved,
-      turn: opponentColor(board.turn),
-      phase: "rolling",
-      remainingDice: [],
-      turnNotice: "No legal moves left for remaining dice — turn passed",
-    };
+    return appendReplayStep(
+      board,
+      {
+        ...moved,
+        turn: opponentColor(board.turn),
+        phase: "rolling",
+        remainingDice: [],
+        turnNotice: "No legal moves left for remaining dice — turn passed",
+      },
+      "move",
+      board.turn,
+    );
   }
 
-  return {
-    ...moved,
-    turnNotice: matched.hit ? "Hit! Opponent sent to the bar!" : null,
-  };
+  return appendReplayStep(
+    board,
+    {
+      ...moved,
+      turnNotice: matched.hit ? "Hit! Opponent sent to the bar!" : null,
+    },
+    "move",
+    board.turn,
+  );
 }
 
 export function computePipCounts(board: BackgammonBoardState): PipCounts {

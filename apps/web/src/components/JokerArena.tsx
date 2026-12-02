@@ -206,6 +206,13 @@ export function JokerArena() {
         });
         setActiveMatch((cur) => {
           if (cur && cur.id === incoming.id) {
+            if (
+              cur.status === incoming.status &&
+              cur.view?.turnNumber === incoming.view?.turnNumber &&
+              cur.updatedAt === incoming.updatedAt
+            ) {
+              return cur;
+            }
             // Only sync balance/leaderboard when transitioning into/out of a game, NEVER on every card play!
             const statusChanged = cur.status !== incoming.status;
             if (

@@ -9,10 +9,13 @@ import {
   friendsApi,
 } from "@/lib/apiTransport";
 import { formatTemplate, useI18n } from "@/lib/i18n";
+import type { DurakPlaybackOverlay } from "@casino/game-durak";
 import {
   DEFAULT_DURAK_WAGER,
   type DurakAction,
   type DurakBotProfile,
+  type DurakPlayerView,
+  type DurakReplayEvent,
   type DurakVariant,
   SUIT_SYMBOL,
 } from "@casino/game-durak/logic";
@@ -70,10 +73,23 @@ export function DurakArena() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [playbackOverlay, setPlaybackOverlay] = useState<DurakPlaybackOverlay | null>(null);
   const { isFullscreen, toggleFullscreen, exitFullscreen } = useFullscreenMode();
 
   const activeMatchIdRef = useRef<string | null>(null);
   activeMatchIdRef.current = activeMatch?.id ?? null;
+  const seenTurnRef = useRef<{ matchId: string; turn: number }>({ matchId: "", turn: -1 });
+  const prevStableViewRef = useRef<DurakPlayerView | null>(null);
+  const lastOptimisticCardRef = useRef<string | null>(null);
+  const playbackTimersRef = useRef<number[]>([]);
+
+  const clearPlayback = useCallback(() => {
+    for (const id of playbackTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    playbackTimersRef.current = [];
+    setPlaybackOverlay(null);
+  }, []);
 
   const flashNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -163,7 +179,26 @@ export function DurakArena() {
           return [incoming, ...rest];
         });
         if (activeMatchIdRef.current === incoming.id) {
-          setActiveMatch(incoming);
+          setActiveMatch((prev) => {
+            if (
+              prev &&
+              prev.status === incoming.status &&
+              prev.view?.turnNumber === incoming.view?.turnNumber &&
+              prev.updatedAt === incoming.updatedAt
+            ) {
+              return prev;
+            }
+            if (
+              prev?.view &&
+              incoming.view &&
+              prev.status === "playing" &&
+              incoming.status === "playing" &&
+              incoming.view.turnNumber < prev.view.turnNumber
+            ) {
+              return prev;
+            }
+            return incoming;
+          });
           setCustomStakeDollars(String(incoming.wager / 100));
         }
         if (incoming.status === "game_over" || incoming.status === "finished") {
@@ -181,9 +216,11 @@ export function DurakArena() {
     });
   }, [subscribeRealtime, loadSocialAndMatches, loadLeaderboard, refreshUser]);
 
-  // Resilient sync fallback while inside an active match (prevents stale state if mobile Safari sleeps WS)
+  // Resilient sync fallback while inside an active human PvP match (prevents stale state if mobile Safari sleeps WS)
   const liveMatchId =
-    activeMatch && (activeMatch.status === "playing" || activeMatch.status === "negotiating")
+    activeMatch &&
+    !activeMatch.isBotMatch &&
+    (activeMatch.status === "playing" || activeMatch.status === "negotiating")
       ? activeMatch.id
       : null;
   useEffect(() => {
@@ -241,7 +278,193 @@ export function DurakArena() {
     return () => window.clearTimeout(timer);
   }, [user, searchQuery]);
 
+  // Sequential Animated Playback Director for Durak:
+  // Gives players a clear 1.4s round-end ("Bita / Cut" or "Picked Up") hold + smooth sweep off the table
+  // before dealing fresh cards from the Talon, and paces multi-step Bot plays so nothing feels instant or like a refresh!
+  const activeMatchId = activeMatch?.id ?? "";
+  const activeView = activeMatch?.view ?? null;
+  const activeTurnNumber = activeView?.turnNumber ?? -1;
+  const activeBoutNumber = activeView?.boutNumber ?? -1;
+  const activeStatus = activeMatch?.status ?? "";
+  const activeMySeat = activeView?.mySeat ?? "p1";
+
+  const pendingPlaybackStart =
+    activeView !== null &&
+    playbackOverlay === null &&
+    seenTurnRef.current.matchId === activeMatchId &&
+    activeTurnNumber > seenTurnRef.current.turn &&
+    (activeView.recentActions ?? []).some(
+      (e) =>
+        e.turnNumber > seenTurnRef.current.turn &&
+        (e.kind === "bita" ||
+          e.kind === "take" ||
+          ((e.kind === "attack" || e.kind === "defend" || e.kind === "transfer") &&
+            e.seat !== activeMySeat)),
+    );
+
+  if (activeView && !pendingPlaybackStart) {
+    prevStableViewRef.current = activeView;
+  } else if (!activeView) {
+    prevStableViewRef.current = null;
+  }
+
+  useEffect(() => {
+    if (
+      !activeMatchId ||
+      !activeView ||
+      (activeStatus !== "playing" && activeStatus !== "game_over")
+    ) {
+      clearPlayback();
+      return;
+    }
+
+    if (seenTurnRef.current.matchId !== activeMatchId) {
+      seenTurnRef.current = { matchId: activeMatchId, turn: activeTurnNumber };
+      clearPlayback();
+      return;
+    }
+
+    const prevTurn = seenTurnRef.current.turn;
+    if (activeTurnNumber <= prevTurn) return;
+    seenTurnRef.current.turn = activeTurnNumber;
+
+    const events: DurakReplayEvent[] = (activeView.recentActions ?? []).filter(
+      (ev) => ev.turnNumber > prevTurn,
+    );
+    if (events.length === 0) {
+      return;
+    }
+
+    const optimisticId = lastOptimisticCardRef.current;
+    lastOptimisticCardRef.current = null;
+
+    const hasBoutEnd = events.some((e) => e.kind === "bita" || e.kind === "take");
+    const hasOppPlay = events.some(
+      (e) =>
+        (e.kind === "attack" || e.kind === "defend" || e.kind === "transfer") &&
+        e.seat !== activeMySeat,
+    );
+    if (!hasBoutEnd && !hasOppPlay && events.length === 1) {
+      // Single human card drop already landed smoothly at 0ms — no extra overlay needed!
+      return;
+    }
+
+    for (const id of playbackTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    playbackTimersRef.current = [];
+
+    let offsetMs = 0;
+    const scheduleAt = (ms: number, fn: () => void) => {
+      const id = window.setTimeout(fn, ms);
+      playbackTimersRef.current.push(id);
+    };
+
+    const isKa = locale === "ka";
+    let boutClearedYet = false;
+
+    for (let idx = 0; idx < events.length; idx++) {
+      const ev = events[idx]!;
+      const nextEv = events[idx + 1];
+      const belongsToPriorBout = ev.boutNumber < activeBoutNumber;
+
+      if (ev.kind === "attack" || ev.kind === "defend" || ev.kind === "transfer") {
+        const isMyOptimisticCard =
+          idx === 0 && ev.seat === activeMySeat && ev.card.id === optimisticId;
+        const holdHands = belongsToPriorBout && !boutClearedYet;
+        const evAttacker =
+          ev.kind === "attack" || ev.kind === "transfer" ? ev.seat : ev.seat === "p1" ? "p2" : "p1";
+
+        scheduleAt(offsetMs, () => {
+          setPlaybackOverlay({
+            table: ev.tableAfter,
+            sweepTo: null,
+            bannerText: null,
+            holdHands,
+            attackerSeat: evAttacker,
+          });
+        });
+
+        const followedByEnd = nextEv && (nextEv.kind === "bita" || nextEv.kind === "take");
+        if (isMyOptimisticCard) {
+          offsetMs += followedByEnd ? 280 : 320;
+        } else {
+          offsetMs += followedByEnd ? 460 : 660;
+        }
+      } else if (ev.kind === "bita" || ev.kind === "take") {
+        const isBita = ev.kind === "bita";
+        const sweepTarget: "bita" | "me" | "opp" = isBita
+          ? "bita"
+          : ev.takerSeat === activeMySeat
+            ? "me"
+            : "opp";
+        const bannerText = isBita
+          ? isKa
+            ? "✓ ბიტა — გაიჭრა!"
+            : "✓ BITA — CUT!"
+          : ev.takerSeat === activeMySeat
+            ? isKa
+              ? "📥 აიღე კარტები!"
+              : "📥 YOU PICKED UP!"
+            : isKa
+              ? "📥 მეტოქემ აიღო!"
+              : "📥 OPPONENT PICKED UP!";
+
+        // Stage 1: Hold completed bout on table for 1.4s so players clearly see the final cut/take!
+        scheduleAt(offsetMs, () => {
+          setPlaybackOverlay({
+            table: ev.tableSnapshot,
+            sweepTo: null,
+            bannerText,
+            bannerTone: isBita ? "bita" : "take",
+            holdHands: true,
+          });
+        });
+        offsetMs += 1400;
+
+        // Stage 2: Smoothly sweep all cards off the table (to Bita pile or Taker's hand)!
+        scheduleAt(offsetMs, () => {
+          setPlaybackOverlay({
+            table: ev.tableSnapshot,
+            sweepTo: sweepTarget,
+            bannerText: null,
+            holdHands: true,
+          });
+        });
+        offsetMs += 460;
+
+        // Stage 3: Clean empty table beat -> release held hands so fresh cards deal cleanly from Talon!
+        scheduleAt(offsetMs, () => {
+          setPlaybackOverlay({
+            table: [],
+            sweepTo: null,
+            bannerText: null,
+            holdHands: false,
+          });
+        });
+        boutClearedYet = true;
+        offsetMs += idx < events.length - 1 ? 620 : 280;
+      }
+    }
+
+    scheduleAt(offsetMs, () => {
+      setPlaybackOverlay(null);
+    });
+  }, [
+    activeMatchId,
+    activeTurnNumber,
+    activeBoutNumber,
+    activeStatus,
+    activeMySeat,
+    activeView,
+    locale,
+    clearPlayback,
+  ]);
+
+  useEffect(() => clearPlayback, [clearPlayback]);
+
   const openMatchRoom = (match: DurakMatchView) => {
+    clearPlayback();
     setError(null);
     setActiveMatch(match);
     setCustomStakeDollars(String(match.wager / 100));
@@ -249,6 +472,7 @@ export function DurakArena() {
   };
 
   const leaveMatchRoom = () => {
+    clearPlayback();
     exitFullscreen();
     setActiveMatch(null);
     setError(null);
@@ -428,6 +652,7 @@ export function DurakArena() {
       // Instant 0ms optimistic card drop so tapping or dragging feels zero-lag!
       let rollbackMatch: DurakMatchView | null = null;
       if (action.type === "attack" || action.type === "defend" || action.type === "transfer") {
+        lastOptimisticCardRef.current = action.cardId;
         setActiveMatch((prev) => {
           if (!prev?.view) return prev;
           rollbackMatch = prev;
@@ -464,7 +689,17 @@ export function DurakArena() {
 
       try {
         const res = await durakApi.action(activeMatchIdRef.current, action);
-        setActiveMatch(res.match);
+        setActiveMatch((prev) => {
+          if (
+            prev &&
+            prev.status === res.match.status &&
+            prev.view?.turnNumber === res.match.view?.turnNumber &&
+            prev.updatedAt === res.match.updatedAt
+          ) {
+            return prev;
+          }
+          return res.match;
+        });
         if (res.match.status === "game_over") {
           void refreshUser();
           void loadLeaderboard();
@@ -546,6 +781,8 @@ export function DurakArena() {
       activeMatch.status === "playing" &&
       view !== null &&
       !busy &&
+      !playbackOverlay &&
+      !pendingPlaybackStart &&
       (view.legalActions.canAttackCardIds.length > 0 ||
         view.legalActions.canDefendPairs.length > 0 ||
         view.legalActions.canTransferCardIds.length > 0 ||
@@ -967,77 +1204,84 @@ export function DurakArena() {
                 {/* PixiJS 60fps Durak Card Table — NEVER shifts vertically when phases change! */}
                 <div className={isLiveBoardFullscreen ? "relative min-h-0 flex-1" : "relative"}>
                   <DurakBoardCanvas
-                    view={view}
+                    view={
+                      pendingPlaybackStart && prevStableViewRef.current
+                        ? prevStableViewRef.current
+                        : view
+                    }
                     canAct={myTurnCanAct}
                     locale={locale}
                     muted={muted}
                     fullscreen={isLiveBoardFullscreen}
+                    playback={playbackOverlay}
                     onAction={(act) => void handleDurakAction(act)}
                   />
 
-                  {/* Post-Game Retry / Finish Overlay */}
-                  {activeMatch.status === "game_over" && (
-                    <div className="absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-slate-950/80 p-4 backdrop-blur-sm">
-                      <div className="w-full max-w-md rounded-3xl border border-slate-700 bg-[#0d1424] p-6 text-center shadow-2xl">
-                        <div className="text-xs font-black uppercase tracking-widest text-amber-400">
-                          GAME #{activeMatch.gamesPlayed} COMPLETE •{" "}
-                          {(activeMatch.winReason ?? "emptied").toUpperCase()}
-                        </div>
-                        <h2
-                          className={`mt-2 text-3xl font-black ${
-                            isDraw ? "text-sky-300" : iWon ? "text-emerald-400" : "text-rose-400"
-                          }`}
-                        >
-                          {isDraw ? t.durak.draw : iWon ? t.durak.victory : t.durak.durakLost}
-                        </h2>
-                        <p className="mt-1.5 text-xs text-slate-300">
-                          {isDraw
-                            ? formatTemplate(t.durak.drawDesc, {
-                                stake: formatMoney(activeMatch.wager),
-                              })
-                            : iWon
-                              ? formatTemplate(t.durak.winDesc, {
-                                  pot: formatMoney(pot),
-                                  profit: formatMoney(activeMatch.wager),
+                  {/* Post-Game Retry / Finish Overlay (waits until final round playback finishes!) */}
+                  {activeMatch.status === "game_over" &&
+                    !playbackOverlay &&
+                    !pendingPlaybackStart && (
+                      <div className="absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-slate-950/80 p-4 backdrop-blur-sm">
+                        <div className="w-full max-w-md rounded-3xl border border-slate-700 bg-[#0d1424] p-6 text-center shadow-2xl">
+                          <div className="text-xs font-black uppercase tracking-widest text-amber-400">
+                            GAME #{activeMatch.gamesPlayed} COMPLETE •{" "}
+                            {(activeMatch.winReason ?? "emptied").toUpperCase()}
+                          </div>
+                          <h2
+                            className={`mt-2 text-3xl font-black ${
+                              isDraw ? "text-sky-300" : iWon ? "text-emerald-400" : "text-rose-400"
+                            }`}
+                          >
+                            {isDraw ? t.durak.draw : iWon ? t.durak.victory : t.durak.durakLost}
+                          </h2>
+                          <p className="mt-1.5 text-xs text-slate-300">
+                            {isDraw
+                              ? formatTemplate(t.durak.drawDesc, {
+                                  stake: formatMoney(activeMatch.wager),
                                 })
-                              : formatTemplate(t.durak.lossDesc, {
-                                  name: opp.username,
-                                  pot: formatMoney(pot),
-                                })}
-                        </p>
+                              : iWon
+                                ? formatTemplate(t.durak.winDesc, {
+                                    pot: formatMoney(pot),
+                                    profit: formatMoney(activeMatch.wager),
+                                  })
+                                : formatTemplate(t.durak.lossDesc, {
+                                    name: opp.username,
+                                    pot: formatMoney(pot),
+                                  })}
+                          </p>
 
-                        <div className="mt-4 rounded-2xl border border-slate-800 bg-slate-950/70 px-4 py-3 font-mono text-sm font-black text-white">
-                          {activeMatch.p1.username} {activeMatch.p1.score} – {activeMatch.p2.score}{" "}
-                          {activeMatch.p2.username}
-                        </div>
+                          <div className="mt-4 rounded-2xl border border-slate-800 bg-slate-950/70 px-4 py-3 font-mono text-sm font-black text-white">
+                            {activeMatch.p1.username} {activeMatch.p1.score} –{" "}
+                            {activeMatch.p2.score} {activeMatch.p2.username}
+                          </div>
 
-                        <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
-                          <button
-                            type="button"
-                            disabled={busy || me.rematch}
-                            onClick={() => void handleRematch()}
-                            className="flex-1 cursor-pointer rounded-xl bg-emerald-500 px-4 py-3 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 disabled:opacity-60"
-                          >
-                            {me.rematch
-                              ? `${t.pvp.readyWaiting} ${opp.username}...`
-                              : activeMatch.isBotMatch
-                                ? t.pvp.retryRematch
-                                : opp.rematch
-                                  ? t.pvp.acceptRetry
-                                  : t.pvp.retryRematch}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void handleFinishSeries()}
-                            className="flex-1 cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-xs font-bold text-slate-200 transition hover:bg-slate-800"
-                          >
-                            {t.pvp.finishMatch}
-                          </button>
+                          <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
+                            <button
+                              type="button"
+                              disabled={busy || me.rematch}
+                              onClick={() => void handleRematch()}
+                              className="flex-1 cursor-pointer rounded-xl bg-emerald-500 px-4 py-3 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 disabled:opacity-60"
+                            >
+                              {me.rematch
+                                ? `${t.pvp.readyWaiting} ${opp.username}...`
+                                : activeMatch.isBotMatch
+                                  ? t.pvp.retryRematch
+                                  : opp.rematch
+                                    ? t.pvp.acceptRetry
+                                    : t.pvp.retryRematch}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleFinishSeries()}
+                              className="flex-1 cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-xs font-bold text-slate-200 transition hover:bg-slate-800"
+                            >
+                              {t.pvp.finishMatch}
+                            </button>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  )}
+                    )}
                 </div>
 
                 {/* Live Action Controls & Event Ticker (Fixed-height dock below board -> 0px layout shift!) */}

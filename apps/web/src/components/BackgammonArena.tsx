@@ -10,9 +10,11 @@ import {
 } from "@/lib/apiTransport";
 import { formatTemplate, useI18n } from "@/lib/i18n";
 import type {
+  BackgammonBoardState,
   BackgammonBotProfile,
   BackgammonColor,
   BackgammonMove,
+  BackgammonReplayStep,
 } from "@casino/game-backgammon/logic";
 import { formatMoney, toMinorUnits } from "@casino/game-sdk";
 import dynamic from "next/dynamic";
@@ -79,9 +81,21 @@ export function BackgammonArena() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [playbackBoard, setPlaybackBoard] = useState<BackgammonBoardState | null>(null);
   const { isFullscreen, toggleFullscreen, exitFullscreen } = useFullscreenMode();
 
   const activeMatchIdRef = useRef<string | null>(initialMatchId);
+  const seenBgSeqRef = useRef<{ matchId: string; seq: number }>({ matchId: "", seq: -1 });
+  const prevStableBoardRef = useRef<BackgammonBoardState | null>(null);
+  const playbackTimersRef = useRef<number[]>([]);
+
+  const clearPlayback = useCallback(() => {
+    for (const id of playbackTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    playbackTimersRef.current = [];
+    setPlaybackBoard(null);
+  }, []);
 
   const showNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -172,7 +186,21 @@ export function BackgammonArena() {
           return exists ? prev.map((x) => (x.id === m.id ? m : x)) : [m, ...prev];
         });
         if (activeMatchIdRef.current === m.id) {
-          setActiveMatch(m);
+          if (m.isBotMatch) {
+            return;
+          }
+          setActiveMatch((prev) => {
+            if (
+              prev &&
+              prev.status === m.status &&
+              (prev.boardState?.stepSeq ?? prev.boardState?.moveCount) ===
+                (m.boardState?.stepSeq ?? m.boardState?.moveCount) &&
+              prev.updatedAt === m.updatedAt
+            ) {
+              return prev;
+            }
+            return m;
+          });
           setCustomStakeDollars((m.wager / 100).toFixed(0));
           if (m.status === "finished") {
             void backgammonApi.leaderboard().then((r) => setLeaderboard(r.leaderboard));
@@ -194,22 +222,125 @@ export function BackgammonArena() {
     });
   }, [subscribeRealtime, loadHubData, loadPlayersSearch, tab, searchQuery, showNotice]);
 
-  // Light fallback polling while inside a live room (keeps state synced even across flaky networks)
+  // Light fallback polling while inside a live human PvP room (keeps state synced even across flaky networks)
   useEffect(() => {
     const mid = activeMatch?.id;
-    if (!mid || !user) return;
+    if (!mid || !user || activeMatch.isBotMatch) return;
     if (activeMatch.status === "closed" || activeMatch.status === "declined") return;
 
     const timer = window.setInterval(() => {
       void backgammonApi
         .getMatch(mid)
-        .then((res) => setActiveMatch(res.match))
+        .then((res) =>
+          setActiveMatch((prev) => {
+            if (
+              prev &&
+              prev.status === res.match.status &&
+              (prev.boardState?.stepSeq ?? prev.boardState?.moveCount) ===
+                (res.match.boardState?.stepSeq ?? res.match.boardState?.moveCount) &&
+              prev.updatedAt === res.match.updatedAt
+            ) {
+              return prev;
+            }
+            return res.match;
+          }),
+        )
         .catch(() => {});
-    }, 3000);
+    }, 3500);
     return () => window.clearInterval(timer);
-  }, [activeMatch?.id, activeMatch?.status, user]);
+  }, [activeMatch?.id, activeMatch?.status, activeMatch?.isBotMatch, user]);
+
+  // Smooth Sequential Playback Director for Backgammon (paces Bot dice rolls & checker moves cleanly!)
+  const bgMatchId = activeMatch?.id ?? "";
+  const bgBoard = activeMatch?.boardState ?? null;
+  const bgSeq = bgBoard?.stepSeq ?? bgBoard?.moveCount ?? -1;
+  const bgStatus = activeMatch?.status ?? "";
+  const bgMyColor: BackgammonColor =
+    activeMatch && user && activeMatch.white.id === user.id ? "white" : "black";
+
+  const pendingBgPlayback =
+    bgBoard !== null &&
+    playbackBoard === null &&
+    seenBgSeqRef.current.matchId === bgMatchId &&
+    bgSeq > seenBgSeqRef.current.seq &&
+    (bgBoard.recentSteps ?? []).filter((s) => s.seq > seenBgSeqRef.current.seq).length > 1;
+
+  if (bgBoard && !pendingBgPlayback) {
+    prevStableBoardRef.current = bgBoard;
+  } else if (!bgBoard) {
+    prevStableBoardRef.current = null;
+  }
+
+  useEffect(() => {
+    if (!bgMatchId || !bgBoard || (bgStatus !== "playing" && bgStatus !== "finished")) {
+      clearPlayback();
+      return;
+    }
+
+    if (seenBgSeqRef.current.matchId !== bgMatchId) {
+      seenBgSeqRef.current = { matchId: bgMatchId, seq: bgSeq };
+      clearPlayback();
+      return;
+    }
+
+    const prevSeq = seenBgSeqRef.current.seq;
+    if (bgSeq <= prevSeq) return;
+    seenBgSeqRef.current.seq = bgSeq;
+
+    const steps: BackgammonReplayStep[] = (bgBoard.recentSteps ?? []).filter(
+      (s) => s.seq > prevSeq,
+    );
+    if (steps.length <= 1) {
+      // Single move/roll: renderer animates directly without extra queue delay
+      return;
+    }
+
+    for (const id of playbackTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    playbackTimersRef.current = [];
+
+    let offsetMs = 0;
+    const scheduleAt = (ms: number, fn: () => void) => {
+      const id = window.setTimeout(fn, ms);
+      playbackTimersRef.current.push(id);
+    };
+
+    for (let i = 0; i < steps.length; i++) {
+      const s = steps[i]!;
+      const frameBoard: BackgammonBoardState = {
+        ...bgBoard,
+        points: s.points,
+        bar: s.bar,
+        borneOff: s.borneOff,
+        turn: s.turn,
+        phase: s.phase,
+        dice: s.dice,
+        remainingDice: s.remainingDice,
+        lastMove: s.lastMove,
+        moveCount: s.moveCount,
+        stepSeq: s.seq,
+        turnNotice: s.turnNotice,
+        winner: i === steps.length - 1 ? bgBoard.winner : null,
+        winType: i === steps.length - 1 ? bgBoard.winType : null,
+      };
+      scheduleAt(offsetMs, () => setPlaybackBoard(frameBoard));
+      if (s.kind === "roll") {
+        offsetMs += s.actor === bgMyColor ? 480 : 760;
+      } else {
+        offsetMs += s.actor === bgMyColor ? 420 : 560;
+      }
+    }
+
+    scheduleAt(offsetMs + 180, () => {
+      setPlaybackBoard(null);
+    });
+  }, [bgMatchId, bgSeq, bgStatus, bgBoard, bgMyColor, clearPlayback]);
+
+  useEffect(() => clearPlayback, [clearPlayback]);
 
   const openMatchRoom = (match: BackgammonMatchView) => {
+    clearPlayback();
     activeMatchIdRef.current = match.id;
     setActiveMatch(match);
     setCustomStakeDollars((match.wager / 100).toFixed(0));
@@ -218,6 +349,7 @@ export function BackgammonArena() {
   };
 
   const leaveRoomView = () => {
+    clearPlayback();
     exitFullscreen();
     activeMatchIdRef.current = null;
     setActiveMatch(null);
@@ -492,8 +624,14 @@ export function BackgammonArena() {
     const opp = isWhite ? activeMatch.black : activeMatch.white;
     const myRematch = isWhite ? activeMatch.whiteRematch : activeMatch.blackRematch;
     const oppRematch = isWhite ? activeMatch.blackRematch : activeMatch.whiteRematch;
-    const board = activeMatch.boardState;
-    const isMyTurn = activeMatch.status === "playing" && board?.turn === myColor;
+    const isPlaybackActive = Boolean(playbackBoard || pendingBgPlayback);
+    const board =
+      playbackBoard ??
+      (pendingBgPlayback && prevStableBoardRef.current
+        ? prevStableBoardRef.current
+        : activeMatch.boardState);
+    const isMyTurn =
+      activeMatch.status === "playing" && !isPlaybackActive && board?.turn === myColor;
     const canRoll = isMyTurn && board?.phase === "rolling";
     const winnerName =
       activeMatch.winnerUserId === activeMatch.white.id
@@ -887,8 +1025,8 @@ export function BackgammonArena() {
                     onMove={(move) => void handleMakeMove(move)}
                   />
 
-                  {/* Post-Game Victory / Retry or Finish Overlay */}
-                  {activeMatch.status === "finished" && (
+                  {/* Post-Game Victory / Retry or Finish Overlay (waits until final glide finishes!) */}
+                  {activeMatch.status === "finished" && !isPlaybackActive && (
                     <div className="absolute inset-0 flex items-center justify-center rounded-2xl bg-slate-950/75 p-4 backdrop-blur-sm">
                       <div className="w-full max-w-md space-y-5 rounded-3xl border border-amber-400/50 bg-[#0f172a] p-6 text-center shadow-2xl">
                         <div className="text-4xl">{iWon ? "🏆" : "🎲"}</div>

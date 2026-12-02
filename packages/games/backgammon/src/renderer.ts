@@ -118,6 +118,21 @@ function drawCheckerSprite(
   return c;
 }
 
+interface CheckerTween {
+  readonly node: Container;
+  readonly fromX: number;
+  readonly fromY: number;
+  readonly toX: number;
+  readonly toY: number;
+  elapsed: number;
+  readonly duration: number;
+}
+
+function easeOutCubic(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return 1 - (1 - c) ** 3;
+}
+
 export async function mountBackgammonRenderer(
   options: BackgammonRendererOptions,
 ): Promise<BackgammonRendererHandle> {
@@ -129,17 +144,40 @@ export async function mountBackgammonRenderer(
   let selectedFrom: BackgammonPointFrom | null = null;
   let prevMoveCount = -1;
   let prevWinner: BackgammonColor | null = null;
+  let lastRenderSig = "";
+  let lastBoardW = 0;
+  let lastBoardH = 0;
+  let lastBoardColor: BackgammonColor | null = null;
+  let activeTweens: CheckerTween[] = [];
 
   const boardLayer = new Container();
   const checkersLayer = new Container();
   const overlayLayer = new Container();
   const interactiveLayer = new Container();
 
+  function stepTweens(deltaMs: number): void {
+    if (activeTweens.length === 0) return;
+    const dt = Math.min(0.05, deltaMs / 1000);
+    const remaining: CheckerTween[] = [];
+    for (const tw of activeTweens) {
+      if (tw.node.destroyed) continue;
+      tw.elapsed += dt;
+      const raw = Math.min(1, tw.elapsed / tw.duration);
+      const t = easeOutCubic(raw);
+      tw.node.position.set(tw.fromX + (tw.toX - tw.fromX) * t, tw.fromY + (tw.toY - tw.fromY) * t);
+      if (raw < 1) {
+        remaining.push(tw);
+      }
+    }
+    activeTweens = remaining;
+  }
+
   const stage = await PixiStage.create({
     container: options.container,
     backgroundColor: 0x0b101d,
     signal: options.signal,
-    onResize: () => render(),
+    onResize: () => render(false),
+    onTick: (deltaMs) => stepTweens(deltaMs),
   });
   stageRef = stage;
 
@@ -175,12 +213,12 @@ export async function mountBackgammonRenderer(
     return { isTop: false, slot: index - 12 };
   }
 
-  function render(): void {
+  function render(animateLastMove = false): void {
     if (!stageRef) return;
     const w = stageRef.width;
     const h = stageRef.height;
 
-    clearContainer(boardLayer);
+    activeTweens = [];
     clearContainer(checkersLayer);
     clearContainer(overlayLayer);
     clearContainer(interactiveLayer);
@@ -211,89 +249,92 @@ export async function mountBackgammonRenderer(
     const barX = playX + halfW;
     const rightHalfX = barX + barW;
     const trayX = rightHalfX + halfW + trayGap;
-
-    // Outer walnut/mahogany cabinet frame
-    const outer = drawRoundedPanel({
-      width: boardW,
-      height: boardH,
-      radius: 18,
-      fill: 0x3b1f14,
-      stroke: 0xd97706,
-      strokeWidth: 2.2,
-    });
-    outer.position.set(bx, by);
-    boardLayer.addChild(outer);
-
-    // Left & Right emerald felt panels
-    const leftFelt = new Graphics();
-    leftFelt
-      .roundRect(playX, playY, halfW, playH, 8)
-      .fill(0x063d2d)
-      .stroke({ color: 0x0f5e46, width: 1.5 });
-    const rightFelt = new Graphics();
-    rightFelt
-      .roundRect(rightHalfX, playY, halfW, playH, 8)
-      .fill(0x063d2d)
-      .stroke({ color: 0x0f5e46, width: 1.5 });
-
-    // Center Bar
-    const barBg = new Graphics();
-    barBg.rect(barX, playY, barW, playH).fill(0x26140c).stroke({ color: 0x78350f, width: 1.5 });
-
-    // Bear-off Tray (top = opponent, bottom = mine)
-    const trayG = new Graphics();
     const trayHalfH = Math.floor((playH - 12) / 2);
-    trayG
-      .roundRect(trayX, playY, trayW, trayHalfH, 8)
-      .fill(0x1a0e0a)
-      .stroke({ color: 0x78350f, width: 1.4 });
-    trayG
-      .roundRect(trayX, playY + trayHalfH + 12, trayW, trayHalfH, 8)
-      .fill(0x1a0e0a)
-      .stroke({ color: 0xf59e0b, width: 1.5, alpha: 0.75 });
-
-    boardLayer.addChild(leftFelt, rightFelt, barBg, trayG);
 
     const slotCenterX = (slot: number): number =>
       slot < 6 ? playX + slot * colW + colW / 2 : rightHalfX + (slot - 6) * colW + colW / 2;
 
-    // Draw 24 triangular points + subtle point numbers
-    const ptsG = new Graphics();
-    for (let idx = 0; idx < 24; idx++) {
-      const { isTop, slot } = pointToVisual(idx);
-      const cx = slotCenterX(slot);
-      const x1 = cx - colW / 2 + 2;
-      const x2 = cx + colW / 2 - 2;
-      const isEven = idx % 2 === 0;
-      const fill = isEven ? 0xb45309 : 0x1e293b;
-      const stroke = isEven ? 0xf59e0b : 0x475569;
+    // Cache static cabinet & felt — only rebuild on resize or color flip (zero flicker!)
+    if (lastBoardW !== w || lastBoardH !== h || lastBoardColor !== myColor) {
+      lastBoardW = w;
+      lastBoardH = h;
+      lastBoardColor = myColor;
+      clearContainer(boardLayer);
 
-      if (isTop) {
-        ptsG
-          .poly([x1, playY + 2, x2, playY + 2, cx, playY + triH])
-          .fill({ color: fill, alpha: 0.9 })
-          .stroke({ color: stroke, width: 1, alpha: 0.65 });
-      } else {
-        ptsG
-          .poly([x1, playY + playH - 2, x2, playY + playH - 2, cx, playY + playH - triH])
-          .fill({ color: fill, alpha: 0.9 })
-          .stroke({ color: stroke, width: 1, alpha: 0.65 });
-      }
-
-      const num = new Text({
-        text: `${idx + 1}`,
-        style: new TextStyle({
-          fontFamily: "JetBrains Mono, ui-monospace, monospace",
-          fontSize: compact ? 7 : 9,
-          fontWeight: "700",
-          fill: 0x94a3b8,
-        }),
+      const outer = drawRoundedPanel({
+        width: boardW,
+        height: boardH,
+        radius: 18,
+        fill: 0x3b1f14,
+        stroke: 0xd97706,
+        strokeWidth: 2.2,
       });
-      num.anchor.set(0.5);
-      num.position.set(cx, isTop ? playY - (compact ? 4 : 7) : playY + playH + (compact ? 4 : 7));
-      boardLayer.addChild(num);
+      outer.position.set(bx, by);
+      boardLayer.addChild(outer);
+
+      const leftFelt = new Graphics();
+      leftFelt
+        .roundRect(playX, playY, halfW, playH, 8)
+        .fill(0x063d2d)
+        .stroke({ color: 0x0f5e46, width: 1.5 });
+      const rightFelt = new Graphics();
+      rightFelt
+        .roundRect(rightHalfX, playY, halfW, playH, 8)
+        .fill(0x063d2d)
+        .stroke({ color: 0x0f5e46, width: 1.5 });
+
+      const barBg = new Graphics();
+      barBg.rect(barX, playY, barW, playH).fill(0x26140c).stroke({ color: 0x78350f, width: 1.5 });
+
+      const trayG = new Graphics();
+      trayG
+        .roundRect(trayX, playY, trayW, trayHalfH, 8)
+        .fill(0x1a0e0a)
+        .stroke({ color: 0x78350f, width: 1.4 });
+      trayG
+        .roundRect(trayX, playY + trayHalfH + 12, trayW, trayHalfH, 8)
+        .fill(0x1a0e0a)
+        .stroke({ color: 0xf59e0b, width: 1.5, alpha: 0.75 });
+
+      boardLayer.addChild(leftFelt, rightFelt, barBg, trayG);
+
+      const ptsG = new Graphics();
+      for (let idx = 0; idx < 24; idx++) {
+        const { isTop, slot } = pointToVisual(idx);
+        const cx = slotCenterX(slot);
+        const x1 = cx - colW / 2 + 2;
+        const x2 = cx + colW / 2 - 2;
+        const isEven = idx % 2 === 0;
+        const fill = isEven ? 0xb45309 : 0x1e293b;
+        const stroke = isEven ? 0xf59e0b : 0x475569;
+
+        if (isTop) {
+          ptsG
+            .poly([x1, playY + 2, x2, playY + 2, cx, playY + triH])
+            .fill({ color: fill, alpha: 0.9 })
+            .stroke({ color: stroke, width: 1, alpha: 0.65 });
+        } else {
+          ptsG
+            .poly([x1, playY + playH - 2, x2, playY + playH - 2, cx, playY + playH - triH])
+            .fill({ color: fill, alpha: 0.9 })
+            .stroke({ color: stroke, width: 1, alpha: 0.65 });
+        }
+
+        const num = new Text({
+          text: `${idx + 1}`,
+          style: new TextStyle({
+            fontFamily: "JetBrains Mono, ui-monospace, monospace",
+            fontSize: compact ? 7 : 9,
+            fontWeight: "700",
+            fill: 0x94a3b8,
+          }),
+        });
+        num.anchor.set(0.5);
+        num.position.set(cx, isTop ? playY - (compact ? 4 : 7) : playY + playH + (compact ? 4 : 7));
+        boardLayer.addChild(num);
+      }
+      boardLayer.addChild(ptsG);
     }
-    boardLayer.addChild(ptsG);
 
     if (!board) {
       const waiting = new Text({
@@ -336,7 +377,28 @@ export async function mountBackgammonRenderer(
       Math.min(checkerR * 1.9, (triH - checkerR * 2) / 4),
     );
 
+    const lastAnimatedMove = animateLastMove ? activeBoard.lastMove : null;
+    const barCenterXRef = barX + barW / 2;
+    const getFromOrigin = (from: BackgammonPointFrom, moverColor: BackgammonColor) => {
+      if (from === "bar") {
+        return {
+          x: barCenterXRef,
+          y: moverColor === myColor ? playY + playH * 0.62 : playY + playH * 0.38,
+        };
+      }
+      const vis = pointToVisual(from);
+      const countAtFrom = Math.abs(activeBoard.points[from] ?? 0);
+      const k = Math.min(4, countAtFrom);
+      return {
+        x: slotCenterX(vis.slot),
+        y: vis.isTop
+          ? playY + checkerR + 4 + k * stackStep
+          : playY + playH - checkerR - 4 - k * stackStep,
+      };
+    };
+
     // Draw checkers on 24 points
+    let animatedDestChecker: Container | null = null;
     for (let idx = 0; idx < 24; idx++) {
       const val = activeBoard.points[idx] ?? 0;
       const { isTop, slot } = pointToVisual(idx);
@@ -359,8 +421,23 @@ export async function mountBackgammonRenderer(
             movable: isOuter && isMovable,
             countLabel: isOuter && count > 5 ? count : undefined,
           });
-          sprite.position.set(cx, cy);
-          checkersLayer.addChild(sprite);
+          if (isOuter && lastAnimatedMove && lastAnimatedMove.to === idx) {
+            const orig = getFromOrigin(lastAnimatedMove.from, color);
+            sprite.position.set(orig.x, orig.y);
+            activeTweens.push({
+              node: sprite,
+              fromX: orig.x,
+              fromY: orig.y,
+              toX: cx,
+              toY: cy,
+              elapsed: 0,
+              duration: 0.28,
+            });
+            animatedDestChecker = sprite;
+          } else {
+            sprite.position.set(cx, cy);
+            checkersLayer.addChild(sprite);
+          }
         }
       }
 
@@ -594,13 +671,24 @@ export async function mountBackgammonRenderer(
         overlayLayer.addChild(sprite);
       }
     }
+    if (animatedDestChecker) {
+      checkersLayer.addChild(animatedDestChecker);
+    }
   }
 
-  render();
+  render(false);
 
   return {
     updateState(nextBoard, nextColor, nextCanAct) {
-      const moved = nextBoard !== null && nextBoard.moveCount !== prevMoveCount;
+      const sig = nextBoard
+        ? `${nextBoard.moveCount}|${nextBoard.stepSeq ?? 0}|${nextBoard.turn}|${nextBoard.phase}|${nextBoard.dice?.join(",") ?? ""}|${nextBoard.remainingDice.join(",")}|${nextBoard.points.join(",")}|${nextBoard.bar.white},${nextBoard.bar.black}|${nextBoard.borneOff.white},${nextBoard.borneOff.black}|${nextColor}|${nextCanAct ? 1 : 0}`
+        : `null|${nextColor}|${nextCanAct ? 1 : 0}`;
+      if (sig === lastRenderSig) {
+        return;
+      }
+      lastRenderSig = sig;
+
+      const moved = nextBoard !== null && prevMoveCount >= 0 && nextBoard.moveCount > prevMoveCount;
       const justHit = moved && nextBoard?.lastMove?.hit === true;
       const justFinished = nextBoard !== null && nextBoard.winner !== null && prevWinner === null;
 
@@ -614,7 +702,7 @@ export async function mountBackgammonRenderer(
         selectedFrom = null;
       }
 
-      render();
+      render(moved);
 
       if (justFinished && stageRef && nextBoard?.winner) {
         if (nextBoard.winner === myColor) {
