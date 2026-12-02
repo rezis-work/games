@@ -878,9 +878,10 @@ export interface BuraMatchView {
     | "pending_invite"
     | "negotiating"
     | "playing"
+    | "game_over"
     | "finished"
     | "declined"
-    | "closed";
+    | "cancelled";
   readonly targetScore: BuraTargetScore;
   readonly isBotMatch: boolean;
   readonly botProfile: BuraBotProfile | null;

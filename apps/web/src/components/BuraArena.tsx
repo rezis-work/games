@@ -230,7 +230,7 @@ export function BuraArena() {
           }
           return cur;
         });
-        if (updated.status === "finished" || updated.status === "closed") {
+        if (updated.status === "game_over" || updated.status === "finished") {
           void refreshUser();
           void buraApi
             .leaderboard()
@@ -285,7 +285,9 @@ export function BuraArena() {
     if (
       !matchId ||
       !liveView ||
-      (activeMatchStatus !== "playing" && activeMatchStatus !== "finished")
+      (activeMatchStatus !== "playing" &&
+        activeMatchStatus !== "game_over" &&
+        activeMatchStatus !== "finished")
     ) {
       playbackRunIdRef.current += 1;
       clearPlaybackTimers();
@@ -532,7 +534,11 @@ export function BuraArena() {
     const doneTimer = window.setTimeout(() => {
       if (playbackRunIdRef.current !== runId) return;
       const latest = liveViewRef.current ?? liveView;
-      if (roundEndedSummary && activeMatchStatus !== "finished") {
+      if (
+        roundEndedSummary &&
+        activeMatchStatus !== "game_over" &&
+        activeMatchStatus !== "finished"
+      ) {
         // Pause smoothly on Round Complete Modal so the user clearly sees points & match score before dealing the next round!
         holdingForSummaryRef.current = true;
         shownRoundSummaryRef.current = {
@@ -673,7 +679,7 @@ export function BuraArena() {
       try {
         const res = await buraApi.action(activeMatch.id, action);
         setActiveMatch(res.match);
-        if (res.match.status === "finished") {
+        if (res.match.status === "game_over" || res.match.status === "finished") {
           void refreshUser();
           void buraApi
             .leaderboard()
@@ -793,13 +799,19 @@ export function BuraArena() {
         (m) =>
           m.status === "playing" ||
           m.status === "negotiating" ||
+          m.status === "game_over" ||
           (m.status === "pending_invite" && m.p1.userId === user?.id),
       ),
     [matches, user?.id],
   );
 
   const recentFinished = useMemo(
-    () => matches.filter((m) => m.status === "finished" || m.status === "closed").slice(0, 6),
+    () =>
+      matches
+        .filter(
+          (m) => m.status === "finished" || m.status === "declined" || m.status === "cancelled",
+        )
+        .slice(0, 6),
     [matches],
   );
 
@@ -844,7 +856,8 @@ export function BuraArena() {
     const boardView = displayView ?? liveView;
     const hudView = activeRoundSummary || playback ? (boardView ?? liveView) : liveView;
     const isPlaying = activeMatch.status === "playing";
-    const isFinished = activeMatch.status === "finished";
+    const isGameOver = activeMatch.status === "game_over";
+    const isFinished = isGameOver || activeMatch.status === "finished";
     const isBotMatch = activeMatch.isBotMatch;
     const botInfo = activeMatch.botProfile ? getBuraBotProfileInfo(activeMatch.botProfile) : null;
 
@@ -1173,7 +1186,29 @@ export function BuraArena() {
           </div>
         )}
 
-        {/* LIVE PLAYING / FINISHED VIEW */}
+        {/* DECLINED / CANCELLED FALLBACK */}
+        {(activeMatch.status === "declined" || activeMatch.status === "cancelled") && (
+          <div className="rounded-3xl border border-slate-800 bg-[#160b10]/90 p-6 text-center shadow-2xl">
+            <div className="text-sm font-black uppercase tracking-wider text-slate-300">
+              {activeMatch.status}
+            </div>
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveMatch(null);
+                  router.replace("/bura");
+                  void loadAll();
+                }}
+                className="cursor-pointer rounded-xl bg-amber-400 px-5 py-2.5 text-xs font-black text-slate-950 hover:bg-amber-300"
+              >
+                {t.pvp.arenaBack}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* LIVE PLAYING / GAME OVER / FINISHED VIEW */}
         {(isPlaying || isFinished) && (
           <div
             className={`grid grid-cols-1 gap-4 ${isBotMatch ? "lg:grid-cols-1" : "lg:grid-cols-4"}`}
@@ -1554,25 +1589,35 @@ export function BuraArena() {
                       )}
 
                       <div className="mt-5 flex flex-wrap justify-center gap-2.5">
-                        <button
-                          type="button"
-                          disabled={busyAction || me.rematch}
-                          onClick={() => void handleRematch()}
-                          className="cursor-pointer rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 px-5 py-2.5 text-xs font-black text-slate-950 shadow-lg transition hover:brightness-110 disabled:opacity-60"
-                        >
-                          {me.rematch
-                            ? `${t.pvp.readyWaiting} ${opp.username}...`
-                            : opp.rematch
-                              ? t.pvp.acceptRetry
-                              : t.pvp.retryRematch}
-                        </button>
+                        {isGameOver && (
+                          <button
+                            type="button"
+                            disabled={busyAction || me.rematch}
+                            onClick={() => void handleRematch()}
+                            className="cursor-pointer rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 px-5 py-2.5 text-xs font-black text-slate-950 shadow-lg transition hover:brightness-110 disabled:opacity-60"
+                          >
+                            {me.rematch
+                              ? `${t.pvp.readyWaiting} ${opp.username}...`
+                              : opp.rematch
+                                ? t.pvp.acceptRetry
+                                : t.pvp.retryRematch}
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={busyAction}
-                          onClick={() => void handleFinishRoom()}
+                          onClick={() => {
+                            if (isGameOver) {
+                              void handleFinishRoom();
+                            } else {
+                              setActiveMatch(null);
+                              router.replace("/bura");
+                              void loadAll();
+                            }
+                          }}
                           className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-bold text-slate-200 hover:bg-slate-800"
                         >
-                          {t.pvp.finishMatch}
+                          {isGameOver ? t.pvp.finishMatch : t.pvp.arenaBack}
                         </button>
                       </div>
                     </div>
