@@ -93,7 +93,7 @@ export function JokerBoardCanvas({
   return (
     <div
       ref={containerRef}
-      className="relative h-[440px] w-full touch-manipulation overflow-hidden rounded-2xl border border-purple-500/30 bg-[#090814] shadow-2xl shadow-purple-950/40 sm:h-[520px]"
+      className="relative h-[440px] w-full touch-none select-none overflow-hidden rounded-2xl border border-purple-500/30 bg-[#090814] shadow-2xl shadow-purple-950/40 sm:h-[520px]"
     />
   );
 }

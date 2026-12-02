@@ -1,5 +1,12 @@
 import { PixiStage, SoundEngine, drawRoundedPanel } from "@casino/engine";
-import { Container, Graphics, Text, TextStyle } from "pixi.js";
+import {
+  Container,
+  type FederatedPointerEvent,
+  Graphics,
+  Rectangle,
+  Text,
+  TextStyle,
+} from "pixi.js";
 import {
   JOKER_SUIT_SYMBOL,
   type JokerCard,
@@ -23,6 +30,8 @@ export interface JokerPlaybackOverlay {
   readonly activeSeat?: JokerSeat;
   readonly hiddenMyCardIds?: readonly string[];
   readonly bannerText?: string | null;
+  /** True while holding the previous hand's end-of-round state before dealing the next hand */
+  readonly hideMyHand?: boolean;
 }
 
 export interface JokerRendererOptions {
@@ -170,7 +179,7 @@ function drawJokerCardFace(
     jLabel.position.set(0, h * 0.25);
     wrap.addChild(jLabel);
 
-    if (options.dimmed) wrap.alpha = 0.6;
+    if (options.dimmed) wrap.alpha = 0.58;
     return wrap;
   }
 
@@ -335,8 +344,7 @@ function drawJokerBadge(
   return wrap;
 }
 
-interface CardFlightAnim {
-  readonly cardId: string;
+interface CardTween {
   readonly node: Container;
   readonly fromX: number;
   readonly fromY: number;
@@ -347,8 +355,26 @@ interface CardFlightAnim {
   readonly fromScale: number;
   readonly toScale: number;
   readonly fadeOut: boolean;
+  readonly fadeIn: boolean;
+  delay: number;
   elapsed: number;
   readonly duration: number;
+  readonly onStartSound?: () => void;
+  started?: boolean;
+}
+
+interface DragState {
+  readonly card: JokerCard;
+  readonly node: Container;
+  readonly homeX: number;
+  readonly homeY: number;
+  readonly homeRot: number;
+  readonly homeZIndex: number;
+  readonly startPointerX: number;
+  readonly startPointerY: number;
+  readonly dropThresholdY: number;
+  dragging: boolean;
+  overDropZone: boolean;
 }
 
 export async function mountJokerRenderer(
@@ -366,42 +392,47 @@ export async function mountJokerRenderer(
     { seat: 3, label: "Seat 4" },
   ];
   let selectedCardId: string | null = null;
-  let hoveredCardId: string | null = null;
 
-  // Animation bookkeeping
+  // Animation & deal bookkeeping
   let prevRenderedTrickIds = new Set<string>();
   let prevWinnerKey: string | null = null;
   let prevSweeping = false;
-  let activeAnims: CardFlightAnim[] = [];
-  const lastClickedCardPos = new Map<string, { x: number; y: number }>();
+  let prevDealtKey = "";
+  let prevDealtCardIds = new Set<string>();
+  let activeTweens: CardTween[] = [];
+  let dragState: DragState | null = null;
+  const lastPlayedOrigin = new Map<string, { x: number; y: number }>();
 
   const root = new Container();
   const tableLayer = new Container();
+  const dropZoneLayer = new Container();
   const seatLayer = new Container();
   const trickLayer = new Container();
   const handLayer = new Container();
+  handLayer.sortableChildren = true;
   const hudLayer = new Container();
 
-  root.addChild(tableLayer, seatLayer, trickLayer, handLayer, hudLayer);
+  root.addChild(tableLayer, dropZoneLayer, seatLayer, trickLayer, handLayer, hudLayer);
 
   let stageRef: PixiStage | null = null;
+  let dropZoneGraphic: Container | null = null;
+  let dropZoneGlowGraphic: Graphics | null = null;
 
-  const stage = await PixiStage.create({
-    container: options.container,
-    backgroundColor: 0x090814,
-    signal: options.signal,
-    onResize: () => render(),
-  });
-  stageRef = stage;
-  stage.root.addChild(root);
-
-  // Smooth 60fps flight & sweep ticker
-  const onTick = (ticker: { deltaMS: number }) => {
-    if (activeAnims.length === 0) return;
-    const dt = Math.min(0.05, ticker.deltaMS / 1000);
-    const remaining: CardFlightAnim[] = [];
-    for (const anim of activeAnims) {
+  function stepTweens(deltaMs: number) {
+    if (activeTweens.length === 0) return;
+    const dt = Math.min(0.05, deltaMs / 1000);
+    const remaining: CardTween[] = [];
+    for (const anim of activeTweens) {
       if (anim.node.destroyed) continue;
+      if (anim.delay > 0) {
+        anim.delay -= dt;
+        remaining.push(anim);
+        continue;
+      }
+      if (!anim.started) {
+        anim.started = true;
+        anim.onStartSound?.();
+      }
       anim.elapsed += dt;
       const rawT = Math.min(1, anim.elapsed / anim.duration);
       const t = anim.fadeOut ? easeInCubic(rawT) : easeOutCubic(rawT);
@@ -414,14 +445,110 @@ export async function mountJokerRenderer(
       anim.node.scale.set(sc);
       if (anim.fadeOut) {
         anim.node.alpha = Math.max(0, 1 - rawT * 1.15);
+      } else if (anim.fadeIn) {
+        anim.node.alpha = Math.min(1, rawT * 2.2);
       }
       if (rawT < 1) {
         remaining.push(anim);
       }
     }
-    activeAnims = remaining;
-  };
-  stage.app.ticker.add(onTick);
+    activeTweens = remaining;
+  }
+
+  // IMPORTANT: Register onTick directly inside PixiStage.create so AbortSignal cleanup is 100% crash-free!
+  const stage = await PixiStage.create({
+    container: options.container,
+    backgroundColor: 0x090814,
+    signal: options.signal,
+    onResize: () => render(),
+    onTick: (deltaMs) => stepTweens(deltaMs),
+  });
+  stageRef = stage;
+  stage.root.addChild(root);
+
+  // Stage-level pointer tracking for silky Drag-and-Drop (desktop mouse + mobile touch!)
+  stage.app.stage.eventMode = "static";
+
+  function setDropZoneVisual(visible: boolean, hot: boolean) {
+    if (!dropZoneGraphic) return;
+    dropZoneGraphic.visible = visible;
+    if (dropZoneGlowGraphic) {
+      dropZoneGlowGraphic.alpha = hot ? 0.95 : 0.45;
+    }
+  }
+
+  function handleStagePointerMove(e: FederatedPointerEvent) {
+    if (!dragState || dragState.node.destroyed) return;
+    const pos = e.getLocalPosition(root);
+    const dx = pos.x - dragState.startPointerX;
+    const dy = pos.y - dragState.startPointerY;
+    const dist = Math.hypot(dx, dy);
+
+    if (!dragState.dragging && dist > 10) {
+      dragState.dragging = true;
+      dragState.node.zIndex = 999;
+      // Remove any spring/deal tween targeting this node
+      activeTweens = activeTweens.filter((t) => t.node !== dragState?.node);
+    }
+
+    if (dragState.dragging) {
+      dragState.node.position.set(pos.x, pos.y - 16);
+      dragState.node.rotation = Math.max(-0.22, Math.min(0.22, dx * 0.0014));
+      const inZone = pos.y < dragState.dropThresholdY;
+      dragState.overDropZone = inZone;
+      dragState.node.scale.set(inZone ? 1.16 : 1.08);
+      setDropZoneVisual(true, inZone);
+    }
+  }
+
+  function finishDrag(e: FederatedPointerEvent) {
+    if (!dragState) return;
+    const ds = dragState;
+    dragState = null;
+    setDropZoneVisual(false, false);
+
+    if (ds.node.destroyed) return;
+    const pos = e.getLocalPosition(root);
+    const dx = pos.x - ds.startPointerX;
+    const dy = pos.y - ds.startPointerY;
+    const dist = Math.hypot(dx, dy);
+
+    const isTap = !ds.dragging && dist <= 12;
+    const isDroppedInCenter = ds.dragging && (pos.y < ds.dropThresholdY || dy < -56);
+
+    if (isTap || isDroppedInCenter) {
+      lastPlayedOrigin.set(ds.card.id, {
+        x: ds.dragging ? ds.node.x : ds.homeX,
+        y: ds.dragging ? ds.node.y : ds.homeY,
+      });
+      sound.click();
+      options.onSelectCard?.(ds.card);
+      return;
+    }
+
+    // Cancelled drag -> silky spring-back to resting slot in hand!
+    ds.node.zIndex = ds.homeZIndex;
+    activeTweens.push({
+      node: ds.node,
+      fromX: ds.node.x,
+      fromY: ds.node.y,
+      toX: ds.homeX,
+      toY: ds.homeY,
+      fromRot: ds.node.rotation,
+      toRot: ds.homeRot,
+      fromScale: ds.node.scale.x,
+      toScale: 1,
+      fadeOut: false,
+      fadeIn: false,
+      delay: 0,
+      elapsed: 0,
+      duration: 0.22,
+    });
+  }
+
+  stage.app.stage.on("pointermove", handleStagePointerMove);
+  stage.app.stage.on("pointerup", finishDrag);
+  stage.app.stage.on("pointerupoutside", finishDrag);
 
   function getSeatLabel(seat: JokerSeat): string {
     const found = seatsMeta.find((s) => s.seat === seat);
@@ -527,8 +654,11 @@ export async function mountJokerRenderer(
     const W = stageRef.width;
     const H = stageRef.height;
 
-    activeAnims = [];
+    stageRef.app.stage.hitArea = new Rectangle(0, 0, W, H);
+    dragState = null;
+    activeTweens = [];
     tableLayer.removeChildren();
+    dropZoneLayer.removeChildren();
     seatLayer.removeChildren();
     trickLayer.removeChildren();
     handLayer.removeChildren();
@@ -562,11 +692,37 @@ export async function mountJokerRenderer(
 
     const cx = W / 2;
     const cy = H * (compact ? 0.42 : 0.44);
+    const ovalRx = Math.min(W * 0.35, 220);
+    const ovalRy = Math.min(H * 0.22, 122);
     const oval = new Graphics();
-    oval.ellipse(cx, cy, Math.min(W * 0.35, 220), Math.min(H * 0.22, 122));
+    oval.ellipse(cx, cy, ovalRx, ovalRy);
     oval.fill({ color: 0x1d1338, alpha: 0.58 });
     oval.stroke({ width: 1.4, color: 0xa855f7, alpha: 0.32 });
     tableLayer.addChild(oval);
+
+    // Interactive Drag-and-Drop Zone Highlight Ring (shown while dragging a card!)
+    const dzWrap = new Container();
+    dzWrap.visible = false;
+    const dzGlow = new Graphics();
+    dzGlow.ellipse(cx, cy, ovalRx - 6, ovalRy - 6);
+    dzGlow.fill({ color: 0x10b981, alpha: 0.14 });
+    dzGlow.stroke({ width: 2.5, color: 0x34d399, alpha: 0.9 });
+    const dzText = new Text({
+      text: locale === "ka" ? "⬇ ჩამოდი აქ ⬇" : "⬇ DROP CARD HERE ⬇",
+      style: new TextStyle({
+        fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
+        fontSize: compact ? 11 : 13,
+        fontWeight: "900",
+        letterSpacing: 1.2,
+        fill: 0x6ee7b7,
+      }),
+    });
+    dzText.anchor.set(0.5);
+    dzText.position.set(cx, cy);
+    dzWrap.addChild(dzGlow, dzText);
+    dropZoneLayer.addChild(dzWrap);
+    dropZoneGraphic = dzWrap;
+    dropZoneGlowGraphic = dzGlow;
 
     if (!view) {
       const waitText = new Text({
@@ -588,7 +744,7 @@ export async function mountJokerRenderer(
     const v = view;
     const mySeat = v.mySeat;
 
-    // 2. Top-left Trump & Pulka Medallion (bilingual EN/KA!)
+    // 2. Top-left Trump & Pulka Medallion
     const medalW = compact ? 96 : 138;
     const medalH = compact ? 42 : 54;
     const medal = new Container();
@@ -665,33 +821,86 @@ export async function mountJokerRenderer(
       3: { x: rightX, y: sideY + 12 },
     };
 
-    renderSeatBadge(topSeat, cx, topY, compact, v, playback?.activeSeat);
-    const topCount = v.handCounts[topSeat];
-    if (topCount > 0) {
-      const bw = compact ? 16 : 24;
-      const bh = compact ? 24 : 36;
-      const step = Math.min(11, (compact ? 76 : 124) / Math.max(1, topCount));
-      const startX = cx - ((topCount - 1) * step) / 2;
-      for (let i = 0; i < topCount; i++) {
-        const back = drawCardBack(bw, bh);
-        back.position.set(startX + i * step, topY + (compact ? 30 : 40));
-        seatLayer.addChild(back);
+    // Detect fresh deal (new handIndex OR 3->9 card second deal on 9-card hand!)
+    const visibleMyHand = playback?.hideMyHand
+      ? []
+      : v.myHand.filter((c) => !(playback?.hiddenMyCardIds ?? []).includes(c.id));
+    const dealtKey = `${v.handIndex}:${v.myHand.length}`;
+    const isFreshDeal = !playback?.hideMyHand && dealtKey !== prevDealtKey && v.myHand.length > 0;
+    const newlyDealtIds = new Set<string>();
+    if (isFreshDeal) {
+      for (const c of visibleMyHand) {
+        if (!prevDealtCardIds.has(c.id) || v.handIndex !== Number(prevDealtKey.split(":")[0])) {
+          newlyDealtIds.add(c.id);
+        }
       }
+      prevDealtKey = dealtKey;
+      prevDealtCardIds = new Set(v.myHand.map((c) => c.id));
     }
 
-    renderSeatBadge(leftSeat, leftX, sideY - (compact ? 18 : 26), compact, v, playback?.activeSeat);
-    const leftCount = v.handCounts[leftSeat];
-    if (leftCount > 0) {
-      const bw = compact ? 15 : 22;
-      const bh = compact ? 22 : 32;
-      const step = Math.min(9, (compact ? 56 : 90) / Math.max(1, leftCount));
-      const startX = leftX - ((leftCount - 1) * step) / 2;
-      for (let i = 0; i < leftCount; i++) {
+    const renderOppFan = (
+      count: number,
+      targetX: number,
+      targetY: number,
+      bw: number,
+      bh: number,
+      maxWidth: number,
+      delayOffset: number,
+    ) => {
+      if (count <= 0) return;
+      const step = Math.min(11, maxWidth / Math.max(1, count));
+      const startX = targetX - ((count - 1) * step) / 2;
+      for (let i = 0; i < count; i++) {
         const back = drawCardBack(bw, bh);
-        back.position.set(startX + i * step, sideY + (compact ? 14 : 20));
+        const tx = startX + i * step;
+        if (isFreshDeal && newlyDealtIds.size > 0) {
+          back.position.set(cx, cy);
+          back.scale.set(0.45);
+          back.alpha = 0;
+          activeTweens.push({
+            node: back,
+            fromX: cx,
+            fromY: cy,
+            toX: tx,
+            toY: targetY,
+            fromRot: -0.3,
+            toRot: 0,
+            fromScale: 0.45,
+            toScale: 1,
+            fadeOut: false,
+            fadeIn: true,
+            delay: delayOffset + i * 0.032,
+            elapsed: 0,
+            duration: 0.26,
+          });
+        } else {
+          back.position.set(tx, targetY);
+        }
         seatLayer.addChild(back);
       }
-    }
+    };
+
+    renderSeatBadge(topSeat, cx, topY, compact, v, playback?.activeSeat);
+    renderOppFan(
+      v.handCounts[topSeat],
+      cx,
+      topY + (compact ? 30 : 40),
+      compact ? 16 : 24,
+      compact ? 24 : 36,
+      compact ? 76 : 124,
+      0.06,
+    );
+
+    renderSeatBadge(leftSeat, leftX, sideY - (compact ? 18 : 26), compact, v, playback?.activeSeat);
+    renderOppFan(
+      v.handCounts[leftSeat],
+      leftX,
+      sideY + (compact ? 14 : 20),
+      compact ? 15 : 22,
+      compact ? 22 : 32,
+      compact ? 56 : 90,
+      0.03,
+    );
 
     renderSeatBadge(
       rightSeat,
@@ -701,23 +910,19 @@ export async function mountJokerRenderer(
       v,
       playback?.activeSeat,
     );
-    const rightCount = v.handCounts[rightSeat];
-    if (rightCount > 0) {
-      const bw = compact ? 15 : 22;
-      const bh = compact ? 22 : 32;
-      const step = Math.min(9, (compact ? 56 : 90) / Math.max(1, rightCount));
-      const startX = rightX - ((rightCount - 1) * step) / 2;
-      for (let i = 0; i < rightCount; i++) {
-        const back = drawCardBack(bw, bh);
-        back.position.set(startX + i * step, sideY + (compact ? 14 : 20));
-        seatLayer.addChild(back);
-      }
-    }
+    renderOppFan(
+      v.handCounts[rightSeat],
+      rightX,
+      sideY + (compact ? 14 : 20),
+      compact ? 15 : 22,
+      compact ? 22 : 32,
+      compact ? 56 : 90,
+      0.09,
+    );
 
     // Bottom (My Seat) status pill above hand
     renderSeatBadge(mySeat, cx, handY - (compact ? 68 : 82), compact, v, playback?.activeSeat);
 
-    // Optional speech callout (e.g. "Bid 2", "პასი", "კოზირი ♥")
     if (playback?.callout) {
       const rp = relPos(playback.callout.seat, mySeat);
       const pos =
@@ -732,7 +937,6 @@ export async function mountJokerRenderer(
     }
 
     // 4. Center Trick Cards with Smooth Flight & Sweep-to-Winner Animations!
-    // NOTE: When idle (no playback overlay), ONLY show active `v.currentTrick` — NEVER stale cards from previous round!
     const activePlays = playback ? playback.trickPlays : v.currentTrick;
     const winnerSeat = playback?.trickWinnerSeat ?? null;
     const sweeping = Boolean(playback?.sweepingToWinner && winnerSeat !== null);
@@ -777,11 +981,9 @@ export async function mountJokerRenderer(
       const isNewCard = !prevRenderedTrickIds.has(play.card.id);
 
       if (sweeping && winnerPos) {
-        // Sweep all 4 cards together smoothly toward winner's seat & fade out!
         cardWrap.position.set(targetX, targetY);
         cardWrap.rotation = slot.rot;
-        activeAnims.push({
-          cardId: play.card.id,
+        activeTweens.push({
           node: cardWrap,
           fromX: targetX,
           fromY: targetY,
@@ -792,33 +994,35 @@ export async function mountJokerRenderer(
           fromScale: isWinnerCard ? 1.07 : 1,
           toScale: 0.42,
           fadeOut: true,
+          fadeIn: false,
+          delay: 0,
           elapsed: 0,
           duration: 0.34,
         });
       } else if (isNewCard) {
-        // Silky drop / flight from the playing seat's hand into center!
         const origin =
-          rp === 0 && lastClickedCardPos.has(play.card.id)
-            ? lastClickedCardPos.get(play.card.id)!
+          rp === 0 && lastPlayedOrigin.has(play.card.id)
+            ? lastPlayedOrigin.get(play.card.id)!
             : seatAnchor[rp];
         cardWrap.position.set(origin.x, origin.y);
-        cardWrap.scale.set(rp === 0 ? 1.18 : 0.72);
-        activeAnims.push({
-          cardId: play.card.id,
+        cardWrap.scale.set(rp === 0 ? 1.15 : 0.72);
+        activeTweens.push({
           node: cardWrap,
           fromX: origin.x,
           fromY: origin.y,
           toX: targetX,
           toY: targetY,
-          fromRot: rp === 0 ? 0.14 : rp === 1 ? -0.45 : rp === 3 ? 0.45 : -0.2,
+          fromRot: rp === 0 ? 0.1 : rp === 1 ? -0.42 : rp === 3 ? 0.42 : -0.18,
           toRot: slot.rot,
-          fromScale: rp === 0 ? 1.18 : 0.72,
+          fromScale: rp === 0 ? 1.15 : 0.72,
           toScale: isWinnerCard ? 1.07 : 1,
           fadeOut: false,
+          fadeIn: false,
+          delay: 0,
           elapsed: 0,
-          duration: 0.3,
+          duration: 0.28,
+          onStartSound: () => sound.cardFlip(),
         });
-        sound.cardFlip();
       } else {
         cardWrap.position.set(targetX, targetY);
         cardWrap.rotation = slot.rot;
@@ -893,25 +1097,26 @@ export async function mountJokerRenderer(
     prevWinnerKey = winnerKey;
     prevSweeping = sweeping;
 
-    // 5. My Fanned Hand (Bottom) — Larger, Easy-Tap Mobile Cards!
-    const hiddenIds = new Set(playback?.hiddenMyCardIds ?? []);
-    const hand = v.myHand.filter((c) => !hiddenIds.has(c.id));
+    // 5. My Fanned Hand (Bottom) — Staggered Dealing Animation + Drag-and-Drop + Zero-Flicker Hover!
     const legalSet = new Set(v.legalCardIds);
     const isPlayPhase = !playback && v.phase === "playing" && v.activeSeat === mySeat && canAct;
 
-    if (hand.length > 0) {
+    if (visibleMyHand.length > 0) {
       const cardW = compact ? Math.min(68, Math.max(50, (W - 22) / 5.4)) : 80;
       const cardH = Math.round(cardW * 1.42);
       const maxSpread = W - pad * 2 - cardW - (compact ? 10 : 56);
       const step =
-        hand.length <= 1 ? 0 : Math.min(cardW * 0.78, maxSpread / Math.max(1, hand.length - 1));
-      const startX = cx - ((hand.length - 1) * step) / 2;
+        visibleMyHand.length <= 1
+          ? 0
+          : Math.min(cardW * 0.78, maxSpread / Math.max(1, visibleMyHand.length - 1));
+      const startX = cx - ((visibleMyHand.length - 1) * step) / 2;
+      const dropThresholdY = handY - cardH * 0.58;
 
-      hand.forEach((card, idx) => {
+      let dealIdx = 0;
+      visibleMyHand.forEach((card, idx) => {
         const playable = isPlayPhase && legalSet.has(card.id);
         const isSelected = selectedCardId === card.id;
-        const isHovered = hoveredCardId === card.id;
-        const lift = isSelected ? 22 : isHovered && playable ? 16 : playable ? 8 : 0;
+        const baseLift = isSelected ? 22 : playable ? 8 : 0;
 
         const node = drawJokerCardFace(card, cardW, cardH, {
           isTrump: !card.isJoker && v.trumpSuit !== null && card.suit === v.trumpSuit,
@@ -920,32 +1125,77 @@ export async function mountJokerRenderer(
           dimmed: isPlayPhase && !playable,
         });
 
-        const norm = hand.length <= 1 ? 0 : (idx / (hand.length - 1) - 0.5) * 2;
+        const norm = visibleMyHand.length <= 1 ? 0 : (idx / (visibleMyHand.length - 1) - 0.5) * 2;
         const arcY = Math.abs(norm) * (compact ? 6 : 10);
-        const px = startX + idx * step;
-        const py = handY + arcY - lift;
-        node.position.set(px, py);
-        node.rotation = norm * (compact ? 0.05 : 0.07);
+        const homeX = startX + idx * step;
+        const homeY = handY + arcY - baseLift;
+        const homeRot = norm * (compact ? 0.05 : 0.07);
+        node.zIndex = idx;
+
+        if (newlyDealtIds.has(card.id)) {
+          // Cool staggered dealing flight from center deck into fanned hand!
+          node.position.set(cx, cy);
+          node.scale.set(0.45);
+          node.alpha = 0;
+          const myDelay = dealIdx * 0.055;
+          dealIdx += 1;
+          activeTweens.push({
+            node,
+            fromX: cx,
+            fromY: cy,
+            toX: homeX,
+            toY: homeY,
+            fromRot: -0.35,
+            toRot: homeRot,
+            fromScale: 0.45,
+            toScale: 1,
+            fadeOut: false,
+            fadeIn: true,
+            delay: myDelay,
+            elapsed: 0,
+            duration: 0.3,
+            onStartSound: () => sound.cardFlip(),
+          });
+        } else {
+          node.position.set(homeX, homeY);
+          node.rotation = homeRot;
+        }
 
         if (playable) {
           node.eventMode = "static";
-          node.cursor = "pointer";
+          node.cursor = "grab";
+
+          // Zero-flicker hover lift (mutates transform directly — NO full-board re-render!)
           node.on("pointerover", () => {
-            if (hoveredCardId !== card.id) {
-              hoveredCardId = card.id;
-              render();
-            }
+            if (dragState) return;
+            node.y = homeY - 12;
+            node.scale.set(1.04);
+            node.zIndex = 100 + idx;
           });
           node.on("pointerout", () => {
-            if (hoveredCardId === card.id) {
-              hoveredCardId = null;
-              render();
-            }
+            if (dragState?.node === node) return;
+            node.y = homeY;
+            node.scale.set(1);
+            node.zIndex = idx;
           });
-          node.on("pointertap", () => {
-            lastClickedCardPos.set(card.id, { x: px, y: py });
-            sound.click();
-            options.onSelectCard?.(card);
+
+          // Press down starts tap-or-drag interaction!
+          node.on("pointerdown", (e: FederatedPointerEvent) => {
+            e.stopPropagation();
+            const pos = e.getLocalPosition(root);
+            dragState = {
+              card,
+              node,
+              homeX,
+              homeY,
+              homeRot,
+              homeZIndex: idx,
+              startPointerX: pos.x,
+              startPointerY: pos.y,
+              dropThresholdY,
+              dragging: false,
+              overDropZone: false,
+            };
           });
         }
         handLayer.addChild(node);
@@ -970,7 +1220,6 @@ export async function mountJokerRenderer(
         locale = nextLocale;
       }
       if (nextView && view && nextView.handIndex !== view.handIndex) {
-        // Fresh hand -> reset previous trick tracking cleanly
         prevRenderedTrickIds = new Set<string>();
         prevWinnerKey = null;
         prevSweeping = false;
@@ -986,7 +1235,6 @@ export async function mountJokerRenderer(
       sound.setMuted(muted);
     },
     destroy() {
-      stage.app.ticker.remove(onTick);
       stage.destroy();
     },
   };
