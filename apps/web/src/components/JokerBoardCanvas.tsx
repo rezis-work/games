@@ -1,7 +1,11 @@
 "use client";
 
 import type { JokerCard, JokerPlayerView } from "@casino/game-joker/logic";
-import type { JokerRendererHandle, JokerSeatMeta } from "@casino/game-joker/renderer";
+import type {
+  JokerPlaybackOverlay,
+  JokerRendererHandle,
+  JokerSeatMeta,
+} from "@casino/game-joker/renderer";
 import { useEffect, useRef } from "react";
 
 interface JokerBoardCanvasProps {
@@ -9,6 +13,8 @@ interface JokerBoardCanvasProps {
   readonly canAct: boolean;
   readonly seats: JokerSeatMeta[];
   readonly selectedCardId?: string | null;
+  readonly playback?: JokerPlaybackOverlay | null;
+  readonly locale?: "en" | "ka";
   readonly muted: boolean;
   readonly onSelectCard: (card: JokerCard) => void;
 }
@@ -18,6 +24,8 @@ export function JokerBoardCanvas({
   canAct,
   seats,
   selectedCardId = null,
+  playback = null,
+  locale = "en",
   muted,
   onSelectCard,
 }: JokerBoardCanvasProps) {
@@ -26,8 +34,8 @@ export function JokerBoardCanvas({
   const onSelectRef = useRef(onSelectCard);
   onSelectRef.current = onSelectCard;
 
-  const latestRef = useRef({ view, canAct, seats, selectedCardId, muted });
-  latestRef.current = { view, canAct, seats, selectedCardId, muted };
+  const latestRef = useRef({ view, canAct, seats, selectedCardId, playback, locale, muted });
+  latestRef.current = { view, canAct, seats, selectedCardId, playback, locale, muted };
 
   useEffect(() => {
     const el = containerRef.current;
@@ -56,6 +64,8 @@ export function JokerBoardCanvas({
           latestRef.current.canAct,
           latestRef.current.seats,
           latestRef.current.selectedCardId,
+          latestRef.current.playback,
+          latestRef.current.locale,
         );
       } catch (err) {
         if (!ac.signal.aborted) {
@@ -73,8 +83,8 @@ export function JokerBoardCanvas({
   }, []);
 
   useEffect(() => {
-    handleRef.current?.updateState(view, canAct, seats, selectedCardId);
-  }, [view, canAct, seats, selectedCardId]);
+    handleRef.current?.updateState(view, canAct, seats, selectedCardId, playback, locale);
+  }, [view, canAct, seats, selectedCardId, playback, locale]);
 
   useEffect(() => {
     handleRef.current?.setMuted(muted);
@@ -83,7 +93,7 @@ export function JokerBoardCanvas({
   return (
     <div
       ref={containerRef}
-      className="relative h-[420px] w-full overflow-hidden rounded-2xl border border-purple-500/30 bg-[#090814] shadow-2xl shadow-purple-950/40 sm:h-[510px]"
+      className="relative h-[440px] w-full touch-manipulation overflow-hidden rounded-2xl border border-purple-500/30 bg-[#090814] shadow-2xl shadow-purple-950/40 sm:h-[520px]"
     />
   );
 }

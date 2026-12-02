@@ -14,15 +14,18 @@ import {
   JOKER_SUITS,
   JOKER_SUIT_SYMBOL,
   type JokerCard,
+  type JokerHandRow,
   type JokerPlayMode,
-  type JokerSeat,
+  type JokerPulkaSummary,
+  type JokerReplayEvent,
   type JokerSuit,
   type JokerVariant,
   type KhishtiMode,
 } from "@casino/game-joker/logic";
+import type { JokerPlaybackOverlay } from "@casino/game-joker/renderer";
 import { type MinorUnits, formatMoney } from "@casino/game-sdk";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCasino } from "./CasinoProvider";
 import { GameIcon } from "./GameIcon";
 import { JokerBoardCanvas } from "./JokerBoardCanvas";
@@ -43,7 +46,7 @@ const SUIT_COLOR_CLASS: Record<JokerSuit, string> = {
 export function JokerArena() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const {
     user,
     balance,
@@ -76,11 +79,31 @@ export function JokerArena() {
   const [autoFillBots, setAutoFillBots] = useState(true);
   const [customStakeInput, setCustomStakeInput] = useState("50");
 
-  // Live Joker card modal state
+  // Live Joker card modal & sequential playback state
   const [pendingJokerCard, setPendingJokerCard] = useState<JokerCard | null>(null);
   const [jokerModeChoice, setJokerModeChoice] = useState<JokerPlayMode>("high");
   const [jokerSuitChoice, setJokerSuitChoice] = useState<JokerSuit>("spades");
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [fastSpeed, setFastSpeed] = useState(false);
+  const [playbackOverlay, setPlaybackOverlay] = useState<JokerPlaybackOverlay | null>(null);
+  const [roundSummary, setRoundSummary] = useState<{
+    row: JokerHandRow;
+    pulkaSummary: JokerPulkaSummary | null;
+  } | null>(null);
+
+  const playbackTimersRef = useRef<number[]>([]);
+  const seenTurnRef = useRef<{ matchId: string; turn: number }>({ matchId: "", turn: -1 });
+  const fastSpeedRef = useRef(fastSpeed);
+  fastSpeedRef.current = fastSpeed;
+
+  const clearPlayback = useCallback(() => {
+    for (const id of playbackTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    playbackTimersRef.current = [];
+    setPlaybackOverlay(null);
+    setRoundSummary(null);
+  }, []);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -182,6 +205,166 @@ export function JokerArena() {
       setPendingJokerCard(null);
     }
   }, [activeTurnKey]);
+
+  // Sequential Animated Playback Director for Bot/Opponent Bids, Card Drops, Trick Sweeps & Round Summaries
+  const activeMatchId = activeMatch?.id ?? "";
+  const activeView = activeMatch?.view ?? null;
+  const activeSeats = activeMatch?.seats ?? null;
+  const activeStatus = activeMatch?.status ?? "";
+  useEffect(() => {
+    if (!activeMatchId || !activeView || !activeSeats || activeStatus === "lobby") {
+      clearPlayback();
+      return;
+    }
+
+    if (seenTurnRef.current.matchId !== activeMatchId) {
+      seenTurnRef.current = { matchId: activeMatchId, turn: activeView.turnNumber };
+      clearPlayback();
+      return;
+    }
+
+    const prevTurn = seenTurnRef.current.turn;
+    if (activeView.turnNumber <= prevTurn) return;
+    seenTurnRef.current.turn = activeView.turnNumber;
+
+    const events: JokerReplayEvent[] = (activeView.recentActions ?? []).filter(
+      (e) => e.turnNumber > prevTurn,
+    );
+    if (events.length === 0) return;
+
+    // Clear prior queue before scheduling the new sequence
+    for (const id of playbackTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    playbackTimersRef.current = [];
+
+    const mult = fastSpeedRef.current ? 0.52 : 1;
+    const seatName = (seatIdx: number) =>
+      (activeSeats[seatIdx]?.username ?? `P${seatIdx + 1}`).replace(" Bot", "");
+    const cardLabel = (c: JokerCard) =>
+      c.isJoker ? `🃏 6${JOKER_SUIT_SYMBOL[c.suit]}` : `${c.rank}${JOKER_SUIT_SYMBOL[c.suit]}`;
+
+    let offsetMs = 0;
+    const scheduleAt = (ms: number, fn: () => void) => {
+      const id = window.setTimeout(fn, ms);
+      playbackTimersRef.current.push(id);
+    };
+
+    for (const ev of events) {
+      if (ev.type === "trump") {
+        const text = ev.trumpSuit
+          ? formatTemplate(t.joker.trumpCallout, { s: JOKER_SUIT_SYMBOL[ev.trumpSuit] })
+          : t.joker.noTrumpCallout;
+        scheduleAt(offsetMs, () => {
+          setRoundSummary(null);
+          setPlaybackOverlay({
+            trickPlays: [],
+            activeSeat: ev.seat,
+            callout: { seat: ev.seat, text },
+          });
+        });
+        offsetMs += Math.round(560 * mult);
+      } else if (ev.type === "bid") {
+        const text =
+          ev.bid === 0
+            ? t.joker.passCallout
+            : formatTemplate(t.joker.bidCallout, { n: String(ev.bid) });
+        scheduleAt(offsetMs, () => {
+          setRoundSummary(null);
+          setPlaybackOverlay({
+            trickPlays: [],
+            activeSeat: ev.seat,
+            callout: { seat: ev.seat, text },
+          });
+        });
+        offsetMs += Math.round(480 * mult);
+      } else if (ev.type === "play") {
+        if (ev.trickWinner === undefined) {
+          const bannerText = formatTemplate(t.joker.playedCardBanner, {
+            name: seatName(ev.play.seat),
+            card: cardLabel(ev.play.card),
+          });
+          scheduleAt(offsetMs, () => {
+            setRoundSummary(null);
+            setPlaybackOverlay({
+              trickPlays: ev.trickAfter,
+              activeSeat: ev.play.seat,
+              bannerText,
+            });
+          });
+          offsetMs += Math.round(620 * mult);
+        } else {
+          // 4th card completes trick: 1) Land + Golden Winner Burst -> 2) Sweep cards to winner -> 3) Clean Table!
+          const winner = ev.trickWinner;
+          const winnerBanner = formatTemplate(t.joker.wonTrickBanner, {
+            name: seatName(winner),
+            n: String(ev.trickNumber),
+          });
+          scheduleAt(offsetMs, () => {
+            setRoundSummary(null);
+            setPlaybackOverlay({
+              trickPlays: ev.trickAfter,
+              trickWinnerSeat: winner,
+              sweepingToWinner: false,
+              activeSeat: winner,
+              bannerText: winnerBanner,
+            });
+          });
+          offsetMs += Math.round(980 * mult);
+
+          scheduleAt(offsetMs, () => {
+            setPlaybackOverlay({
+              trickPlays: ev.trickAfter,
+              trickWinnerSeat: winner,
+              sweepingToWinner: true,
+              activeSeat: winner,
+            });
+          });
+          offsetMs += Math.round(400 * mult);
+
+          // Clean empty table!
+          scheduleAt(offsetMs, () => {
+            setPlaybackOverlay({ trickPlays: [], activeSeat: winner });
+          });
+          offsetMs += Math.round(220 * mult);
+
+          // If this trick ended the entire hand/round, show a clean Round Summary Card on top of the fresh empty table!
+          if (ev.handCompleted) {
+            const finishedRow = activeView.history.find((r) => r.handIndex === ev.handIndex);
+            if (finishedRow) {
+              const nextHandRowExists = activeView.handIndex > finishedRow.handIndex;
+              const pulkaSum =
+                activeView.pulkaSummaries.find((p) => p.pulkaIndex === finishedRow.pulkaIndex) ??
+                null;
+              const isPulkaEnd =
+                pulkaSum !== null &&
+                activeView.history
+                  .filter((r) => r.pulkaIndex === finishedRow.pulkaIndex)
+                  .slice(-1)[0]?.handIndex === finishedRow.handIndex;
+
+              scheduleAt(offsetMs, () => {
+                setPlaybackOverlay({ trickPlays: [] });
+                setRoundSummary({
+                  row: finishedRow,
+                  pulkaSummary: isPulkaEnd ? pulkaSum : null,
+                });
+              });
+              offsetMs += Math.round((nextHandRowExists ? 2400 : 1800) * mult);
+              scheduleAt(offsetMs, () => {
+                setRoundSummary(null);
+              });
+            }
+          }
+        }
+      }
+    }
+
+    scheduleAt(offsetMs, () => {
+      setPlaybackOverlay(null);
+    });
+  }, [activeMatchId, activeView, activeSeats, activeStatus, clearPlayback, t]);
+
+  useEffect(() => clearPlayback, [clearPlayback]);
 
   const openMatch = (m: JokerMatchView) => {
     setActiveMatch(m);
@@ -354,10 +537,18 @@ export function JokerArena() {
     });
   };
 
+  const inLiveMobileTable = Boolean(
+    tab === "arena" && activeMatch && activeMatch.status !== "lobby",
+  );
+
   return (
-    <div className="mx-auto max-w-[1380px] px-3 py-4 sm:px-6 sm:py-6">
-      {/* Header Strip */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-purple-500/25 bg-gradient-to-r from-[#16102b] via-[#11162b] to-[#0f172a] p-4 shadow-xl">
+    <div className="mx-auto max-w-[1380px] px-2.5 py-2.5 sm:px-6 sm:py-6">
+      {/* Header Strip (hidden on mobile during active match so the entire table fits cleanly on screen!) */}
+      <div
+        className={`${
+          inLiveMobileTable ? "hidden lg:flex" : "flex"
+        } mb-4 flex-wrap items-center justify-between gap-3 rounded-2xl border border-purple-500/25 bg-gradient-to-r from-[#16102b] via-[#11162b] to-[#0f172a] p-4 shadow-xl`}
+      >
         <div className="flex items-center gap-3">
           <GameIcon slug="joker" className="h-11 w-11 shrink-0 sm:h-12 sm:w-12" />
           <div>
@@ -445,43 +636,61 @@ export function JokerArena() {
         activeMatch ? (
           /* ======================== ACTIVE TABLE VIEW ======================== */
           <div className="space-y-4">
-            {/* Back & Match Meta Header */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/70 px-3.5 py-2.5">
-              <div className="flex flex-wrap items-center gap-2">
+            {/* Back & Match Meta Header (ultra-compact on mobile!) */}
+            <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-slate-800 bg-slate-900/80 px-2.5 py-2 sm:px-3.5 sm:py-2.5">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   onClick={leaveActiveView}
-                  className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-bold text-slate-200 hover:bg-slate-700"
+                  className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] font-bold text-slate-200 hover:bg-slate-700 sm:px-2.5 sm:text-xs"
                 >
                   {t.joker.backToTable}
                 </button>
-                <span className="rounded-lg bg-purple-500/20 px-2.5 py-1 text-xs font-black text-purple-200">
+                <span className="rounded-lg bg-purple-500/20 px-2 py-1 text-[11px] font-black text-purple-200 sm:px-2.5 sm:text-xs">
                   {activeMatch.variant === "nines"
                     ? t.joker.modeNinesShort
                     : t.joker.modeStandardShort}
                 </span>
-                <span className="rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-bold text-amber-300">
+                <span className="hidden rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-bold text-amber-300 sm:inline">
                   {activeMatch.khishtiMode === "per_trick"
                     ? t.joker.khishtiPerTrickShort
                     : t.joker.khishtiFixedShort}
                 </span>
-                <span className="rounded-lg bg-emerald-500/15 px-2.5 py-1 font-mono text-xs font-black text-emerald-300">
+                <span className="rounded-lg bg-emerald-500/15 px-2 py-1 font-mono text-[11px] font-black text-emerald-300 sm:px-2.5 sm:text-xs">
                   {activeMatch.isPracticeMode
-                    ? t.joker.practiceBadge
-                    : formatTemplate(t.joker.paidPotBadge, {
-                        pot: formatMoney(
-                          activeMatch.escrowPot > 0 ? activeMatch.escrowPot : projectedPot,
-                        ),
-                      })}
+                    ? "$0"
+                    : formatMoney(activeMatch.escrowPot > 0 ? activeMatch.escrowPot : projectedPot)}
                 </span>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                {activeMatch.status === "playing" && (
+                  <button
+                    type="button"
+                    onClick={() => setFastSpeed((f) => !f)}
+                    className={`cursor-pointer rounded-lg border px-2 py-1 text-[11px] font-black transition sm:px-2.5 ${
+                      fastSpeed
+                        ? "border-amber-400/50 bg-amber-500/20 text-amber-200"
+                        : "border-slate-700 bg-slate-800 text-slate-300 hover:text-white"
+                    }`}
+                  >
+                    {fastSpeed ? t.joker.speedFast : t.joker.speedNormal}
+                  </button>
+                )}
+                {(playbackOverlay || roundSummary) && (
+                  <button
+                    type="button"
+                    onClick={clearPlayback}
+                    className="cursor-pointer rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-2 py-1 text-[11px] font-black text-emerald-200 hover:bg-emerald-500/30"
+                  >
+                    {t.joker.skipAnim}
+                  </button>
+                )}
                 {activeMatch.view && (
                   <button
                     type="button"
                     onClick={() => setMobileSheetOpen((v) => !v)}
-                    className="cursor-pointer rounded-lg border border-purple-400/40 bg-purple-500/20 px-3 py-1.5 text-xs font-black text-purple-200 lg:hidden"
+                    className="cursor-pointer rounded-lg border border-purple-400/40 bg-purple-500/20 px-2.5 py-1 text-[11px] font-black text-purple-200 lg:hidden"
                   >
                     {mobileSheetOpen ? t.joker.hideSheet : t.joker.showSheet}
                   </button>
@@ -491,7 +700,7 @@ export function JokerArena() {
                     type="button"
                     disabled={busy}
                     onClick={() => void runMatchAction(() => jokerApi.forfeit(activeMatch.id))}
-                    className="cursor-pointer rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-rose-300 hover:bg-rose-500/25 disabled:opacity-50"
+                    className="cursor-pointer rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-bold text-rose-300 hover:bg-rose-500/25 disabled:opacity-50 sm:text-xs"
                   >
                     {t.joker.forfeit}
                   </button>
@@ -840,279 +1049,171 @@ export function JokerArena() {
               /* ======================== PLAYING & GAME OVER ======================== */
               <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
                 {/* Left / Main Table & Controls */}
-                <div className="space-y-3">
+                <div className="space-y-2.5 sm:space-y-3">
                   {activeMatch.view && (
-                    <JokerBoardCanvas
-                      view={activeMatch.view}
-                      canAct={
-                        activeMatch.status === "playing" &&
-                        activeMatch.view.activeSeat === activeMatch.view.mySeat &&
-                        !busy
-                      }
-                      seats={seatMetas}
-                      selectedCardId={pendingJokerCard?.id ?? null}
-                      muted={muted}
-                      onSelectCard={handleSelectCard}
-                    />
-                  )}
+                    <div className="relative">
+                      <JokerBoardCanvas
+                        view={activeMatch.view}
+                        canAct={
+                          activeMatch.status === "playing" &&
+                          activeMatch.view.activeSeat === activeMatch.view.mySeat &&
+                          !busy &&
+                          !playbackOverlay &&
+                          !roundSummary
+                        }
+                        seats={seatMetas}
+                        selectedCardId={pendingJokerCard?.id ?? null}
+                        playback={playbackOverlay}
+                        locale={locale}
+                        muted={muted}
+                        onSelectCard={handleSelectCard}
+                      />
 
-                  {/* Event Ticker */}
-                  {activeMatch.view?.lastEvent && (
-                    <div className="rounded-xl border border-slate-800 bg-slate-900/80 px-3.5 py-2 text-xs font-medium text-slate-300">
-                      🃏 {activeMatch.view.lastEvent}
+                      {/* Sleek Round Complete Summary Overlay (Fresh Clean Table Behind!) */}
+                      {roundSummary && (
+                        <div className="absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-slate-950/75 p-4 backdrop-blur-sm">
+                          <div className="w-full max-w-sm space-y-3 rounded-2xl border border-amber-400/50 bg-[#121029]/95 p-4 shadow-2xl">
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <div className="text-[10px] font-black uppercase tracking-widest text-amber-300">
+                                  {roundSummary.pulkaSummary
+                                    ? `★ ${formatTemplate(t.joker.pulkaComplete, { p: String(roundSummary.row.pulkaIndex + 1) })}`
+                                    : formatTemplate(t.joker.roundComplete, {
+                                        n: String(roundSummary.row.handIndex + 1),
+                                      })}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={clearPlayback}
+                                className="cursor-pointer rounded-lg bg-purple-500 px-3 py-1 text-xs font-black text-white hover:bg-purple-400"
+                              >
+                                {t.joker.nextHandBtn}
+                              </button>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              {activeMatch.seats.map((s) => {
+                                const b = roundSummary.row.bids[s.seat]!;
+                                const tk = roundSummary.row.taken[s.seat]!;
+                                const sc = roundSummary.row.scores[s.seat]!;
+                                const isExact = b === tk;
+                                const isKhishti = tk < b;
+                                const hasPrem = roundSummary.pulkaSummary?.hasPremium[s.seat];
+                                return (
+                                  <div
+                                    key={s.seat}
+                                    className={`rounded-xl border p-2.5 ${
+                                      hasPrem
+                                        ? "border-amber-400/60 bg-amber-500/15"
+                                        : isExact
+                                          ? "border-emerald-500/40 bg-emerald-500/10"
+                                          : isKhishti
+                                            ? "border-rose-500/40 bg-rose-500/10"
+                                            : "border-slate-700 bg-slate-900/80"
+                                    }`}
+                                  >
+                                    <div className="truncate text-[11px] font-black text-white">
+                                      {s.type === "bot" ? "🤖 " : ""}
+                                      {s.username.replace(" Bot", "")}
+                                    </div>
+                                    <div className="mt-0.5 flex items-baseline justify-between font-mono">
+                                      <span className="text-[10px] text-slate-300">
+                                        {tk}/{b} •{" "}
+                                        {isExact
+                                          ? t.joker.exactTag
+                                          : isKhishti
+                                            ? t.joker.khishtiTag
+                                            : t.joker.overTag}
+                                      </span>
+                                      <span
+                                        className={`text-sm font-black ${
+                                          sc >= 0 ? "text-emerald-300" : "text-rose-400"
+                                        }`}
+                                      >
+                                        {sc > 0 ? `+${sc}` : sc}
+                                      </span>
+                                    </div>
+                                    {hasPrem && (
+                                      <div className="mt-0.5 text-[10px] font-black text-amber-300">
+                                        {t.joker.sheetPremiumBadge} +
+                                        {roundSummary.pulkaSummary?.premiumBonus[s.seat]}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
 
+                  {/* Live Playback Progress Bar (zero layout shift while animations run) */}
+                  {activeMatch.status === "playing" &&
+                    activeMatch.view &&
+                    playbackOverlay &&
+                    !roundSummary && (
+                      <div className="flex items-center justify-between gap-2 rounded-2xl border border-purple-500/30 bg-[#11162a] px-3.5 py-2.5 text-xs font-bold text-purple-200 shadow-lg">
+                        <span className="truncate">
+                          ✨ {playbackOverlay.bannerText ?? playbackOverlay.callout?.text ?? "..."}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={clearPlayback}
+                          className="shrink-0 cursor-pointer rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-black text-emerald-200 hover:bg-emerald-500/25"
+                        >
+                          {t.joker.skipAnim}
+                        </button>
+                      </div>
+                    )}
+
                   {/* Contextual Phase Action Panel */}
-                  {activeMatch.status === "playing" && activeMatch.view && (
-                    <div className="rounded-2xl border border-purple-500/30 bg-[#11162a] p-4 shadow-xl">
-                      {/* 1. Calling Trump Phase (9-card hands, first 3 cards dealt) */}
-                      {activeMatch.view.phase === "calling_trump" ? (
-                        activeMatch.view.activeSeat === activeMatch.view.mySeat ? (
-                          <div className="space-y-3">
-                            <div>
-                              <div className="text-sm font-black text-amber-300">
-                                👑 {t.joker.chooseTrumpTitle}
+                  {activeMatch.status === "playing" &&
+                    activeMatch.view &&
+                    !playbackOverlay &&
+                    !roundSummary && (
+                      <div className="rounded-2xl border border-purple-500/30 bg-[#11162a] p-3 shadow-xl sm:p-4">
+                        {/* 1. Calling Trump Phase (9-card hands, first 3 cards dealt) */}
+                        {activeMatch.view.phase === "calling_trump" ? (
+                          activeMatch.view.activeSeat === activeMatch.view.mySeat ? (
+                            <div className="space-y-3">
+                              <div>
+                                <div className="text-sm font-black text-amber-300">
+                                  👑 {t.joker.chooseTrumpTitle}
+                                </div>
+                                <p className="text-xs text-slate-400">{t.joker.chooseTrumpSub}</p>
                               </div>
-                              <p className="text-xs text-slate-400">{t.joker.chooseTrumpSub}</p>
-                            </div>
-                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                              {JOKER_SUITS.map((suit) => (
+                              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                                {JOKER_SUITS.map((suit) => (
+                                  <button
+                                    key={suit}
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void runMatchAction(() =>
+                                        jokerApi.callTrump(activeMatch.id, suit),
+                                      )
+                                    }
+                                    className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 py-3 text-lg font-black transition hover:border-amber-400 hover:bg-slate-800"
+                                  >
+                                    <span className={SUIT_COLOR_CLASS[suit]}>
+                                      {JOKER_SUIT_SYMBOL[suit]}
+                                    </span>
+                                  </button>
+                                ))}
                                 <button
-                                  key={suit}
                                   type="button"
                                   disabled={busy}
                                   onClick={() =>
                                     void runMatchAction(() =>
-                                      jokerApi.callTrump(activeMatch.id, suit),
+                                      jokerApi.callTrump(activeMatch.id, null),
                                     )
                                   }
-                                  className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 py-3 text-lg font-black transition hover:border-amber-400 hover:bg-slate-800"
+                                  className="col-span-2 cursor-pointer rounded-xl border border-purple-400/50 bg-purple-500/20 px-3 py-3 text-xs font-black text-purple-200 hover:bg-purple-500/30 sm:col-span-1"
                                 >
-                                  <span className={SUIT_COLOR_CLASS[suit]}>
-                                    {JOKER_SUIT_SYMBOL[suit]}
-                                  </span>
+                                  {t.joker.noTrump}
                                 </button>
-                              ))}
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() =>
-                                  void runMatchAction(() =>
-                                    jokerApi.callTrump(activeMatch.id, null),
-                                  )
-                                }
-                                className="col-span-2 cursor-pointer rounded-xl border border-purple-400/50 bg-purple-500/20 px-3 py-3 text-xs font-black text-purple-200 hover:bg-purple-500/30 sm:col-span-1"
-                              >
-                                {t.joker.noTrump}
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="text-center text-xs font-bold text-slate-300">
-                            ⏳{" "}
-                            {formatTemplate(t.joker.waitingFor, {
-                              name:
-                                activeMatch.seats[activeMatch.view.activeSeat]?.username ??
-                                "Player",
-                            })}
-                          </div>
-                        )
-                      ) : activeMatch.view.phase === "bidding" ? (
-                        /* 2. Bidding ("წერა") Phase with Golden Rule Dealer Restriction */
-                        activeMatch.view.activeSeat === activeMatch.view.mySeat ? (
-                          <div className="space-y-3">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="text-sm font-black text-amber-300">
-                                ✍️ {t.joker.biddingTitle} ({activeMatch.view.cardsDealt}c)
-                              </div>
-                              {activeMatch.view.forbiddenDealerBid !== null && (
-                                <span className="rounded-lg border border-rose-400/50 bg-rose-500/15 px-2.5 py-1 text-xs font-black text-rose-300">
-                                  🚫{" "}
-                                  {formatTemplate(t.joker.dealerRuleWarning, {
-                                    n: String(activeMatch.view.forbiddenDealerBid),
-                                  })}
-                                </span>
-                              )}
-                            </div>
-                            <div className="flex flex-wrap gap-2">
-                              {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-                                .filter((bidVal) => bidVal <= (activeMatch.view?.cardsDealt ?? 0))
-                                .map((bidVal) => {
-                                  const isForbidden =
-                                    activeMatch.view?.forbiddenDealerBid === bidVal;
-                                  return (
-                                    <button
-                                      key={`bid-${bidVal}`}
-                                      type="button"
-                                      disabled={busy || isForbidden}
-                                      onClick={() =>
-                                        void runMatchAction(() =>
-                                          jokerApi.bid(activeMatch.id, bidVal),
-                                        )
-                                      }
-                                      className={`min-w-[52px] cursor-pointer rounded-xl px-3.5 py-2.5 text-sm font-black transition ${
-                                        isForbidden
-                                          ? "cursor-not-allowed border border-rose-500/40 bg-rose-950/40 text-rose-400/60 line-through"
-                                          : bidVal === 0
-                                            ? "border border-slate-600 bg-slate-800 text-slate-100 hover:border-amber-400"
-                                            : "border border-purple-400/40 bg-purple-500/20 text-white hover:bg-purple-500"
-                                      }`}
-                                    >
-                                      {bidVal === 0 ? t.joker.passZero : bidVal}
-                                    </button>
-                                  );
-                                })}
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="text-center text-xs font-bold text-slate-300">
-                            ⏳{" "}
-                            {formatTemplate(t.joker.waitingFor, {
-                              name:
-                                activeMatch.seats[activeMatch.view.activeSeat]?.username ??
-                                "Player",
-                            })}
-                          </div>
-                        )
-                      ) : activeMatch.view.phase === "playing" ? (
-                        /* 3. Trick Playing Phase + Joker High/Low Modal + Accessible Card Strip */
-                        <div className="space-y-3">
-                          {pendingJokerCard ? (
-                            <section className="space-y-3 rounded-xl border border-fuchsia-400/50 bg-purple-950/50 p-4">
-                              <div className="flex items-center justify-between">
-                                <div className="text-sm font-black text-amber-300">
-                                  🃏 {t.joker.jokerModalTitle} (
-                                  {pendingJokerCard.suit === "spades" ? "6♠" : "6♣"})
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => setPendingJokerCard(null)}
-                                  className="cursor-pointer text-xs font-bold text-slate-400 hover:text-white"
-                                >
-                                  {t.joker.cancel}
-                                </button>
-                              </div>
-
-                              {/* High vs Low Choice */}
-                              <div className="grid gap-2 sm:grid-cols-2">
-                                <button
-                                  type="button"
-                                  onClick={() => setJokerModeChoice("high")}
-                                  className={`cursor-pointer rounded-xl border p-3 text-left transition ${
-                                    jokerModeChoice === "high"
-                                      ? "border-amber-400 bg-amber-500/20 text-white"
-                                      : "border-slate-700 bg-slate-900/70 text-slate-300"
-                                  }`}
-                                >
-                                  <div className="text-xs font-black text-amber-300">
-                                    ▲{" "}
-                                    {activeMatch.view.currentTrick.length === 0
-                                      ? t.joker.jokerLeadHigh
-                                      : t.joker.jokerFollowHigh}
-                                  </div>
-                                  <div className="mt-0.5 text-[11px] text-slate-300">
-                                    {activeMatch.view.currentTrick.length === 0
-                                      ? t.joker.jokerLeadHighSub
-                                      : t.joker.jokerFollowHighSub}
-                                  </div>
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() => setJokerModeChoice("low")}
-                                  className={`cursor-pointer rounded-xl border p-3 text-left transition ${
-                                    jokerModeChoice === "low"
-                                      ? "border-sky-400 bg-sky-500/20 text-white"
-                                      : "border-slate-700 bg-slate-900/70 text-slate-300"
-                                  }`}
-                                >
-                                  <div className="text-xs font-black text-sky-300">
-                                    ▼{" "}
-                                    {activeMatch.view.currentTrick.length === 0
-                                      ? t.joker.jokerLeadLow
-                                      : t.joker.jokerFollowLow}
-                                  </div>
-                                  <div className="mt-0.5 text-[11px] text-slate-300">
-                                    {activeMatch.view.currentTrick.length === 0
-                                      ? t.joker.jokerLeadLowSub
-                                      : t.joker.jokerFollowLowSub}
-                                  </div>
-                                </button>
-                              </div>
-
-                              {/* Declared Suit Selector (only when leading a trick) */}
-                              {activeMatch.view.currentTrick.length === 0 && (
-                                <div>
-                                  <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-300">
-                                    {t.joker.declareSuit}
-                                  </div>
-                                  <div className="grid grid-cols-4 gap-2">
-                                    {JOKER_SUITS.map((suit) => (
-                                      <button
-                                        key={suit}
-                                        type="button"
-                                        onClick={() => setJokerSuitChoice(suit)}
-                                        className={`cursor-pointer rounded-xl border py-2 text-lg font-black transition ${
-                                          jokerSuitChoice === suit
-                                            ? "border-amber-400 bg-amber-500/25"
-                                            : "border-slate-700 bg-slate-900/80 hover:border-slate-500"
-                                        }`}
-                                      >
-                                        <span className={SUIT_COLOR_CLASS[suit]}>
-                                          {JOKER_SUIT_SYMBOL[suit]}
-                                        </span>
-                                      </button>
-                                    ))}
-                                  </div>
-                                </div>
-                              )}
-
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={handleConfirmJokerPlay}
-                                className="w-full cursor-pointer rounded-xl bg-gradient-to-r from-fuchsia-500 to-amber-400 py-2.5 text-xs font-black text-slate-950 shadow-lg hover:brightness-110"
-                              >
-                                🃏 {t.joker.confirmJoker}
-                              </button>
-                            </section>
-                          ) : activeMatch.view.activeSeat === activeMatch.view.mySeat ? (
-                            <div className="space-y-2.5">
-                              <div className="text-xs font-black text-emerald-300">
-                                ⚡ {t.joker.playingTurn}
-                              </div>
-                              {/* Fast accessible card tap buttons (great on mobile & keyboard) */}
-                              <div className="flex flex-wrap gap-1.5">
-                                {activeMatch.view.myHand.map((card) => {
-                                  const legal = activeMatch.view?.legalCardIds.includes(card.id);
-                                  return (
-                                    <button
-                                      key={card.id}
-                                      type="button"
-                                      disabled={busy || !legal}
-                                      onClick={() => handleSelectCard(card)}
-                                      className={`cursor-pointer rounded-lg border px-2.5 py-1.5 font-mono text-xs font-black transition ${
-                                        card.isJoker
-                                          ? legal
-                                            ? "border-fuchsia-400 bg-purple-900/80 text-amber-300 hover:bg-purple-800"
-                                            : "border-slate-800 bg-slate-900/40 text-slate-600 opacity-40"
-                                          : legal
-                                            ? "border-emerald-400/60 bg-slate-900 text-white hover:bg-emerald-500/20"
-                                            : "cursor-not-allowed border-slate-800 bg-slate-950/60 text-slate-600 opacity-45"
-                                      }`}
-                                    >
-                                      {card.isJoker ? (
-                                        `🃏 6${JOKER_SUIT_SYMBOL[card.suit]}`
-                                      ) : (
-                                        <span className={SUIT_COLOR_CLASS[card.suit]}>
-                                          {card.rank}
-                                          {JOKER_SUIT_SYMBOL[card.suit]}
-                                        </span>
-                                      )}
-                                    </button>
-                                  );
-                                })}
                               </div>
                             </div>
                           ) : (
@@ -1124,11 +1225,184 @@ export function JokerArena() {
                                   "Player",
                               })}
                             </div>
-                          )}
-                        </div>
-                      ) : null}
-                    </div>
-                  )}
+                          )
+                        ) : activeMatch.view.phase === "bidding" ? (
+                          /* 2. Bidding ("წერა") Phase with Golden Rule Dealer Restriction */
+                          activeMatch.view.activeSeat === activeMatch.view.mySeat ? (
+                            <div className="space-y-3">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="text-sm font-black text-amber-300">
+                                  ✍️ {t.joker.biddingTitle} ({activeMatch.view.cardsDealt}c)
+                                </div>
+                                {activeMatch.view.forbiddenDealerBid !== null && (
+                                  <span className="rounded-lg border border-rose-400/50 bg-rose-500/15 px-2.5 py-1 text-xs font-black text-rose-300">
+                                    🚫{" "}
+                                    {formatTemplate(t.joker.dealerRuleWarning, {
+                                      n: String(activeMatch.view.forbiddenDealerBid),
+                                    })}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+                                  .filter((bidVal) => bidVal <= (activeMatch.view?.cardsDealt ?? 0))
+                                  .map((bidVal) => {
+                                    const isForbidden =
+                                      activeMatch.view?.forbiddenDealerBid === bidVal;
+                                    return (
+                                      <button
+                                        key={`bid-${bidVal}`}
+                                        type="button"
+                                        disabled={busy || isForbidden}
+                                        onClick={() =>
+                                          void runMatchAction(() =>
+                                            jokerApi.bid(activeMatch.id, bidVal),
+                                          )
+                                        }
+                                        className={`min-w-[52px] cursor-pointer rounded-xl px-3.5 py-2.5 text-sm font-black transition ${
+                                          isForbidden
+                                            ? "cursor-not-allowed border border-rose-500/40 bg-rose-950/40 text-rose-400/60 line-through"
+                                            : bidVal === 0
+                                              ? "border border-slate-600 bg-slate-800 text-slate-100 hover:border-amber-400"
+                                              : "border border-purple-400/40 bg-purple-500/20 text-white hover:bg-purple-500"
+                                        }`}
+                                      >
+                                        {bidVal === 0 ? t.joker.passZero : bidVal}
+                                      </button>
+                                    );
+                                  })}
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="text-center text-xs font-bold text-slate-300">
+                              ⏳{" "}
+                              {formatTemplate(t.joker.waitingFor, {
+                                name:
+                                  activeMatch.seats[activeMatch.view.activeSeat]?.username ??
+                                  "Player",
+                              })}
+                            </div>
+                          )
+                        ) : activeMatch.view.phase === "playing" ? (
+                          /* 3. Trick Playing Phase + Joker High/Low Modal + Accessible Card Strip */
+                          <div className="space-y-3">
+                            {pendingJokerCard ? (
+                              <section className="space-y-3 rounded-xl border border-fuchsia-400/50 bg-purple-950/50 p-4">
+                                <div className="flex items-center justify-between">
+                                  <div className="text-sm font-black text-amber-300">
+                                    🃏 {t.joker.jokerModalTitle} (
+                                    {pendingJokerCard.suit === "spades" ? "6♠" : "6♣"})
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPendingJokerCard(null)}
+                                    className="cursor-pointer text-xs font-bold text-slate-400 hover:text-white"
+                                  >
+                                    {t.joker.cancel}
+                                  </button>
+                                </div>
+
+                                {/* High vs Low Choice */}
+                                <div className="grid gap-2 sm:grid-cols-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setJokerModeChoice("high")}
+                                    className={`cursor-pointer rounded-xl border p-3 text-left transition ${
+                                      jokerModeChoice === "high"
+                                        ? "border-amber-400 bg-amber-500/20 text-white"
+                                        : "border-slate-700 bg-slate-900/70 text-slate-300"
+                                    }`}
+                                  >
+                                    <div className="text-xs font-black text-amber-300">
+                                      ▲{" "}
+                                      {activeMatch.view.currentTrick.length === 0
+                                        ? t.joker.jokerLeadHigh
+                                        : t.joker.jokerFollowHigh}
+                                    </div>
+                                    <div className="mt-0.5 text-[11px] text-slate-300">
+                                      {activeMatch.view.currentTrick.length === 0
+                                        ? t.joker.jokerLeadHighSub
+                                        : t.joker.jokerFollowHighSub}
+                                    </div>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => setJokerModeChoice("low")}
+                                    className={`cursor-pointer rounded-xl border p-3 text-left transition ${
+                                      jokerModeChoice === "low"
+                                        ? "border-sky-400 bg-sky-500/20 text-white"
+                                        : "border-slate-700 bg-slate-900/70 text-slate-300"
+                                    }`}
+                                  >
+                                    <div className="text-xs font-black text-sky-300">
+                                      ▼{" "}
+                                      {activeMatch.view.currentTrick.length === 0
+                                        ? t.joker.jokerLeadLow
+                                        : t.joker.jokerFollowLow}
+                                    </div>
+                                    <div className="mt-0.5 text-[11px] text-slate-300">
+                                      {activeMatch.view.currentTrick.length === 0
+                                        ? t.joker.jokerLeadLowSub
+                                        : t.joker.jokerFollowLowSub}
+                                    </div>
+                                  </button>
+                                </div>
+
+                                {/* Declared Suit Selector (only when leading a trick) */}
+                                {activeMatch.view.currentTrick.length === 0 && (
+                                  <div>
+                                    <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                                      {t.joker.declareSuit}
+                                    </div>
+                                    <div className="grid grid-cols-4 gap-2">
+                                      {JOKER_SUITS.map((suit) => (
+                                        <button
+                                          key={suit}
+                                          type="button"
+                                          onClick={() => setJokerSuitChoice(suit)}
+                                          className={`cursor-pointer rounded-xl border py-2 text-lg font-black transition ${
+                                            jokerSuitChoice === suit
+                                              ? "border-amber-400 bg-amber-500/25"
+                                              : "border-slate-700 bg-slate-900/80 hover:border-slate-500"
+                                          }`}
+                                        >
+                                          <span className={SUIT_COLOR_CLASS[suit]}>
+                                            {JOKER_SUIT_SYMBOL[suit]}
+                                          </span>
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={handleConfirmJokerPlay}
+                                  className="w-full cursor-pointer rounded-xl bg-gradient-to-r from-fuchsia-500 to-amber-400 py-2.5 text-xs font-black text-slate-950 shadow-lg hover:brightness-110"
+                                >
+                                  🃏 {t.joker.confirmJoker}
+                                </button>
+                              </section>
+                            ) : activeMatch.view.activeSeat === activeMatch.view.mySeat ? (
+                              <div className="flex items-center justify-between gap-2 text-xs font-black text-emerald-300">
+                                <span>👆 {t.joker.playingTurn}</span>
+                              </div>
+                            ) : (
+                              <div className="text-center text-xs font-bold text-slate-300">
+                                ⏳{" "}
+                                {formatTemplate(t.joker.waitingFor, {
+                                  name:
+                                    activeMatch.seats[activeMatch.view.activeSeat]?.username ??
+                                    "Player",
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        ) : null}
+                      </div>
+                    )}
 
                   {/* Post-Game Podium (game_over / finished) */}
                   {(activeMatch.status === "game_over" || activeMatch.status === "finished") &&

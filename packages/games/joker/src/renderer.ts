@@ -15,6 +15,16 @@ export interface JokerSeatMeta {
   isBot?: boolean;
 }
 
+export interface JokerPlaybackOverlay {
+  readonly trickPlays: JokerTrickPlay[];
+  readonly trickWinnerSeat?: JokerSeat | null;
+  readonly sweepingToWinner?: boolean;
+  readonly callout?: { readonly seat: JokerSeat; readonly text: string } | null;
+  readonly activeSeat?: JokerSeat;
+  readonly hiddenMyCardIds?: readonly string[];
+  readonly bannerText?: string | null;
+}
+
 export interface JokerRendererOptions {
   readonly container: HTMLElement;
   readonly onSelectCard?: (card: JokerCard) => void;
@@ -27,6 +37,8 @@ export interface JokerRendererHandle {
     canAct: boolean,
     seats?: JokerSeatMeta[],
     selectedCardId?: string | null,
+    playback?: JokerPlaybackOverlay | null,
+    locale?: "en" | "ka",
   ): void;
   setMuted(muted: boolean): void;
   destroy(): void;
@@ -34,6 +46,16 @@ export interface JokerRendererHandle {
 
 function isRedSuit(suit: JokerSuit): boolean {
   return suit === "hearts" || suit === "diamonds";
+}
+
+function easeOutCubic(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return 1 - (1 - c) ** 3;
+}
+
+function easeInCubic(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * c;
 }
 
 function drawJokerCardFace(
@@ -49,11 +71,11 @@ function drawJokerCardFace(
   },
 ): Container {
   const wrap = new Container();
-  const radius = Math.max(7, w * 0.11);
+  const radius = Math.max(7, w * 0.12);
 
   const shadow = new Graphics();
   shadow.roundRect(-w / 2 + 3, -h / 2 + 5, w, h, radius);
-  shadow.fill({ color: 0x000000, alpha: 0.45 });
+  shadow.fill({ color: 0x000000, alpha: 0.48 });
   wrap.addChild(shadow);
 
   if (options.selected || options.winnerGlow || options.playable) {
@@ -61,60 +83,66 @@ function drawJokerCardFace(
     const glowColor = options.winnerGlow
       ? 0xfbbf24
       : options.selected
-        ? 0xc084fc
+        ? 0xe879f9
         : card.isJoker
-          ? 0xa855f7
+          ? 0xc084fc
           : options.isTrump
             ? 0xf59e0b
             : 0x34d399;
-    glow.roundRect(-w / 2 - 3, -h / 2 - 3, w + 6, h + 6, radius + 2);
+    const padGlow = options.winnerGlow ? 5 : 3;
+    glow.roundRect(
+      -w / 2 - padGlow,
+      -h / 2 - padGlow,
+      w + padGlow * 2,
+      h + padGlow * 2,
+      radius + 3,
+    );
     glow.fill({
       color: glowColor,
-      alpha: options.selected || options.winnerGlow ? 0.52 : 0.28,
+      alpha: options.winnerGlow ? 0.62 : options.selected ? 0.52 : 0.3,
     });
     wrap.addChild(glow);
   }
 
   if (card.isJoker) {
-    // Special royal amethyst & gold Joker card
     const body = new Graphics();
     body.roundRect(-w / 2, -h / 2, w, h, radius);
     body.fill({ color: 0x1e1038 });
     body.stroke({
-      width: options.selected ? 3 : options.playable ? 2.4 : 1.8,
-      color: options.selected ? 0xfbbf24 : 0xd946ef,
+      width: options.selected || options.winnerGlow ? 3 : options.playable ? 2.4 : 1.8,
+      color: options.selected || options.winnerGlow ? 0xfbbf24 : 0xd946ef,
     });
     wrap.addChild(body);
 
     const inner = new Graphics();
     inner.roundRect(-w / 2 + 4, -h / 2 + 4, w - 8, h - 8, Math.max(4, radius - 3));
-    inner.fill({ color: 0x2e1065, alpha: 0.65 });
-    inner.stroke({ width: 1.2, color: 0xfbbf24, alpha: 0.72 });
+    inner.fill({ color: 0x2e1065, alpha: 0.68 });
+    inner.stroke({ width: 1.2, color: 0xfbbf24, alpha: 0.78 });
     wrap.addChild(inner);
 
     const cornerText = new Text({
       text: "★",
       style: new TextStyle({
         fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-        fontSize: Math.max(12, Math.round(w * 0.22)),
+        fontSize: Math.max(12, Math.round(w * 0.23)),
         fontWeight: "900",
         fill: 0xfbbf24,
       }),
     });
-    cornerText.position.set(-w / 2 + 6, -h / 2 + 4);
+    cornerText.position.set(-w / 2 + 5, -h / 2 + 3);
     wrap.addChild(cornerText);
 
     const subSuit = new Text({
       text: `6${JOKER_SUIT_SYMBOL[card.suit]}`,
       style: new TextStyle({
         fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-        fontSize: Math.max(9, Math.round(w * 0.14)),
+        fontSize: Math.max(9.5, Math.round(w * 0.15)),
         fontWeight: "800",
         fill: 0xe9d5ff,
       }),
     });
     subSuit.anchor.set(1, 0);
-    subSuit.position.set(w / 2 - 5, -h / 2 + 5);
+    subSuit.position.set(w / 2 - 5, -h / 2 + 4);
     wrap.addChild(subSuit);
 
     const crown = new Text({
@@ -139,27 +167,24 @@ function drawJokerCardFace(
       }),
     });
     jLabel.anchor.set(0.5);
-    jLabel.position.set(0, h * 0.24);
+    jLabel.position.set(0, h * 0.25);
     wrap.addChild(jLabel);
 
-    if (options.dimmed) {
-      wrap.alpha = 0.65;
-    }
+    if (options.dimmed) wrap.alpha = 0.6;
     return wrap;
   }
 
-  // Standard 6-A card face
   const body = new Graphics();
   body.roundRect(-w / 2, -h / 2, w, h, radius);
   body.fill({ color: options.isTrump ? 0xfffbeb : 0xfdfcf8 });
   body.stroke({
-    width: options.selected ? 3 : options.playable || options.winnerGlow ? 2.2 : 1.2,
+    width: options.selected || options.winnerGlow ? 3 : options.playable ? 2.4 : 1.2,
     color: options.winnerGlow
       ? 0xf59e0b
       : options.selected
         ? 0xa855f7
         : options.playable
-          ? 0x34d399
+          ? 0x10b981
           : options.isTrump
             ? 0xd97706
             : 0xcbd5e1,
@@ -168,7 +193,7 @@ function drawJokerCardFace(
 
   if (options.isTrump) {
     const inner = new Graphics();
-    inner.roundRect(-w / 2 + 4, -h / 2 + 4, w - 8, h - 8, Math.max(4, radius - 3));
+    inner.roundRect(-w / 2 + 3.5, -h / 2 + 3.5, w - 7, h - 7, Math.max(4, radius - 3));
     inner.stroke({ width: 1, color: 0xf59e0b, alpha: 0.45 });
     wrap.addChild(inner);
   }
@@ -176,7 +201,7 @@ function drawJokerCardFace(
   const inkColor = isRedSuit(card.suit) ? 0xdc2626 : 0x0f172a;
   const suitSym = JOKER_SUIT_SYMBOL[card.suit];
 
-  const rankFont = Math.max(11, Math.round(w * 0.23));
+  const rankFont = Math.max(12, Math.round(w * 0.25));
   const rankText = new Text({
     text: card.rank,
     style: new TextStyle({
@@ -186,32 +211,32 @@ function drawJokerCardFace(
       fill: inkColor,
     }),
   });
-  rankText.position.set(-w / 2 + 5, -h / 2 + 4);
+  rankText.position.set(-w / 2 + 5, -h / 2 + 3);
   wrap.addChild(rankText);
 
   const cornerSuit = new Text({
     text: suitSym,
     style: new TextStyle({
       fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-      fontSize: Math.max(10, Math.round(w * 0.2)),
+      fontSize: Math.max(11, Math.round(w * 0.21)),
       fontWeight: "700",
       fill: inkColor,
     }),
   });
-  cornerSuit.position.set(-w / 2 + 5, -h / 2 + 4 + rankFont);
+  cornerSuit.position.set(-w / 2 + 5, -h / 2 + 3 + rankFont);
   wrap.addChild(cornerSuit);
 
   const centerSuit = new Text({
     text: suitSym,
     style: new TextStyle({
       fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-      fontSize: Math.max(20, Math.round(w * 0.44)),
+      fontSize: Math.max(21, Math.round(w * 0.45)),
       fontWeight: "800",
       fill: inkColor,
     }),
   });
   centerSuit.anchor.set(0.5);
-  centerSuit.position.set(0, 4);
+  centerSuit.position.set(0, 5);
   wrap.addChild(centerSuit);
 
   if (options.isTrump) {
@@ -219,13 +244,13 @@ function drawJokerCardFace(
       text: "★",
       style: new TextStyle({
         fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-        fontSize: Math.max(9, Math.round(w * 0.16)),
+        fontSize: Math.max(9.5, Math.round(w * 0.16)),
         fontWeight: "900",
         fill: 0xd97706,
       }),
     });
     badge.anchor.set(1, 0);
-    badge.position.set(w / 2 - 4, -h / 2 + 4);
+    badge.position.set(w / 2 - 4, -h / 2 + 3);
     wrap.addChild(badge);
   }
 
@@ -233,7 +258,7 @@ function drawJokerCardFace(
     text: card.rank,
     style: new TextStyle({
       fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-      fontSize: Math.max(10, Math.round(w * 0.18)),
+      fontSize: Math.max(10, Math.round(w * 0.19)),
       fontWeight: "900",
       fill: inkColor,
     }),
@@ -243,10 +268,7 @@ function drawJokerCardFace(
   bottomRank.position.set(w / 2 - 10, h / 2 - 11);
   wrap.addChild(bottomRank);
 
-  if (options.dimmed) {
-    wrap.alpha = 0.62;
-  }
-
+  if (options.dimmed) wrap.alpha = 0.56;
   return wrap;
 }
 
@@ -262,13 +284,13 @@ function drawCardBack(w: number, h: number): Container {
   const body = new Graphics();
   body.roundRect(-w / 2, -h / 2, w, h, radius);
   body.fill({ color: 0x1e1338 });
-  body.stroke({ width: 1.5, color: 0xd4af37, alpha: 0.8 });
+  body.stroke({ width: 1.4, color: 0xd4af37, alpha: 0.8 });
   wrap.addChild(body);
 
   const inner = new Graphics();
-  inner.roundRect(-w / 2 + 3.5, -h / 2 + 3.5, w - 7, h - 7, Math.max(2, radius - 3));
+  inner.roundRect(-w / 2 + 3, -h / 2 + 3, w - 6, h - 6, Math.max(2, radius - 2));
   inner.fill({ color: 0x2d1b54 });
-  inner.stroke({ width: 0.9, color: 0xc084fc, alpha: 0.38 });
+  inner.stroke({ width: 0.8, color: 0xc084fc, alpha: 0.38 });
   wrap.addChild(inner);
 
   const d = Math.min(w, h) * 0.2;
@@ -280,20 +302,17 @@ function drawCardBack(w: number, h: number): Container {
   return wrap;
 }
 
-function drawJokerBadge(play: JokerTrickPlay, cardW: number): Container | null {
+function drawJokerBadge(
+  play: JokerTrickPlay,
+  cardW: number,
+  locale: "en" | "ka",
+): Container | null {
   if (!play.card.isJoker || !play.jokerMode) return null;
   const wrap = new Container();
   const isHigh = play.jokerMode === "high";
   const suitSym = play.declaredSuit ? ` ${JOKER_SUIT_SYMBOL[play.declaredSuit]}` : "";
-  const label = `${isHigh ? "▲" : "▼"} ${isHigh ? "HIGH" : "LOW"}${suitSym}`;
-
-  const pillW = Math.max(cardW + 6, 62);
-  const pillH = 18;
-  const bg = new Graphics();
-  bg.roundRect(-pillW / 2, -pillH / 2, pillW, pillH, 9);
-  bg.fill({ color: isHigh ? 0x581c87 : 0x1e293b, alpha: 0.95 });
-  bg.stroke({ width: 1.2, color: isHigh ? 0xfbbf24 : 0x94a3b8 });
-  wrap.addChild(bg);
+  const modeWord = locale === "ka" ? (isHigh ? "მაღალი" : "დაბალი") : isHigh ? "HIGH" : "LOW";
+  const label = `${isHigh ? "▲" : "▼"} ${modeWord}${suitSym}`;
 
   const txt = new Text({
     text: label,
@@ -305,8 +324,31 @@ function drawJokerBadge(play: JokerTrickPlay, cardW: number): Container | null {
     }),
   });
   txt.anchor.set(0.5);
-  wrap.addChild(txt);
+
+  const pillW = Math.max(cardW + 8, txt.width + 14);
+  const pillH = 18;
+  const bg = new Graphics();
+  bg.roundRect(-pillW / 2, -pillH / 2, pillW, pillH, 9);
+  bg.fill({ color: isHigh ? 0x581c87 : 0x1e293b, alpha: 0.96 });
+  bg.stroke({ width: 1.2, color: isHigh ? 0xfbbf24 : 0x94a3b8 });
+  wrap.addChild(bg, txt);
   return wrap;
+}
+
+interface CardFlightAnim {
+  readonly cardId: string;
+  readonly node: Container;
+  readonly fromX: number;
+  readonly fromY: number;
+  readonly toX: number;
+  readonly toY: number;
+  readonly fromRot: number;
+  readonly toRot: number;
+  readonly fromScale: number;
+  readonly toScale: number;
+  readonly fadeOut: boolean;
+  elapsed: number;
+  readonly duration: number;
 }
 
 export async function mountJokerRenderer(
@@ -315,6 +357,8 @@ export async function mountJokerRenderer(
   const sound = new SoundEngine();
   let view: JokerPlayerView | null = null;
   let canAct = false;
+  let locale: "en" | "ka" = "en";
+  let playback: JokerPlaybackOverlay | null = null;
   let seatsMeta: JokerSeatMeta[] = [
     { seat: 0, label: "Seat 1" },
     { seat: 1, label: "Seat 2" },
@@ -323,8 +367,13 @@ export async function mountJokerRenderer(
   ];
   let selectedCardId: string | null = null;
   let hoveredCardId: string | null = null;
-  let prevTurnNumber = -1;
-  let prevTrickCount = 0;
+
+  // Animation bookkeeping
+  let prevRenderedTrickIds = new Set<string>();
+  let prevWinnerKey: string | null = null;
+  let prevSweeping = false;
+  let activeAnims: CardFlightAnim[] = [];
+  const lastClickedCardPos = new Map<string, { x: number; y: number }>();
 
   const root = new Container();
   const tableLayer = new Container();
@@ -346,14 +395,42 @@ export async function mountJokerRenderer(
   stageRef = stage;
   stage.root.addChild(root);
 
+  // Smooth 60fps flight & sweep ticker
+  const onTick = (ticker: { deltaMS: number }) => {
+    if (activeAnims.length === 0) return;
+    const dt = Math.min(0.05, ticker.deltaMS / 1000);
+    const remaining: CardFlightAnim[] = [];
+    for (const anim of activeAnims) {
+      if (anim.node.destroyed) continue;
+      anim.elapsed += dt;
+      const rawT = Math.min(1, anim.elapsed / anim.duration);
+      const t = anim.fadeOut ? easeInCubic(rawT) : easeOutCubic(rawT);
+      anim.node.position.set(
+        anim.fromX + (anim.toX - anim.fromX) * t,
+        anim.fromY + (anim.toY - anim.fromY) * t,
+      );
+      anim.node.rotation = anim.fromRot + (anim.toRot - anim.fromRot) * t;
+      const sc = anim.fromScale + (anim.toScale - anim.fromScale) * t;
+      anim.node.scale.set(sc);
+      if (anim.fadeOut) {
+        anim.node.alpha = Math.max(0, 1 - rawT * 1.15);
+      }
+      if (rawT < 1) {
+        remaining.push(anim);
+      }
+    }
+    activeAnims = remaining;
+  };
+  stage.app.ticker.add(onTick);
+
   function getSeatLabel(seat: JokerSeat): string {
     const found = seatsMeta.find((s) => s.seat === seat);
     if (!found) return `P${seat + 1}`;
-    const trimmed = found.label.length > 11 ? `${found.label.slice(0, 10)}…` : found.label;
+    const clean = found.label.replace(" Bot", "");
+    const trimmed = clean.length > 10 ? `${clean.slice(0, 9)}…` : clean;
     return found.isBot ? `🤖 ${trimmed}` : trimmed;
   }
 
-  /** Relative seat offset from bottom (0=bottom/me, 1=left, 2=top, 3=right) */
   function relPos(seat: JokerSeat, mySeat: JokerSeat): 0 | 1 | 2 | 3 {
     return ((seat - mySeat + 4) % 4) as 0 | 1 | 2 | 3;
   }
@@ -364,23 +441,25 @@ export async function mountJokerRenderer(
     y: number,
     compact: boolean,
     currentView: JokerPlayerView,
+    activeSeatOverride?: JokerSeat,
   ) {
-    const isActive = currentView.phase !== "finished" && currentView.activeSeat === seat;
+    const effectiveActive = activeSeatOverride ?? currentView.activeSeat;
+    const isActive = currentView.phase !== "finished" && effectiveActive === seat;
     const isDealer = currentView.dealer === seat;
     const bid = currentView.bids[seat];
     const taken = currentView.tricksTaken[seat];
     const total = currentView.totals[seat];
 
-    const badgeW = compact ? 104 : 138;
-    const badgeH = compact ? 44 : 50;
+    const badgeW = compact ? 98 : 138;
+    const badgeH = compact ? 40 : 48;
     const wrap = new Container();
     wrap.position.set(x, y);
 
     const bg = new Graphics();
-    bg.roundRect(-badgeW / 2, -badgeH / 2, badgeW, badgeH, 12);
-    bg.fill({ color: isActive ? 0x2e1065 : 0x0f172a, alpha: 0.92 });
+    bg.roundRect(-badgeW / 2, -badgeH / 2, badgeW, badgeH, 11);
+    bg.fill({ color: isActive ? 0x3b0764 : 0x0f172a, alpha: 0.94 });
     bg.stroke({
-      width: isActive ? 2.2 : 1.2,
+      width: isActive ? 2.4 : 1.1,
       color: isActive ? 0xfbbf24 : 0x475569,
     });
     wrap.addChild(bg);
@@ -389,21 +468,21 @@ export async function mountJokerRenderer(
       text: `${getSeatLabel(seat)}${isDealer ? " [D]" : ""}`,
       style: new TextStyle({
         fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-        fontSize: compact ? 10 : 11.5,
+        fontSize: compact ? 9.5 : 11.5,
         fontWeight: "800",
         fill: isActive ? 0xfde68a : 0xf8fafc,
       }),
     });
     nameText.anchor.set(0.5, 0);
-    nameText.position.set(0, -badgeH / 2 + 5);
+    nameText.position.set(0, -badgeH / 2 + 4);
     wrap.addChild(nameText);
 
     const bidStr = bid === null ? "—" : `${taken}/${bid}`;
     const statsText = new Text({
-      text: `${bidStr}  •  ${total >= 0 ? "+" : ""}${total}`,
+      text: `${bidStr} • ${total >= 0 ? "+" : ""}${total}`,
       style: new TextStyle({
         fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-        fontSize: compact ? 9.5 : 10.5,
+        fontSize: compact ? 9 : 10.5,
         fontWeight: "700",
         fill:
           bid !== null && taken === bid && currentView.phase === "playing"
@@ -414,10 +493,33 @@ export async function mountJokerRenderer(
       }),
     });
     statsText.anchor.set(0.5, 1);
-    statsText.position.set(0, badgeH / 2 - 5);
+    statsText.position.set(0, badgeH / 2 - 4);
     wrap.addChild(statsText);
 
     seatLayer.addChild(wrap);
+  }
+
+  function renderCallout(text: string, x: number, y: number, compact: boolean) {
+    const label = new Text({
+      text,
+      style: new TextStyle({
+        fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
+        fontSize: compact ? 10 : 11,
+        fontWeight: "900",
+        fill: 0x0f172a,
+      }),
+    });
+    label.anchor.set(0.5);
+    const pw = label.width + 18;
+    const ph = 22;
+    const pill = new Container();
+    pill.position.set(x, y);
+    const bg = new Graphics();
+    bg.roundRect(-pw / 2, -ph / 2, pw, ph, 11);
+    bg.fill({ color: 0xfde047, alpha: 0.98 });
+    bg.stroke({ width: 1.5, color: 0xffffff });
+    pill.addChild(bg, label);
+    hudLayer.addChild(pill);
   }
 
   function render() {
@@ -425,6 +527,7 @@ export async function mountJokerRenderer(
     const W = stageRef.width;
     const H = stageRef.height;
 
+    activeAnims = [];
     tableLayer.removeChildren();
     seatLayer.removeChildren();
     trickLayer.removeChildren();
@@ -432,9 +535,9 @@ export async function mountJokerRenderer(
     hudLayer.removeChildren();
 
     const compact = W < 640;
-    const pad = compact ? 6 : 12;
+    const pad = compact ? 5 : 12;
 
-    // 1. Luxury Royal Amethyst & Emerald Velvet Table Felt
+    // 1. Royal Amethyst Velvet Table Felt
     const felt = drawRoundedPanel({
       width: W - pad * 2,
       height: H - pad * 2,
@@ -448,22 +551,21 @@ export async function mountJokerRenderer(
 
     const innerBorder = new Graphics();
     innerBorder.roundRect(
-      pad + 8,
-      pad + 8,
-      W - (pad + 8) * 2,
-      H - (pad + 8) * 2,
+      pad + 7,
+      pad + 7,
+      W - (pad + 7) * 2,
+      H - (pad + 7) * 2,
       compact ? 12 : 18,
     );
     innerBorder.stroke({ width: 1, color: 0xfbbf24, alpha: 0.22 });
     tableLayer.addChild(innerBorder);
 
-    // Subtle center arena oval
     const cx = W / 2;
-    const cy = H * (compact ? 0.43 : 0.44);
+    const cy = H * (compact ? 0.42 : 0.44);
     const oval = new Graphics();
-    oval.ellipse(cx, cy, Math.min(W * 0.34, 210), Math.min(H * 0.24, 125));
-    oval.fill({ color: 0x1d1338, alpha: 0.55 });
-    oval.stroke({ width: 1.4, color: 0xa855f7, alpha: 0.3 });
+    oval.ellipse(cx, cy, Math.min(W * 0.35, 220), Math.min(H * 0.22, 122));
+    oval.fill({ color: 0x1d1338, alpha: 0.58 });
+    oval.stroke({ width: 1.4, color: 0xa855f7, alpha: 0.32 });
     tableLayer.addChild(oval);
 
     if (!view) {
@@ -471,7 +573,7 @@ export async function mountJokerRenderer(
         text: "ჯოკერი • GEORGIAN JOKER",
         style: new TextStyle({
           fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-          fontSize: compact ? 16 : 22,
+          fontSize: compact ? 15 : 22,
           fontWeight: "900",
           letterSpacing: 2,
           fill: 0xfbbf24,
@@ -486,184 +588,321 @@ export async function mountJokerRenderer(
     const v = view;
     const mySeat = v.mySeat;
 
-    // 2. Top-left Trump & Pulka Medallion
-    const medalW = compact ? 108 : 138;
-    const medalH = compact ? 48 : 56;
+    // 2. Top-left Trump & Pulka Medallion (bilingual EN/KA!)
+    const medalW = compact ? 96 : 138;
+    const medalH = compact ? 42 : 54;
     const medal = new Container();
-    medal.position.set(pad + 14 + medalW / 2, pad + 14 + medalH / 2);
+    medal.position.set(pad + 10 + medalW / 2, pad + 10 + medalH / 2);
     const medalBg = new Graphics();
-    medalBg.roundRect(-medalW / 2, -medalH / 2, medalW, medalH, 12);
-    medalBg.fill({ color: 0x0b0f1e, alpha: 0.88 });
+    medalBg.roundRect(-medalW / 2, -medalH / 2, medalW, medalH, 11);
+    medalBg.fill({ color: 0x0b0f1e, alpha: 0.9 });
     medalBg.stroke({ width: 1.4, color: 0xfbbf24, alpha: 0.65 });
     medal.addChild(medalBg);
 
     const trumpLabel =
       v.phase === "calling_trump"
-        ? "TRUMP: ?"
+        ? locale === "ka"
+          ? "კოზირი: ?"
+          : "TRUMP: ?"
         : v.trumpSuit === null
-          ? "NO TRUMP"
-          : `TRUMP ${JOKER_SUIT_SYMBOL[v.trumpSuit]}`;
+          ? locale === "ka"
+            ? "უკოზირო"
+            : "NO TRUMP"
+          : `${locale === "ka" ? "კოზირი" : "TRUMP"} ${JOKER_SUIT_SYMBOL[v.trumpSuit]}`;
     const trumpColor =
       v.trumpSuit === null ? 0xc084fc : isRedSuit(v.trumpSuit) ? 0xf87171 : 0xf8fafc;
     const tTxt = new Text({
       text: trumpLabel,
       style: new TextStyle({
         fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-        fontSize: compact ? 10.5 : 12.5,
+        fontSize: compact ? 9.5 : 12,
         fontWeight: "900",
         fill: trumpColor,
       }),
     });
     tTxt.anchor.set(0.5, 0);
-    tTxt.position.set(0, -medalH / 2 + 7);
+    tTxt.position.set(0, -medalH / 2 + 6);
     medal.addChild(tTxt);
 
     const roundInfo = new Text({
-      text: `P${v.pulkaIndex + 1} • H${v.handIndex + 1}/${v.totalHands} • ${v.cardsDealt}c`,
+      text:
+        locale === "ka"
+          ? `პ${v.pulkaIndex + 1} • ხ${v.handIndex + 1}/${v.totalHands} • ${v.cardsDealt}`
+          : `P${v.pulkaIndex + 1} • H${v.handIndex + 1}/${v.totalHands} • ${v.cardsDealt}c`,
       style: new TextStyle({
         fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-        fontSize: compact ? 9 : 10,
+        fontSize: compact ? 8.5 : 10,
         fontWeight: "700",
         fill: 0x94a3b8,
       }),
     });
     roundInfo.anchor.set(0.5, 1);
-    roundInfo.position.set(0, medalH / 2 - 6);
+    roundInfo.position.set(0, medalH / 2 - 5);
     medal.addChild(roundInfo);
     hudLayer.addChild(medal);
 
-    // Optional mini flipped trump card next to medallion (1-8 card hands)
     if (v.trumpCard && !compact) {
-      const miniCard = drawJokerCardFace(v.trumpCard, 38, 54, {
-        isTrump: true,
-      });
-      miniCard.position.set(pad + 14 + medalW + 28, pad + 14 + medalH / 2);
+      const miniCard = drawJokerCardFace(v.trumpCard, 36, 52, { isTrump: true });
+      miniCard.position.set(pad + 14 + medalW + 26, pad + 10 + medalH / 2);
       hudLayer.addChild(miniCard);
     }
 
-    // 3. Opponent Seats (Top, Left, Right) + Mini Card Fans
+    // 3. Seat Coordinates & Opponent Card Fans
     const topSeat = ((mySeat + 2) % 4) as JokerSeat;
     const leftSeat = ((mySeat + 1) % 4) as JokerSeat;
     const rightSeat = ((mySeat + 3) % 4) as JokerSeat;
 
-    // Top seat
-    const topY = pad + (compact ? 36 : 42);
-    renderSeatBadge(topSeat, cx, topY, compact, v);
+    const topY = pad + (compact ? 31 : 40);
+    const leftX = pad + (compact ? 54 : 86);
+    const rightX = W - pad - (compact ? 54 : 86);
+    const sideY = cy;
+    const handY = H - pad - (compact ? 58 : 74);
+
+    const seatAnchor: Record<0 | 1 | 2 | 3, { x: number; y: number }> = {
+      0: { x: cx, y: handY },
+      1: { x: leftX, y: sideY + 12 },
+      2: { x: cx, y: topY + 26 },
+      3: { x: rightX, y: sideY + 12 },
+    };
+
+    renderSeatBadge(topSeat, cx, topY, compact, v, playback?.activeSeat);
     const topCount = v.handCounts[topSeat];
     if (topCount > 0) {
-      const bw = compact ? 20 : 26;
-      const bh = compact ? 30 : 38;
-      const step = Math.min(12, (compact ? 86 : 130) / Math.max(1, topCount));
+      const bw = compact ? 16 : 24;
+      const bh = compact ? 24 : 36;
+      const step = Math.min(11, (compact ? 76 : 124) / Math.max(1, topCount));
       const startX = cx - ((topCount - 1) * step) / 2;
       for (let i = 0; i < topCount; i++) {
         const back = drawCardBack(bw, bh);
-        back.position.set(startX + i * step, topY + (compact ? 36 : 42));
+        back.position.set(startX + i * step, topY + (compact ? 30 : 40));
         seatLayer.addChild(back);
       }
     }
 
-    // Left seat
-    const leftX = pad + (compact ? 60 : 88);
-    const sideY = cy;
-    renderSeatBadge(leftSeat, leftX, sideY - (compact ? 22 : 28), compact, v);
+    renderSeatBadge(leftSeat, leftX, sideY - (compact ? 18 : 26), compact, v, playback?.activeSeat);
     const leftCount = v.handCounts[leftSeat];
     if (leftCount > 0) {
-      const bw = compact ? 18 : 24;
-      const bh = compact ? 26 : 34;
-      const step = Math.min(10, (compact ? 68 : 96) / Math.max(1, leftCount));
+      const bw = compact ? 15 : 22;
+      const bh = compact ? 22 : 32;
+      const step = Math.min(9, (compact ? 56 : 90) / Math.max(1, leftCount));
       const startX = leftX - ((leftCount - 1) * step) / 2;
       for (let i = 0; i < leftCount; i++) {
         const back = drawCardBack(bw, bh);
-        back.position.set(startX + i * step, sideY + (compact ? 18 : 22));
+        back.position.set(startX + i * step, sideY + (compact ? 14 : 20));
         seatLayer.addChild(back);
       }
     }
 
-    // Right seat
-    const rightX = W - pad - (compact ? 60 : 88);
-    renderSeatBadge(rightSeat, rightX, sideY - (compact ? 22 : 28), compact, v);
+    renderSeatBadge(
+      rightSeat,
+      rightX,
+      sideY - (compact ? 18 : 26),
+      compact,
+      v,
+      playback?.activeSeat,
+    );
     const rightCount = v.handCounts[rightSeat];
     if (rightCount > 0) {
-      const bw = compact ? 18 : 24;
-      const bh = compact ? 26 : 34;
-      const step = Math.min(10, (compact ? 68 : 96) / Math.max(1, rightCount));
+      const bw = compact ? 15 : 22;
+      const bh = compact ? 22 : 32;
+      const step = Math.min(9, (compact ? 56 : 90) / Math.max(1, rightCount));
       const startX = rightX - ((rightCount - 1) * step) / 2;
       for (let i = 0; i < rightCount; i++) {
         const back = drawCardBack(bw, bh);
-        back.position.set(startX + i * step, sideY + (compact ? 18 : 22));
+        back.position.set(startX + i * step, sideY + (compact ? 14 : 20));
         seatLayer.addChild(back);
       }
     }
 
-    // Bottom (My Seat) status pill right above hand
-    const handY = H - pad - (compact ? 58 : 74);
-    renderSeatBadge(mySeat, cx, handY - (compact ? 70 : 84), compact, v);
+    // Bottom (My Seat) status pill above hand
+    renderSeatBadge(mySeat, cx, handY - (compact ? 68 : 82), compact, v, playback?.activeSeat);
 
-    // 4. Center Trick Cards (current trick or previous completed trick dimmed)
-    const activePlays =
-      v.currentTrick.length > 0
-        ? v.currentTrick
-        : v.lastCompletedTrick
-          ? v.lastCompletedTrick.plays
-          : [];
-    const showingLastTrick = v.currentTrick.length === 0 && v.lastCompletedTrick !== null;
-    const lastWinner = showingLastTrick ? v.lastCompletedTrick?.winner : null;
+    // Optional speech callout (e.g. "Bid 2", "პასი", "კოზირი ♥")
+    if (playback?.callout) {
+      const rp = relPos(playback.callout.seat, mySeat);
+      const pos =
+        rp === 0
+          ? { x: cx, y: handY - (compact ? 98 : 114) }
+          : rp === 1
+            ? { x: leftX + (compact ? 10 : 20), y: sideY - (compact ? 48 : 60) }
+            : rp === 2
+              ? { x: cx, y: topY + (compact ? 52 : 68) }
+              : { x: rightX - (compact ? 10 : 20), y: sideY - (compact ? 48 : 60) };
+      renderCallout(playback.callout.text, pos.x, pos.y, compact);
+    }
 
-    const trickCardW = compact ? 48 : 64;
+    // 4. Center Trick Cards with Smooth Flight & Sweep-to-Winner Animations!
+    // NOTE: When idle (no playback overlay), ONLY show active `v.currentTrick` — NEVER stale cards from previous round!
+    const activePlays = playback ? playback.trickPlays : v.currentTrick;
+    const winnerSeat = playback?.trickWinnerSeat ?? null;
+    const sweeping = Boolean(playback?.sweepingToWinner && winnerSeat !== null);
+
+    const trickCardW = compact ? 50 : 66;
     const trickCardH = Math.round(trickCardW * 1.42);
-    const offsetX = compact ? 42 : 66;
-    const offsetY = compact ? 26 : 38;
+    const offsetX = compact ? 42 : 68;
+    const offsetY = compact ? 24 : 36;
 
-    const trickOffsets: Record<0 | 1 | 2 | 3, { x: number; y: number }> = {
-      0: { x: 0, y: offsetY }, // bottom (me)
-      1: { x: -offsetX, y: 0 }, // left
-      2: { x: 0, y: -offsetY }, // top
-      3: { x: offsetX, y: 0 }, // right
+    const trickOffsets: Record<0 | 1 | 2 | 3, { x: number; y: number; rot: number }> = {
+      0: { x: 0, y: offsetY, rot: 0 },
+      1: { x: -offsetX, y: 0, rot: -0.06 },
+      2: { x: 0, y: -offsetY, rot: 0.03 },
+      3: { x: offsetX, y: 0, rot: 0.06 },
     };
 
+    const nextTrickIds = new Set<string>();
+    const winnerPos = winnerSeat !== null ? seatAnchor[relPos(winnerSeat, mySeat)] : null;
+
     for (const play of activePlays) {
+      nextTrickIds.add(play.card.id);
       const rp = relPos(play.seat, mySeat);
-      const pos = trickOffsets[rp];
-      const isWinnerCard = showingLastTrick && lastWinner === play.seat;
+      const slot = trickOffsets[rp];
+      const targetX = cx + slot.x;
+      const targetY = cy + slot.y;
+      const isWinnerCard = winnerSeat !== null && winnerSeat === play.seat;
+
+      const cardWrap = new Container();
       const cardNode = drawJokerCardFace(play.card, trickCardW, trickCardH, {
         isTrump: !play.card.isJoker && v.trumpSuit !== null && play.card.suit === v.trumpSuit,
         winnerGlow: isWinnerCard,
-        dimmed: showingLastTrick && !isWinnerCard,
+        dimmed: winnerSeat !== null && !isWinnerCard && !sweeping,
       });
-      cardNode.position.set(cx + pos.x, cy + pos.y);
-      trickLayer.addChild(cardNode);
+      cardWrap.addChild(cardNode);
 
-      const jBadge = drawJokerBadge(play, trickCardW);
+      const jBadge = drawJokerBadge(play, trickCardW, locale);
       if (jBadge) {
-        jBadge.position.set(cx + pos.x, cy + pos.y + trickCardH / 2 + 8);
-        trickLayer.addChild(jBadge);
+        jBadge.position.set(0, trickCardH / 2 + 8);
+        cardWrap.addChild(jBadge);
       }
+
+      const isNewCard = !prevRenderedTrickIds.has(play.card.id);
+
+      if (sweeping && winnerPos) {
+        // Sweep all 4 cards together smoothly toward winner's seat & fade out!
+        cardWrap.position.set(targetX, targetY);
+        cardWrap.rotation = slot.rot;
+        activeAnims.push({
+          cardId: play.card.id,
+          node: cardWrap,
+          fromX: targetX,
+          fromY: targetY,
+          toX: winnerPos.x,
+          toY: winnerPos.y,
+          fromRot: slot.rot,
+          toRot: slot.rot + (rp === 1 ? -0.35 : 0.35),
+          fromScale: isWinnerCard ? 1.07 : 1,
+          toScale: 0.42,
+          fadeOut: true,
+          elapsed: 0,
+          duration: 0.34,
+        });
+      } else if (isNewCard) {
+        // Silky drop / flight from the playing seat's hand into center!
+        const origin =
+          rp === 0 && lastClickedCardPos.has(play.card.id)
+            ? lastClickedCardPos.get(play.card.id)!
+            : seatAnchor[rp];
+        cardWrap.position.set(origin.x, origin.y);
+        cardWrap.scale.set(rp === 0 ? 1.18 : 0.72);
+        activeAnims.push({
+          cardId: play.card.id,
+          node: cardWrap,
+          fromX: origin.x,
+          fromY: origin.y,
+          toX: targetX,
+          toY: targetY,
+          fromRot: rp === 0 ? 0.14 : rp === 1 ? -0.45 : rp === 3 ? 0.45 : -0.2,
+          toRot: slot.rot,
+          fromScale: rp === 0 ? 1.18 : 0.72,
+          toScale: isWinnerCard ? 1.07 : 1,
+          fadeOut: false,
+          elapsed: 0,
+          duration: 0.3,
+        });
+        sound.cardFlip();
+      } else {
+        cardWrap.position.set(targetX, targetY);
+        cardWrap.rotation = slot.rot;
+        if (isWinnerCard) cardWrap.scale.set(1.07);
+      }
+
+      trickLayer.addChild(cardWrap);
     }
 
-    if (showingLastTrick && v.lastCompletedTrick) {
-      const prevLabel = new Text({
-        text: `★ ${getSeatLabel(v.lastCompletedTrick.winner)}`,
+    // Celebrate Trick Winner with golden particles + floating banner!
+    const winnerKey =
+      winnerSeat !== null && activePlays.length === 4
+        ? `${v.handIndex}:${activePlays.map((p) => p.card.id).join(",")}`
+        : null;
+    if (winnerSeat !== null && !sweeping) {
+      const bannerTxt = playback?.bannerText ?? `★ ${getSeatLabel(winnerSeat)} +1`;
+      const lbl = new Text({
+        text: bannerTxt,
+        style: new TextStyle({
+          fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
+          fontSize: compact ? 10.5 : 12,
+          fontWeight: "900",
+          fill: 0xfde68a,
+        }),
+      });
+      lbl.anchor.set(0.5);
+      const bw = lbl.width + 20;
+      const pill = new Graphics();
+      pill.roundRect(cx - bw / 2, cy - offsetY - trickCardH / 2 - 28, bw, 22, 11);
+      pill.fill({ color: 0x3b0764, alpha: 0.94 });
+      pill.stroke({ width: 1.5, color: 0xfbbf24 });
+      lbl.position.set(cx, cy - offsetY - trickCardH / 2 - 17);
+      hudLayer.addChild(pill, lbl);
+
+      if (winnerKey && winnerKey !== prevWinnerKey) {
+        const wSlot = trickOffsets[relPos(winnerSeat, mySeat)];
+        stageRef.particles.burst({
+          x: cx + wSlot.x,
+          y: cy + wSlot.y,
+          count: 26,
+          colors: [0xfbbf24, 0xfde047, 0xe879f9, 0x34d399],
+          speedMin: 60,
+          speedMax: 190,
+        });
+        sound.win();
+      }
+    } else if (playback?.bannerText && !sweeping) {
+      const lbl = new Text({
+        text: playback.bannerText,
         style: new TextStyle({
           fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
           fontSize: compact ? 10 : 11,
           fontWeight: "800",
-          fill: 0xfde68a,
+          fill: 0xe2e8f0,
         }),
       });
-      prevLabel.anchor.set(0.5);
-      prevLabel.position.set(cx, cy - offsetY - trickCardH / 2 - 10);
-      trickLayer.addChild(prevLabel);
+      lbl.anchor.set(0.5);
+      const bw = lbl.width + 18;
+      const pill = new Graphics();
+      pill.roundRect(cx - bw / 2, cy - offsetY - trickCardH / 2 - 26, bw, 20, 10);
+      pill.fill({ color: 0x0f172a, alpha: 0.88 });
+      pill.stroke({ width: 1, color: 0x64748b });
+      lbl.position.set(cx, cy - offsetY - trickCardH / 2 - 16);
+      hudLayer.addChild(pill, lbl);
     }
 
-    // 5. My Fanned Hand (Bottom)
-    const hand = v.myHand;
+    if (sweeping && !prevSweeping) {
+      sound.tick(1.2);
+    }
+
+    prevRenderedTrickIds = sweeping ? new Set<string>() : nextTrickIds;
+    prevWinnerKey = winnerKey;
+    prevSweeping = sweeping;
+
+    // 5. My Fanned Hand (Bottom) — Larger, Easy-Tap Mobile Cards!
+    const hiddenIds = new Set(playback?.hiddenMyCardIds ?? []);
+    const hand = v.myHand.filter((c) => !hiddenIds.has(c.id));
     const legalSet = new Set(v.legalCardIds);
-    const isPlayPhase = v.phase === "playing" && v.activeSeat === mySeat && canAct;
+    const isPlayPhase = !playback && v.phase === "playing" && v.activeSeat === mySeat && canAct;
 
     if (hand.length > 0) {
-      const cardW = compact ? Math.min(60, Math.max(44, (W - 36) / 6.2)) : 76;
+      const cardW = compact ? Math.min(68, Math.max(50, (W - 22) / 5.4)) : 80;
       const cardH = Math.round(cardW * 1.42);
-      const maxSpread = W - pad * 2 - cardW - (compact ? 18 : 64);
+      const maxSpread = W - pad * 2 - cardW - (compact ? 10 : 56);
       const step =
         hand.length <= 1 ? 0 : Math.min(cardW * 0.78, maxSpread / Math.max(1, hand.length - 1));
       const startX = cx - ((hand.length - 1) * step) / 2;
@@ -672,7 +911,7 @@ export async function mountJokerRenderer(
         const playable = isPlayPhase && legalSet.has(card.id);
         const isSelected = selectedCardId === card.id;
         const isHovered = hoveredCardId === card.id;
-        const lift = isSelected ? 20 : isHovered && playable ? 14 : playable ? 6 : 0;
+        const lift = isSelected ? 22 : isHovered && playable ? 16 : playable ? 8 : 0;
 
         const node = drawJokerCardFace(card, cardW, cardH, {
           isTrump: !card.isJoker && v.trumpSuit !== null && card.suit === v.trumpSuit,
@@ -683,15 +922,19 @@ export async function mountJokerRenderer(
 
         const norm = hand.length <= 1 ? 0 : (idx / (hand.length - 1) - 0.5) * 2;
         const arcY = Math.abs(norm) * (compact ? 6 : 10);
-        node.position.set(startX + idx * step, handY + arcY - lift);
+        const px = startX + idx * step;
+        const py = handY + arcY - lift;
+        node.position.set(px, py);
         node.rotation = norm * (compact ? 0.05 : 0.07);
 
         if (playable) {
           node.eventMode = "static";
           node.cursor = "pointer";
           node.on("pointerover", () => {
-            hoveredCardId = card.id;
-            render();
+            if (hoveredCardId !== card.id) {
+              hoveredCardId = card.id;
+              render();
+            }
           });
           node.on("pointerout", () => {
             if (hoveredCardId === card.id) {
@@ -700,6 +943,7 @@ export async function mountJokerRenderer(
             }
           });
           node.on("pointertap", () => {
+            lastClickedCardPos.set(card.id, { x: px, y: py });
             sound.click();
             options.onSelectCard?.(card);
           });
@@ -712,24 +956,28 @@ export async function mountJokerRenderer(
   render();
 
   return {
-    updateState(nextView, nextCanAct, seats, nextSelectedCardId) {
+    updateState(nextView, nextCanAct, seats, nextSelectedCardId, nextPlayback, nextLocale) {
       if (seats && seats.length === 4) {
         seatsMeta = seats;
       }
       if (nextSelectedCardId !== undefined) {
         selectedCardId = nextSelectedCardId;
       }
-      if (nextView && prevTurnNumber >= 0 && nextView.turnNumber !== prevTurnNumber) {
-        if (nextView.phase === "finished") {
-          sound.bigWin();
-        } else if (nextView.currentTrick.length === 0 && prevTrickCount > 0) {
-          sound.win();
-        } else {
-          sound.cardFlip();
-        }
+      if (nextPlayback !== undefined) {
+        playback = nextPlayback;
       }
-      prevTurnNumber = nextView ? nextView.turnNumber : -1;
-      prevTrickCount = nextView ? nextView.currentTrick.length : 0;
+      if (nextLocale) {
+        locale = nextLocale;
+      }
+      if (nextView && view && nextView.handIndex !== view.handIndex) {
+        // Fresh hand -> reset previous trick tracking cleanly
+        prevRenderedTrickIds = new Set<string>();
+        prevWinnerKey = null;
+        prevSweeping = false;
+      }
+      if (nextView?.phase === "finished" && view?.phase !== "finished") {
+        sound.bigWin();
+      }
       view = nextView;
       canAct = nextCanAct;
       render();
@@ -738,6 +986,7 @@ export async function mountJokerRenderer(
       sound.setMuted(muted);
     },
     destroy() {
+      stage.app.ticker.remove(onTick);
       stage.destroy();
     },
   };

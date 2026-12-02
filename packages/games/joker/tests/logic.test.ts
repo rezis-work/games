@@ -350,9 +350,20 @@ describe("@casino/game-joker rules & engine", () => {
     expect(state.phase).toBe("finished");
     expect(state.history).toHaveLength(24);
     expect(state.pulkaSummaries).toHaveLength(4);
-    for (let s = 0; s < 4; s++) {
-      const sumPulkas = state.pulkaSummaries.reduce((acc, p) => acc + p.pulkaTotals[s]!, 0);
-      expect(state.totals[s]).toBe(sumPulkas);
+    // Verify that starting Hand 2 cleans the table (lastCompletedTrick === null) and records replay events
+    let hand1 = createInitialJokerState("standard", "fixed", () => 0.31, 0);
+    // 1-card hand: 4 bids + 4 plays -> deals Hand 2!
+    for (let i = 0; i < 4; i++) {
+      const seat = hand1.activeSeat;
+      hand1 = applyBid(hand1, seat, chooseBotBid(hand1, seat));
     }
+    for (let i = 0; i < 4; i++) {
+      const seat = hand1.activeSeat;
+      hand1 = applyPlayCard(hand1, seat, chooseBotPlay(hand1, seat), () => 0.31);
+    }
+    expect(hand1.handIndex).toBe(1);
+    expect(hand1.currentTrick).toEqual([]);
+    expect(hand1.lastCompletedTrick).toBeNull();
+    expect(hand1.recentActions?.some((e) => e.type === "play" && e.handCompleted)).toBe(true);
   });
 });

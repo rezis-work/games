@@ -48,6 +48,32 @@ export interface JokerCompletedTrick {
   trickNumber: number;
 }
 
+export type JokerReplayEvent =
+  | {
+      turnNumber: number;
+      handIndex: number;
+      type: "trump";
+      seat: JokerSeat;
+      trumpSuit: JokerSuit | null;
+    }
+  | {
+      turnNumber: number;
+      handIndex: number;
+      type: "bid";
+      seat: JokerSeat;
+      bid: number;
+    }
+  | {
+      turnNumber: number;
+      handIndex: number;
+      type: "play";
+      play: JokerTrickPlay;
+      trickAfter: JokerTrickPlay[];
+      trickNumber: number;
+      trickWinner?: JokerSeat;
+      handCompleted?: boolean;
+    };
+
 export interface JokerGameState {
   variant: JokerVariant;
   khishtiMode: KhishtiMode;
@@ -75,6 +101,8 @@ export interface JokerGameState {
   winnerSeats: JokerSeat[];
   turnNumber: number;
   lastEvent: string;
+  /** Rolling log of recent actions for smooth sequential client playback animations */
+  recentActions?: JokerReplayEvent[];
 }
 
 export interface JokerPlayerView {
@@ -106,6 +134,7 @@ export interface JokerPlayerView {
   legalCardIds: string[];
   turnNumber: number;
   lastEvent: string;
+  recentActions: JokerReplayEvent[];
 }
 
 export const DEFAULT_JOKER_WAGER = 5_000; // $50.00 in minor units
@@ -340,6 +369,7 @@ export function createInitialJokerState(
       totals: [0, 0, 0, 0],
       winnerSeats: [],
       turnNumber: 1,
+      recentActions: [],
     },
     0,
     initialDealer,
@@ -613,7 +643,13 @@ function cloneState(state: JokerGameState): JokerGameState {
     })),
     totals: [...state.totals] as [number, number, number, number],
     winnerSeats: [...state.winnerSeats],
+    recentActions: state.recentActions ? [...state.recentActions] : [],
   };
+}
+
+function pushReplayEvent(state: JokerGameState, event: JokerReplayEvent): void {
+  const list = state.recentActions ? [...state.recentActions, event] : [event];
+  state.recentActions = list.length > 18 ? list.slice(list.length - 18) : list;
 }
 
 /** Step 1 (9-card hands): Caller picks Trump suit (or null for No Trump) from first 3 cards. */
@@ -638,6 +674,13 @@ export function applyCallTrump(
   next.phase = "bidding";
   next.activeSeat = nextSeat(next.dealer);
   next.turnNumber += 1;
+  pushReplayEvent(next, {
+    turnNumber: next.turnNumber,
+    handIndex: next.handIndex,
+    type: "trump",
+    seat,
+    trumpSuit,
+  });
   next.lastEvent = trumpSuit
     ? `Seat ${seat + 1} called ${JOKER_SUIT_SYMBOL[trumpSuit]} as Trump! Remaining 6 cards dealt.`
     : `Seat ${seat + 1} called No Trump (Bez Kozir)! Remaining 6 cards dealt.`;
@@ -666,6 +709,13 @@ export function applyBid(state: JokerGameState, seat: JokerSeat, bid: number): J
   const next = cloneState(state);
   next.bids[seat] = bid;
   next.turnNumber += 1;
+  pushReplayEvent(next, {
+    turnNumber: next.turnNumber,
+    handIndex: next.handIndex,
+    type: "bid",
+    seat,
+    bid,
+  });
 
   const allBid = next.bids.every((b) => b !== null);
   if (allBid) {
@@ -724,6 +774,14 @@ export function applyPlayCard(
   // Trick still in progress (< 4 cards)
   if (next.currentTrick.length < 4) {
     next.activeSeat = nextSeat(seat);
+    pushReplayEvent(next, {
+      turnNumber: next.turnNumber,
+      handIndex: next.handIndex,
+      type: "play",
+      play,
+      trickAfter: next.currentTrick.map((p) => ({ ...p })),
+      trickNumber: next.trickNumber,
+    });
     next.lastEvent = card!.isJoker
       ? play.declaredSuit
         ? `Seat ${seat + 1} led Joker (${play.jokerMode === "high" ? "HIGH" : "LOW"} ${JOKER_SUIT_SYMBOL[play.declaredSuit]}).`
@@ -733,13 +791,25 @@ export function applyPlayCard(
   }
 
   // Trick complete (4 cards played)!
-  const trickWinner = evaluateTrickWinner(next.currentTrick, next.trumpSuit);
+  const completedTrickPlays = next.currentTrick.map((p) => ({ ...p }));
+  const trickWinner = evaluateTrickWinner(completedTrickPlays, next.trumpSuit);
+  const handCompleted = next.trickNumber >= next.cardsDealt;
   next.tricksTaken[trickWinner] = (next.tricksTaken[trickWinner] ?? 0) + 1;
   next.lastCompletedTrick = {
-    plays: next.currentTrick,
+    plays: completedTrickPlays,
     winner: trickWinner,
     trickNumber: next.trickNumber,
   };
+  pushReplayEvent(next, {
+    turnNumber: next.turnNumber,
+    handIndex: next.handIndex,
+    type: "play",
+    play,
+    trickAfter: completedTrickPlays,
+    trickNumber: next.trickNumber,
+    trickWinner,
+    handCompleted,
+  });
   next.currentTrick = [];
 
   // Hand still has more tricks left
@@ -852,18 +922,19 @@ export function applyPlayCard(
     return next;
   }
 
-  // Deal next hand clockwise!
+  // Deal next hand clockwise on a 100% CLEAN table!
   return dealHandIntoState(
     {
       variant: next.variant,
       khishtiMode: next.khishtiMode,
       totalHands: next.totalHands,
-      lastCompletedTrick: next.lastCompletedTrick,
+      lastCompletedTrick: null,
       history: next.history,
       pulkaSummaries: next.pulkaSummaries,
       totals: next.totals,
       winnerSeats: [],
       turnNumber: next.turnNumber,
+      recentActions: next.recentActions ?? [],
     },
     next.handIndex + 1,
     nextSeat(next.dealer),
@@ -917,6 +988,7 @@ export function buildJokerPlayerView(state: JokerGameState, seat: JokerSeat): Jo
     legalCardIds,
     turnNumber: state.turnNumber,
     lastEvent: state.lastEvent,
+    recentActions: state.recentActions ?? [],
   };
 }
 
