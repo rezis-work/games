@@ -1,0 +1,89 @@
+"use client";
+
+import type { JokerCard, JokerPlayerView } from "@casino/game-joker/logic";
+import type { JokerRendererHandle, JokerSeatMeta } from "@casino/game-joker/renderer";
+import { useEffect, useRef } from "react";
+
+interface JokerBoardCanvasProps {
+  readonly view: JokerPlayerView | null;
+  readonly canAct: boolean;
+  readonly seats: JokerSeatMeta[];
+  readonly selectedCardId?: string | null;
+  readonly muted: boolean;
+  readonly onSelectCard: (card: JokerCard) => void;
+}
+
+export function JokerBoardCanvas({
+  view,
+  canAct,
+  seats,
+  selectedCardId = null,
+  muted,
+  onSelectCard,
+}: JokerBoardCanvasProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const handleRef = useRef<JokerRendererHandle | null>(null);
+  const onSelectRef = useRef(onSelectCard);
+  onSelectRef.current = onSelectCard;
+
+  const latestRef = useRef({ view, canAct, seats, selectedCardId, muted });
+  latestRef.current = { view, canAct, seats, selectedCardId, muted };
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const ac = new AbortController();
+    let mounted = true;
+
+    void (async () => {
+      try {
+        const mod = await import("@casino/game-joker/renderer");
+        if (!mounted || ac.signal.aborted) return;
+        const handle = await mod.mountJokerRenderer({
+          container: el,
+          signal: ac.signal,
+          onSelectCard: (card) => onSelectRef.current(card),
+        });
+        if (!mounted || ac.signal.aborted) {
+          handle.destroy();
+          return;
+        }
+        handleRef.current = handle;
+        handle.setMuted(latestRef.current.muted);
+        handle.updateState(
+          latestRef.current.view,
+          latestRef.current.canAct,
+          latestRef.current.seats,
+          latestRef.current.selectedCardId,
+        );
+      } catch (err) {
+        if (!ac.signal.aborted) {
+          console.error("Failed to mount Georgian Joker renderer", err);
+        }
+      }
+    })();
+
+    return () => {
+      mounted = false;
+      ac.abort();
+      handleRef.current?.destroy();
+      handleRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    handleRef.current?.updateState(view, canAct, seats, selectedCardId);
+  }, [view, canAct, seats, selectedCardId]);
+
+  useEffect(() => {
+    handleRef.current?.setMuted(muted);
+  }, [muted]);
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative h-[420px] w-full overflow-hidden rounded-2xl border border-purple-500/30 bg-[#090814] shadow-2xl shadow-purple-950/40 sm:h-[510px]"
+    />
+  );
+}

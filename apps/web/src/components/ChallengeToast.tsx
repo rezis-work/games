@@ -1,6 +1,6 @@
 "use client";
 
-import { backgammonApi, durakApi, friendsApi } from "@/lib/apiTransport";
+import { backgammonApi, durakApi, friendsApi, jokerApi } from "@/lib/apiTransport";
 import { useI18n } from "@/lib/i18n";
 import { formatMoney } from "@casino/game-sdk";
 import { useRouter } from "next/navigation";
@@ -16,13 +16,17 @@ export function ChallengeToast() {
     dismissIncomingInvite,
     incomingDurakInvite,
     dismissIncomingDurakInvite,
+    incomingJokerInvite,
+    dismissIncomingJokerInvite,
     incomingFriendNotice,
     dismissIncomingFriendNotice,
     refreshPendingCounts,
   } = useCasino();
   const [busy, setBusy] = useState(false);
 
-  if (!incomingInvite && !incomingDurakInvite && !incomingFriendNotice) return null;
+  if (!incomingInvite && !incomingDurakInvite && !incomingJokerInvite && !incomingFriendNotice) {
+    return null;
+  }
 
   const handleAcceptBackgammon = async () => {
     if (!incomingInvite || busy) return;
@@ -78,6 +82,33 @@ export function ChallengeToast() {
     }
   };
 
+  const handleAcceptJoker = async () => {
+    if (!incomingJokerInvite || busy) return;
+    setBusy(true);
+    try {
+      await jokerApi.join(incomingJokerInvite.id);
+      dismissIncomingJokerInvite();
+      void refreshPendingCounts();
+      router.push(`/joker?match=${incomingJokerInvite.id}`);
+    } catch {
+      dismissIncomingJokerInvite();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeclineJoker = async () => {
+    if (!incomingJokerInvite || busy) return;
+    setBusy(true);
+    try {
+      await jokerApi.decline(incomingJokerInvite.id);
+    } finally {
+      dismissIncomingJokerInvite();
+      void refreshPendingCounts();
+      setBusy(false);
+    }
+  };
+
   const handleAcceptFriend = async () => {
     if (!incomingFriendNotice || busy) return;
     setBusy(true);
@@ -92,6 +123,46 @@ export function ChallengeToast() {
 
   return (
     <div className="fixed bottom-20 right-4 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3 sm:bottom-5 sm:right-5">
+      {incomingJokerInvite && (
+        <div className="rounded-2xl border border-purple-400/50 bg-[#111827]/95 p-4 shadow-2xl shadow-purple-500/25 backdrop-blur-md">
+          <div className="flex items-start gap-3">
+            <GameIcon slug="joker" className="h-10 w-10 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <div className="text-[10px] font-black uppercase tracking-widest text-purple-300">
+                {t.toast.jokerTitle} ({incomingJokerInvite.variant === "nines" ? "9s" : "24h"})
+              </div>
+              <div className="mt-0.5 truncate text-sm font-black text-white">
+                {incomingJokerInvite.seats[0].username} {t.toast.invitedTable}
+              </div>
+              <div className="text-xs text-slate-300">
+                {t.toast.proposedStake}{" "}
+                <span className="font-mono font-bold text-emerald-400">
+                  {formatMoney(incomingJokerInvite.wager)}
+                </span>
+              </div>
+            </div>
+          </div>
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleAcceptJoker()}
+              className="flex-1 cursor-pointer rounded-xl bg-purple-500 py-2 text-xs font-black text-white transition hover:bg-purple-400 disabled:opacity-50"
+            >
+              {t.toast.acceptJoin}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleDeclineJoker()}
+              className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-300 hover:bg-slate-700"
+            >
+              {t.common.decline}
+            </button>
+          </div>
+        </div>
+      )}
+
       {incomingDurakInvite && (
         <div className="rounded-2xl border border-rose-400/50 bg-[#111827]/95 p-4 shadow-2xl shadow-rose-500/20 backdrop-blur-md">
           <div className="flex items-start gap-3">

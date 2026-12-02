@@ -788,4 +788,183 @@ describe("@casino/api integration (PostgreSQL + Fastify)", () => {
     });
     expect(forbiddenChat.statusCode).toBe(403);
   });
+
+  it("supports full 4-Player Georgian Joker (ჯოკერი) flow: friend invite, bots, config, escrow, trump/bid/play, chat, settle & leaderboard", async () => {
+    const u1 = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    const u2 = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    expect(u1.statusCode).toBe(201);
+    expect(u2.statusCode).toBe(201);
+
+    const p1 = u1.json();
+    const p2 = u2.json();
+    const auth1 = { authorization: `Bearer ${p1.token}` };
+    const auth2 = { authorization: `Bearer ${p2.token}` };
+
+    // Become friends
+    const fr = await app.inject({
+      method: "POST",
+      url: "/api/friends/request",
+      headers: auth1,
+      payload: { username: p2.user.username },
+    });
+    expect(fr.statusCode).toBe(201);
+    const acceptFr = await app.inject({
+      method: "POST",
+      url: `/api/friends/${fr.json().friendship.id}/accept`,
+      headers: auth2,
+    });
+    expect(acceptFr.statusCode).toBe(200);
+
+    // 1. Host creates 4P Joker table inviting friend + filling remaining 2 seats with Smart Bots (default $50 = 5000)
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/joker/matches",
+      headers: auth1,
+      payload: {
+        friendUserIds: [p2.user.id],
+        fillBots: true,
+        variant: "nines",
+        khishtiMode: "fixed",
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const matchId = created.json().match.id as string;
+    expect(created.json().match.wager).toBe(5000);
+    expect(created.json().match.seats[1].type).toBe("invited");
+    expect(created.json().match.seats[2].type).toBe("bot");
+    expect(created.json().match.seats[3].type).toBe("bot");
+
+    // 2. Friend joins seat 1
+    const joined = await app.inject({
+      method: "POST",
+      url: `/api/joker/matches/${matchId}/join`,
+      headers: auth2,
+    });
+    expect(joined.statusCode).toBe(200);
+    expect(joined.json().match.seats[1].type).toBe("human");
+
+    // 3. Negotiate stake ($40 = 4000) & Khishti mode
+    const cfg = await app.inject({
+      method: "POST",
+      url: `/api/joker/matches/${matchId}/config`,
+      headers: auth2,
+      payload: { wager: 4000, variant: "nines", khishtiMode: "per_trick" },
+    });
+    expect(cfg.statusCode).toBe(200);
+    expect(cfg.json().match.wager).toBe(4000);
+    expect(cfg.json().match.khishtiMode).toBe("per_trick");
+
+    // 4. Both humans ready -> escrows $40 each ($80 pot) & deals 9-card hand (3+6 trump calling!)
+    const r1 = await app.inject({
+      method: "POST",
+      url: `/api/joker/matches/${matchId}/ready`,
+      headers: auth1,
+    });
+    expect(r1.statusCode).toBe(200);
+    expect(r1.json().match.status).toBe("lobby");
+
+    const r2 = await app.inject({
+      method: "POST",
+      url: `/api/joker/matches/${matchId}/ready`,
+      headers: auth2,
+    });
+    expect(r2.statusCode).toBe(200);
+    const live = r2.json().match;
+    expect(live.status).toBe("playing");
+    expect(live.escrowPot).toBe(8000);
+    expect(live.view.phase).toBe("calling_trump");
+    expect(live.view.activeSeat).toBe(1); // seat 1 is to dealer (seat 0)'s left!
+    expect(live.view.myHand).toHaveLength(3); // 3 cards dealt before calling trump!
+    expect("hands" in live.view).toBe(false); // hidden hands never leaked
+
+    // 5. Seat 1 calls Hearts trump -> receives all 9 cards & transitions to bidding
+    const trumpRes = await app.inject({
+      method: "POST",
+      url: `/api/joker/matches/${matchId}/trump`,
+      headers: auth2,
+      payload: { trumpSuit: "hearts" },
+    });
+    expect(trumpRes.statusCode).toBe(200);
+    expect(trumpRes.json().match.view.phase).toBe("bidding");
+    expect(trumpRes.json().match.view.trumpSuit).toBe("hearts");
+    expect(trumpRes.json().match.view.myHand).toHaveLength(9);
+
+    // 6. Seat 1 bids -> Bots at seats 2 & 3 auto-bid immediately -> turn reaches Dealer (seat 0)
+    const bid1 = await app.inject({
+      method: "POST",
+      url: `/api/joker/matches/${matchId}/bid`,
+      headers: auth2,
+      payload: { bid: 2 },
+    });
+    expect(bid1.statusCode).toBe(200);
+    expect(bid1.json().match.view.activeSeat).toBe(0);
+    expect(bid1.json().match.view.bids[2]).not.toBeNull();
+    expect(bid1.json().match.view.bids[3]).not.toBeNull();
+
+    // Seat 0 checks forbidden dealer bid & places a legal bid -> enters playing phase!
+    const p1ViewRes = await app.inject({
+      method: "GET",
+      url: `/api/joker/matches/${matchId}`,
+      headers: auth1,
+    });
+    const forbidden = p1ViewRes.json().match.view.forbiddenDealerBid as number | null;
+    const legalDealerBid = forbidden === 2 ? 1 : 2;
+    const bid0 = await app.inject({
+      method: "POST",
+      url: `/api/joker/matches/${matchId}/bid`,
+      headers: auth1,
+      payload: { bid: legalDealerBid },
+    });
+    expect(bid0.statusCode).toBe(200);
+    expect(bid0.json().match.view.phase).toBe("playing");
+
+    // 7. Seat 1 plays a legal card
+    const seat1View = (
+      await app.inject({ method: "GET", url: `/api/joker/matches/${matchId}`, headers: auth2 })
+    ).json().match.view;
+    const firstLegalId = seat1View.legalCardIds[0] as string;
+    const firstCard = seat1View.myHand.find((c: { id: string }) => c.id === firstLegalId);
+    const playRes = await app.inject({
+      method: "POST",
+      url: `/api/joker/matches/${matchId}/play`,
+      headers: auth2,
+      payload: firstCard.isJoker
+        ? { cardId: firstLegalId, jokerMode: "high", declaredSuit: "hearts" }
+        : { cardId: firstLegalId },
+    });
+    expect(playRes.statusCode).toBe(200);
+    expect(playRes.json().match.view.turnNumber).toBeGreaterThan(seat1View.turnNumber);
+
+    // 8. 4-Player Match Chat Room works for Joker
+    const chatPost = await app.inject({
+      method: "POST",
+      url: `/api/matches/joker/${matchId}/chat`,
+      headers: auth1,
+      payload: { body: "პრემია მოდის!" },
+    });
+    expect(chatPost.statusCode).toBe(201);
+    const chatGet = await app.inject({
+      method: "GET",
+      url: `/api/matches/joker/${matchId}/chat`,
+      headers: auth2,
+    });
+    expect(chatGet.statusCode).toBe(200);
+    expect(chatGet.json().messages[0].body).toBe("პრემია მოდის!");
+
+    // 9. Seat 1 forfeits -> Seat 0 receives full $80 escrow pot (+$40 net profit), leaderboard updated!
+    const forfeit = await app.inject({
+      method: "POST",
+      url: `/api/joker/matches/${matchId}/forfeit`,
+      headers: auth2,
+    });
+    expect(forfeit.statusCode).toBe(200);
+    expect(forfeit.json().match.status).toBe("game_over");
+
+    const lb = await app.inject({ method: "GET", url: "/api/joker/leaderboard" });
+    expect(lb.statusCode).toBe(200);
+    const p1Lb = lb.json().leaderboard.find((e: { userId: string }) => e.userId === p1.user.id);
+    expect(p1Lb).toBeDefined();
+    expect(p1Lb.wins).toBe(1);
+    expect(p1Lb.netProfit).toBe(4000);
+  });
 });

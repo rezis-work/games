@@ -25,6 +25,7 @@ export function Navbar() {
     faucetMessage,
     pendingNoticeCount,
     pendingDurakCount,
+    pendingJokerCount,
   } = useCasino();
 
   const navLinkClass = (active: boolean) =>
@@ -52,6 +53,18 @@ export function Navbar() {
             <Link href="/" className={navLinkClass(pathname === "/")}>
               {t.common.lobby}
             </Link>
+            <Link href="/joker" className={navLinkClass(pathname === "/joker")}>
+              <span>{t.common.jokerPvp}</span>
+              {pendingJokerCount > 0 ? (
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-purple-500 px-1 font-mono text-[10px] font-black text-white">
+                  {pendingJokerCount}
+                </span>
+              ) : (
+                <span className="rounded bg-purple-500/25 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-purple-300">
+                  {t.common.newBadge}
+                </span>
+              )}
+            </Link>
             <Link href="/durak" className={navLinkClass(pathname === "/durak")}>
               <span>{t.common.durakPvp}</span>
               {pendingDurakCount > 0 ? (
@@ -60,7 +73,7 @@ export function Navbar() {
                 </span>
               ) : (
                 <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-rose-300">
-                  {t.common.newBadge}
+                  {t.common.pvpBadge}
                 </span>
               )}
             </Link>
@@ -77,14 +90,15 @@ export function Navbar() {
               )}
             </Link>
             <Link href="/account" className={navLinkClass(pathname === "/account")}>
-              {t.common.walletHistory}
+              <span className="xl:hidden">{t.common.walletShort}</span>
+              <span className="hidden xl:inline">{t.common.walletHistory}</span>
             </Link>
           </nav>
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {faucetMessage && (
-            <span className="hidden rounded-lg border border-emerald-500/40 bg-emerald-950/60 px-2.5 py-1 text-xs font-semibold text-emerald-300 xl:inline">
+            <span className="hidden rounded-lg border border-emerald-500/40 bg-emerald-950/60 px-2.5 py-1 text-xs font-semibold text-emerald-300 2xl:inline">
               {faucetMessage}
             </span>
           )}
@@ -106,7 +120,7 @@ export function Navbar() {
               type="button"
               onClick={openInstallPrompt}
               title={t.common.installApp}
-              className="hidden cursor-pointer items-center gap-1 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/20 lg:inline-flex"
+              className="hidden cursor-pointer items-center gap-1 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/20 xl:inline-flex"
             >
               <span>📲</span>
               <span>{t.common.installShort}</span>
@@ -132,7 +146,7 @@ export function Navbar() {
 
               <Link
                 href="/account"
-                className="hidden items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 sm:inline-flex"
+                className="hidden items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 2xl:inline-flex"
               >
                 <span className="h-2 w-2 rounded-full bg-emerald-400" />
                 {user.username}
@@ -181,6 +195,14 @@ export function Navbar() {
       <nav className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-800/60 px-3 py-2 md:hidden">
         <Link href="/" className={navLinkClass(pathname === "/")}>
           {t.common.lobby}
+        </Link>
+        <Link href="/joker" className={navLinkClass(pathname === "/joker")}>
+          <span>{t.common.jokerPvp}</span>
+          {pendingJokerCount > 0 && (
+            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-purple-500 px-1 font-mono text-[10px] font-black text-white">
+              {pendingJokerCount}
+            </span>
+          )}
         </Link>
         <Link href="/durak" className={navLinkClass(pathname === "/durak")}>
           <span>{t.common.durakPvp}</span>

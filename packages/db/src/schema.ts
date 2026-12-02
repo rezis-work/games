@@ -267,7 +267,7 @@ export const matchMessages = pgTable(
   "match_messages",
   {
     id: uuid("id").defaultRandom().primaryKey(),
-    /** "backgammon" | "durak" */
+    /** "backgammon" | "durak" | "joker" */
     gameSlug: varchar("game_slug", { length: 24 }).notNull(),
     matchId: uuid("match_id").notNull(),
     senderUserId: uuid("sender_user_id")
@@ -277,6 +277,88 @@ export const matchMessages = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index("match_messages_room_idx").on(table.gameSlug, table.matchId, table.createdAt)],
+);
+
+export const jokerMatches = pgTable(
+  "joker_matches",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hostUserId: uuid("host_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** lobby -> playing -> game_over -> finished | cancelled */
+    status: varchar("status", { length: 24 }).notNull().default("lobby"),
+    /** "standard" (24 hands) | "nines" (16 hands) */
+    variant: varchar("variant", { length: 16 }).notNull().default("standard"),
+    /** "fixed" (-200/-500) | "per_trick" (-100/missed trick) */
+    khishtiMode: varchar("khishti_mode", { length: 16 }).notNull().default("fixed"),
+    /** Agreed stake per human player in minor units (default $50.00 = 5000). */
+    wager: bigint("wager", { mode: "number" }).notNull().default(5_000),
+    proposedByUserId: uuid("proposed_by_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    seat0UserId: uuid("seat0_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    seat1UserId: uuid("seat1_user_id").references(() => users.id, { onDelete: "set null" }),
+    seat2UserId: uuid("seat2_user_id").references(() => users.id, { onDelete: "set null" }),
+    seat3UserId: uuid("seat3_user_id").references(() => users.id, { onDelete: "set null" }),
+    /** "human" | "bot" | "invited" | "open" */
+    seat0Type: varchar("seat0_type", { length: 12 }).notNull().default("human"),
+    seat1Type: varchar("seat1_type", { length: 12 }).notNull().default("open"),
+    seat2Type: varchar("seat2_type", { length: 12 }).notNull().default("open"),
+    seat3Type: varchar("seat3_type", { length: 12 }).notNull().default("open"),
+    seat0Ready: boolean("seat0_ready").notNull().default(false),
+    seat1Ready: boolean("seat1_ready").notNull().default(false),
+    seat2Ready: boolean("seat2_ready").notNull().default(false),
+    seat3Ready: boolean("seat3_ready").notNull().default(false),
+    seat0Rematch: boolean("seat0_rematch").notNull().default(false),
+    seat1Rematch: boolean("seat1_rematch").notNull().default(false),
+    seat2Rematch: boolean("seat2_rematch").notNull().default(false),
+    seat3Rematch: boolean("seat3_rematch").notNull().default(false),
+    seat0SeriesWins: integer("seat0_series_wins").notNull().default(0),
+    seat1SeriesWins: integer("seat1_series_wins").notNull().default(0),
+    seat2SeriesWins: integer("seat2_series_wins").notNull().default(0),
+    seat3SeriesWins: integer("seat3_series_wins").notNull().default(0),
+    gamesPlayed: integer("games_played").notNull().default(0),
+    escrowPot: bigint("escrow_pot", { mode: "number" }).notNull().default(0),
+    escrowedUserIds: jsonb("escrowed_user_ids").notNull().default([]),
+    gameState: jsonb("game_state"),
+    winnerSeat: integer("winner_seat"),
+    winnerUserId: uuid("winner_user_id").references(() => users.id, { onDelete: "set null" }),
+    winReason: varchar("win_reason", { length: 24 }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("joker_matches_s0_idx").on(table.seat0UserId, table.status),
+    index("joker_matches_s1_idx").on(table.seat1UserId, table.status),
+    index("joker_matches_s2_idx").on(table.seat2UserId, table.status),
+    index("joker_matches_s3_idx").on(table.seat3UserId, table.status),
+    index("joker_matches_updated_idx").on(table.updatedAt),
+  ],
+);
+
+export const jokerStats = pgTable(
+  "joker_stats",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    elo: integer("elo").notNull().default(1200),
+    wins: integer("wins").notNull().default(0),
+    losses: integer("losses").notNull().default(0),
+    gamesPlayed: integer("games_played").notNull().default(0),
+    premiumsEarned: integer("premiums_earned").notNull().default(0),
+    highestScore: integer("highest_score").notNull().default(0),
+    winStreak: integer("win_streak").notNull().default(0),
+    bestStreak: integer("best_streak").notNull().default(0),
+    netProfit: bigint("net_profit", { mode: "number" }).notNull().default(0),
+    totalWagered: bigint("total_wagered", { mode: "number" }).notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("joker_stats_elo_idx").on(table.elo)],
 );
 
 export type UserRow = typeof users.$inferSelect;
@@ -291,3 +373,5 @@ export type BackgammonStatsRow = typeof backgammonStats.$inferSelect;
 export type DurakMatchRow = typeof durakMatches.$inferSelect;
 export type DurakStatsRow = typeof durakStats.$inferSelect;
 export type MatchMessageRow = typeof matchMessages.$inferSelect;
+export type JokerMatchRow = typeof jokerMatches.$inferSelect;
+export type JokerStatsRow = typeof jokerStats.$inferSelect;

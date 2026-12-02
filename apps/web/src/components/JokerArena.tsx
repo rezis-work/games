@@ -1,0 +1,1666 @@
+"use client";
+
+import {
+  type FriendProfile,
+  type JokerLeaderboardEntry,
+  type JokerMatchView,
+  type SearchPlayerProfile,
+  friendsApi,
+  jokerApi,
+} from "@/lib/apiTransport";
+import { formatTemplate, useI18n } from "@/lib/i18n";
+import {
+  DEFAULT_JOKER_WAGER,
+  JOKER_SUITS,
+  JOKER_SUIT_SYMBOL,
+  type JokerCard,
+  type JokerPlayMode,
+  type JokerSeat,
+  type JokerSuit,
+  type JokerVariant,
+  type KhishtiMode,
+} from "@casino/game-joker/logic";
+import { type MinorUnits, formatMoney } from "@casino/game-sdk";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCasino } from "./CasinoProvider";
+import { GameIcon } from "./GameIcon";
+import { JokerBoardCanvas } from "./JokerBoardCanvas";
+import { JokerScoreSheet } from "./JokerScoreSheet";
+import { MatchChat } from "./MatchChat";
+
+type ArenaTab = "arena" | "friends" | "leaderboard";
+
+const STAKE_PRESETS: MinorUnits[] = [1_000, 2_500, 5_000, 10_000, 25_000, 50_000];
+
+const SUIT_COLOR_CLASS: Record<JokerSuit, string> = {
+  spades: "text-slate-100",
+  clubs: "text-slate-100",
+  hearts: "text-rose-400",
+  diamonds: "text-rose-400",
+};
+
+export function JokerArena() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { t } = useI18n();
+  const {
+    user,
+    balance,
+    muted,
+    setAuthModalOpen,
+    loginAsGuest,
+    subscribeRealtime,
+    refreshPendingCounts,
+    refreshUser,
+  } = useCasino();
+
+  const [tab, setTab] = useState<ArenaTab>("arena");
+  const [matches, setMatches] = useState<JokerMatchView[]>([]);
+  const [activeMatch, setActiveMatch] = useState<JokerMatchView | null>(null);
+  const [leaderboard, setLeaderboard] = useState<JokerLeaderboardEntry[]>([]);
+
+  // Friends state
+  const [friends, setFriends] = useState<FriendProfile[]>([]);
+  const [incomingReqs, setIncomingReqs] = useState<FriendProfile[]>([]);
+  const [outgoingReqs, setOutgoingReqs] = useState<FriendProfile[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<SearchPlayerProfile[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  // Table creation form state
+  const [createVariant, setCreateVariant] = useState<JokerVariant>("standard");
+  const [createKhishti, setCreateKhishti] = useState<KhishtiMode>("fixed");
+  const [createWager, setCreateWager] = useState<MinorUnits>(DEFAULT_JOKER_WAGER);
+  const [selectedFriendIds, setSelectedFriendIds] = useState<string[]>([]);
+  const [autoFillBots, setAutoFillBots] = useState(true);
+  const [customStakeInput, setCustomStakeInput] = useState("50");
+
+  // Live Joker card modal state
+  const [pendingJokerCard, setPendingJokerCard] = useState<JokerCard | null>(null);
+  const [jokerModeChoice, setJokerModeChoice] = useState<JokerPlayMode>("high");
+  const [jokerSuitChoice, setJokerSuitChoice] = useState<JokerSuit>("spades");
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3200);
+  }, []);
+
+  const loadLeaderboard = useCallback(async () => {
+    try {
+      const res = await jokerApi.leaderboard();
+      setLeaderboard(res.leaderboard);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const loadSocialData = useCallback(async () => {
+    if (!user) return;
+    try {
+      const [fr, mRes] = await Promise.all([friendsApi.list(), jokerApi.listMatches()]);
+      setFriends(fr.friends);
+      setIncomingReqs(fr.incoming);
+      setOutgoingReqs(fr.outgoing);
+      setMatches(mRes.matches);
+
+      const urlMatchId = searchParams.get("match");
+      if (urlMatchId) {
+        const found = mRes.matches.find((m) => m.id === urlMatchId);
+        if (found) setActiveMatch(found);
+      }
+    } catch {
+      // ignore
+    }
+  }, [user, searchParams]);
+
+  useEffect(() => {
+    void loadLeaderboard();
+  }, [loadLeaderboard]);
+
+  useEffect(() => {
+    if (user) {
+      void loadSocialData();
+    } else {
+      setMatches([]);
+      setActiveMatch(null);
+      setFriends([]);
+    }
+  }, [user, loadSocialData]);
+
+  // Real-time WebSocket updates for Joker tables
+  useEffect(() => {
+    return subscribeRealtime((event) => {
+      if (event.type === "joker:update" || event.type === "joker:invite") {
+        const incoming = event.match;
+        setMatches((prev) => {
+          const exists = prev.some((m) => m.id === incoming.id);
+          return exists
+            ? prev.map((m) => (m.id === incoming.id ? incoming : m))
+            : [incoming, ...prev];
+        });
+        setActiveMatch((cur) => (cur && cur.id === incoming.id ? incoming : cur));
+        if (incoming.status === "game_over" || incoming.status === "playing") {
+          void refreshUser();
+          void loadLeaderboard();
+        }
+      } else if (event.type === "friend:updated" || event.type === "friend:request") {
+        void loadSocialData();
+      }
+    });
+  }, [subscribeRealtime, refreshUser, loadLeaderboard, loadSocialData]);
+
+  // Keep custom stake input synced when active match changes
+  const activeMatchWager = activeMatch?.wager;
+  useEffect(() => {
+    if (activeMatchWager !== undefined) {
+      setCustomStakeInput(String(Math.round(activeMatchWager / 100)));
+    }
+  }, [activeMatchWager]);
+
+  // Reset pending joker modal when turn changes
+  const activeTurnKey = `${activeMatch?.id ?? ""}:${activeMatch?.view?.turnNumber ?? -1}`;
+  useEffect(() => {
+    if (activeTurnKey) {
+      setPendingJokerCard(null);
+    }
+  }, [activeTurnKey]);
+
+  const openMatch = (m: JokerMatchView) => {
+    setActiveMatch(m);
+    setTab("arena");
+    setError(null);
+    router.replace(`/joker?match=${m.id}`, { scroll: false });
+  };
+
+  const leaveActiveView = () => {
+    setActiveMatch(null);
+    setPendingJokerCard(null);
+    router.replace("/joker", { scroll: false });
+  };
+
+  const handleQuickSoloBots = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await jokerApi.create({
+        fillBots: true,
+        variant: createVariant,
+        khishtiMode: createKhishti,
+        wager: createWager,
+      });
+      const started = await jokerApi.ready(created.match.id);
+      openMatch(started.match);
+      void loadSocialData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start table");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateTable = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await jokerApi.create({
+        friendUserIds: selectedFriendIds,
+        fillBots: autoFillBots,
+        variant: createVariant,
+        khishtiMode: createKhishti,
+        wager: createWager,
+      });
+      setSelectedFriendIds([]);
+      openMatch(res.match);
+      void loadSocialData();
+      void refreshPendingCounts();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create table");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runMatchAction = async (fn: () => Promise<{ match: JokerMatchView }>, msg?: string) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fn();
+      setActiveMatch(res.match);
+      setMatches((prev) => prev.map((m) => (m.id === res.match.id ? res.match : m)));
+      if (msg) showToast(msg);
+      if (res.match.status === "playing" || res.match.status === "game_over") {
+        void refreshUser();
+        void loadLeaderboard();
+      }
+      void refreshPendingCounts();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Action failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSelectCard = (card: JokerCard) => {
+    if (!activeMatch?.view || busy) return;
+    const view = activeMatch.view;
+    if (view.phase !== "playing" || view.activeSeat !== view.mySeat) return;
+    if (!view.legalCardIds.includes(card.id)) return;
+
+    if (card.isJoker) {
+      setPendingJokerCard(card);
+      setJokerModeChoice("high");
+      setJokerSuitChoice(view.trumpSuit ?? "spades");
+      return;
+    }
+
+    void runMatchAction(() => jokerApi.play(activeMatch.id, { cardId: card.id }));
+  };
+
+  const handleConfirmJokerPlay = () => {
+    if (!activeMatch?.view || !pendingJokerCard || busy) return;
+    const isLeading = activeMatch.view.currentTrick.length === 0;
+    const cardId = pendingJokerCard.id;
+    setPendingJokerCard(null);
+    void runMatchAction(() =>
+      jokerApi.play(activeMatch.id, {
+        cardId,
+        jokerMode: jokerModeChoice,
+        declaredSuit: isLeading ? jokerSuitChoice : undefined,
+      }),
+    );
+  };
+
+  // Friend search handler
+  const handleSearchPlayers = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!searchQuery.trim()) return;
+    setSearching(true);
+    try {
+      const res = await friendsApi.search(searchQuery.trim());
+      setSearchResults(res.players);
+    } catch {
+      // ignore
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const seatMetas = useMemo(() => {
+    if (!activeMatch) return [];
+    return activeMatch.seats.map((s) => ({
+      seat: s.seat,
+      label: s.username,
+      isBot: s.type === "bot",
+    }));
+  }, [activeMatch]);
+
+  const mySeatInfo = useMemo(() => {
+    if (!activeMatch || !user) return null;
+    return activeMatch.seats.find((s) => s.userId === user.id) ?? null;
+  }, [activeMatch, user]);
+
+  const isHost = Boolean(activeMatch && user && activeMatch.hostUserId === user.id);
+  const allSeatsFilled = Boolean(
+    activeMatch?.seats.every((s) => s.type === "human" || s.type === "bot"),
+  );
+  const hasOpenSeat = Boolean(activeMatch?.seats.some((s) => s.type === "open"));
+  const humanSeatsCount = activeMatch
+    ? activeMatch.seats.filter((s) => s.type === "human").length
+    : 0;
+  const projectedPot =
+    humanSeatsCount >= 2 && activeMatch ? activeMatch.wager * humanSeatsCount : 0;
+
+  // Uninvited friends available to invite into current lobby
+  const invitableFriends = useMemo(() => {
+    if (!activeMatch) return [];
+    const seatedIds = new Set(activeMatch.seats.map((s) => s.userId).filter(Boolean));
+    return friends.filter((f) => !seatedIds.has(f.userId));
+  }, [activeMatch, friends]);
+
+  const toggleCreateFriend = (fid: string) => {
+    setSelectedFriendIds((prev) => {
+      if (prev.includes(fid)) return prev.filter((id) => id !== fid);
+      if (prev.length >= 3) return prev;
+      return [...prev, fid];
+    });
+  };
+
+  return (
+    <div className="mx-auto max-w-[1380px] px-3 py-4 sm:px-6 sm:py-6">
+      {/* Header Strip */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-purple-500/25 bg-gradient-to-r from-[#16102b] via-[#11162b] to-[#0f172a] p-4 shadow-xl">
+        <div className="flex items-center gap-3">
+          <GameIcon slug="joker" className="h-11 w-11 shrink-0 sm:h-12 sm:w-12" />
+          <div>
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-purple-400/35 bg-purple-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-purple-300">
+              🃏 {t.joker.badge}
+            </div>
+            <h1 className="mt-0.5 text-xl font-black tracking-tight text-white sm:text-2xl">
+              {t.joker.title}
+            </h1>
+            <p className="text-xs text-slate-400">{t.joker.subtitle}</p>
+          </div>
+        </div>
+
+        {/* Navigation Tabs */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: "arena", label: t.joker.tabArena },
+              {
+                id: "friends",
+                label: `${t.joker.tabFriends}${incomingReqs.length > 0 ? ` (${incomingReqs.length})` : ""}`,
+              },
+              { id: "leaderboard", label: t.joker.tabLeaderboard },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                tab === item.id
+                  ? "bg-purple-500 text-white shadow-lg shadow-purple-500/25"
+                  : "border border-slate-700/80 bg-slate-900/80 text-slate-300 hover:border-purple-400/40 hover:text-white"
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Feedback banners */}
+      {error && (
+        <div className="mb-3 flex items-center justify-between rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-2.5 text-xs font-bold text-rose-200">
+          <span>⚠️ {error}</span>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            className="cursor-pointer text-rose-300 hover:text-white"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+      {toast && (
+        <div className="mb-3 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2.5 text-xs font-bold text-emerald-200">
+          ✓ {toast}
+        </div>
+      )}
+
+      {/* Auth Gate for Arena & Friends */}
+      {!user && tab !== "leaderboard" ? (
+        <div className="mx-auto max-w-lg rounded-2xl border border-purple-500/30 bg-[#11162a] p-8 text-center shadow-2xl">
+          <GameIcon slug="joker" className="mx-auto h-16 w-16" />
+          <h2 className="mt-4 text-xl font-black text-white">{t.joker.signInTitle}</h2>
+          <p className="mt-2 text-sm text-slate-400">{t.joker.signInSub}</p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => void loginAsGuest()}
+              className="cursor-pointer rounded-xl bg-gradient-to-r from-purple-500 to-fuchsia-500 px-5 py-3 text-sm font-black text-white shadow-lg shadow-purple-500/30 transition hover:brightness-110"
+            >
+              {t.common.instantPlay}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAuthModalOpen(true)}
+              className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-5 py-3 text-sm font-bold text-slate-200 hover:border-purple-400/50"
+            >
+              {t.common.signInRegister}
+            </button>
+          </div>
+        </div>
+      ) : tab === "arena" ? (
+        activeMatch ? (
+          /* ======================== ACTIVE TABLE VIEW ======================== */
+          <div className="space-y-4">
+            {/* Back & Match Meta Header */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/70 px-3.5 py-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={leaveActiveView}
+                  className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-bold text-slate-200 hover:bg-slate-700"
+                >
+                  {t.joker.backToTable}
+                </button>
+                <span className="rounded-lg bg-purple-500/20 px-2.5 py-1 text-xs font-black text-purple-200">
+                  {activeMatch.variant === "nines"
+                    ? t.joker.modeNinesShort
+                    : t.joker.modeStandardShort}
+                </span>
+                <span className="rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-bold text-amber-300">
+                  {activeMatch.khishtiMode === "per_trick"
+                    ? t.joker.khishtiPerTrickShort
+                    : t.joker.khishtiFixedShort}
+                </span>
+                <span className="rounded-lg bg-emerald-500/15 px-2.5 py-1 font-mono text-xs font-black text-emerald-300">
+                  {activeMatch.isPracticeMode
+                    ? t.joker.practiceBadge
+                    : formatTemplate(t.joker.paidPotBadge, {
+                        pot: formatMoney(
+                          activeMatch.escrowPot > 0 ? activeMatch.escrowPot : projectedPot,
+                        ),
+                      })}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {activeMatch.view && (
+                  <button
+                    type="button"
+                    onClick={() => setMobileSheetOpen((v) => !v)}
+                    className="cursor-pointer rounded-lg border border-purple-400/40 bg-purple-500/20 px-3 py-1.5 text-xs font-black text-purple-200 lg:hidden"
+                  >
+                    {mobileSheetOpen ? t.joker.hideSheet : t.joker.showSheet}
+                  </button>
+                )}
+                {activeMatch.status === "playing" && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void runMatchAction(() => jokerApi.forfeit(activeMatch.id))}
+                    className="cursor-pointer rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-rose-300 hover:bg-rose-500/25 disabled:opacity-50"
+                  >
+                    {t.joker.forfeit}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Invited Join Banner */}
+            {activeMatch.status === "lobby" && mySeatInfo?.type === "invited" && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-purple-400/50 bg-purple-500/15 p-4">
+                <div className="text-sm font-black text-white">🃏 {t.joker.invitedBanner}</div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void runMatchAction(() => jokerApi.join(activeMatch.id))}
+                    className="cursor-pointer rounded-xl bg-purple-500 px-4 py-2 text-xs font-black text-white hover:bg-purple-400"
+                  >
+                    {t.joker.joinSeat}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void runMatchAction(() => jokerApi.decline(activeMatch.id)).then(
+                        leaveActiveView,
+                      )
+                    }
+                    className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-bold text-slate-300"
+                  >
+                    {t.common.decline}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {activeMatch.status === "lobby" ? (
+              /* ======================== 4-SEAT LOBBY ======================== */
+              <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+                <div className="space-y-4 rounded-2xl border border-purple-500/25 bg-[#101528] p-4 sm:p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-base font-black text-white">{t.joker.lobbyTitle}</h2>
+                    {isHost && hasOpenSeat && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void runMatchAction(() => jokerApi.bot(activeMatch.id, "fill"))
+                        }
+                        className="cursor-pointer rounded-xl bg-purple-500/25 px-3 py-1.5 text-xs font-black text-purple-200 ring-1 ring-purple-400/40 hover:bg-purple-500/35"
+                      >
+                        {t.joker.fillBotsBtn}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* 4 Seats Grid */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {activeMatch.seats.map((s) => (
+                      <div
+                        key={s.seat}
+                        className={`flex flex-col justify-between rounded-xl border p-3.5 ${
+                          s.type === "human"
+                            ? s.ready
+                              ? "border-emerald-400/50 bg-emerald-500/10"
+                              : "border-purple-400/40 bg-purple-500/10"
+                            : s.type === "bot"
+                              ? "border-sky-400/40 bg-sky-500/10"
+                              : s.type === "invited"
+                                ? "border-amber-400/40 bg-amber-500/10"
+                                : "border-dashed border-slate-700 bg-slate-900/50"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                              {t.joker.seatLabel} {s.seat + 1}
+                              {s.seat === 0 ? ` • ${t.joker.hostBadge}` : ""}
+                            </div>
+                            <div className="mt-0.5 text-sm font-black text-white">
+                              {s.type === "bot" ? "🤖 " : s.type === "human" ? "👤 " : ""}
+                              {s.type === "open" ? t.joker.openSeat : s.username}
+                            </div>
+                            {s.type === "human" && (
+                              <div className="text-[11px] text-slate-400">
+                                ELO {s.elo} • {s.online ? t.common.online : t.common.offline}
+                              </div>
+                            )}
+                          </div>
+                          <div>
+                            {s.type === "human" && s.ready && (
+                              <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-black text-emerald-300">
+                                ✓ READY
+                              </span>
+                            )}
+                            {s.type === "bot" && (
+                              <span className="rounded-full bg-sky-500/20 px-2 py-0.5 text-[10px] font-black text-sky-300">
+                                {t.joker.botBadge}
+                              </span>
+                            )}
+                            {s.type === "invited" && (
+                              <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-black text-amber-300">
+                                {t.joker.invitedBadge}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Host controls per seat */}
+                        {isHost && s.seat > 0 && (
+                          <div className="mt-3 flex flex-wrap gap-1.5">
+                            {s.type === "open" && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void runMatchAction(() =>
+                                    jokerApi.bot(activeMatch.id, "add", s.seat),
+                                  )
+                                }
+                                className="cursor-pointer rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-500/25"
+                              >
+                                {t.joker.addBot}
+                              </button>
+                            )}
+                            {s.type === "bot" && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void runMatchAction(() =>
+                                    jokerApi.bot(activeMatch.id, "remove", s.seat),
+                                  )
+                                }
+                                className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-slate-300 hover:text-white"
+                              >
+                                {t.joker.removeBot}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Host quick-invite friends bar */}
+                  {isHost && invitableFriends.length > 0 && (
+                    <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+                      <div className="mb-2 text-xs font-bold text-slate-300">
+                        {t.joker.inviteFriendBtn}:
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {invitableFriends.map((f) => (
+                          <button
+                            key={f.userId}
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              void runMatchAction(
+                                () => jokerApi.invite(activeMatch.id, f.userId),
+                                `Invited ${f.username}!`,
+                              )
+                            }
+                            className="cursor-pointer rounded-lg border border-purple-400/40 bg-purple-500/15 px-3 py-1.5 text-xs font-bold text-purple-200 hover:bg-purple-500/25"
+                          >
+                            + {f.username} {f.online ? "●" : ""}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Rules & Stake Configurator */}
+                  {mySeatInfo?.type === "human" && (
+                    <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {/* Mode Toggle */}
+                        <div>
+                          <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                            Mode
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            {(["standard", "nines"] as const).map((v) => (
+                              <button
+                                key={v}
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void runMatchAction(() =>
+                                    jokerApi.setConfig(activeMatch.id, { variant: v }),
+                                  )
+                                }
+                                className={`cursor-pointer rounded-xl px-2.5 py-2 text-xs font-bold transition ${
+                                  activeMatch.variant === v
+                                    ? "bg-purple-500 text-white"
+                                    : "border border-slate-700 bg-slate-900 text-slate-300 hover:text-white"
+                                }`}
+                              >
+                                {v === "standard"
+                                  ? t.joker.modeStandardShort
+                                  : t.joker.modeNinesShort}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Khishti Toggle */}
+                        <div>
+                          <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                            Khishti (ხიშტი)
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            {(["fixed", "per_trick"] as const).map((k) => (
+                              <button
+                                key={k}
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void runMatchAction(() =>
+                                    jokerApi.setConfig(activeMatch.id, { khishtiMode: k }),
+                                  )
+                                }
+                                className={`cursor-pointer rounded-xl px-2.5 py-2 text-xs font-bold transition ${
+                                  activeMatch.khishtiMode === k
+                                    ? "bg-amber-400 text-slate-950"
+                                    : "border border-slate-700 bg-slate-900 text-slate-300 hover:text-white"
+                                }`}
+                              >
+                                {k === "fixed"
+                                  ? t.joker.khishtiFixedShort
+                                  : t.joker.khishtiPerTrickShort}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Stake Presets & Custom */}
+                      <div>
+                        <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                          <span>Stake / Player (Default $50)</span>
+                          <span className="font-mono text-emerald-400">
+                            {formatMoney(activeMatch.wager)}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {STAKE_PRESETS.map((amt) => (
+                            <button
+                              key={amt}
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                void runMatchAction(() =>
+                                  jokerApi.setConfig(activeMatch.id, { wager: amt }),
+                                )
+                              }
+                              className={`cursor-pointer rounded-lg px-2.5 py-1.5 font-mono text-xs font-bold ${
+                                activeMatch.wager === amt
+                                  ? "bg-emerald-500 text-slate-950"
+                                  : "border border-slate-700 bg-slate-900 text-slate-300 hover:border-emerald-400/50"
+                              }`}
+                            >
+                              {formatMoney(amt)}
+                            </button>
+                          ))}
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              const dollars = Number.parseFloat(customStakeInput);
+                              if (!Number.isFinite(dollars) || dollars < 1) return;
+                              void runMatchAction(() =>
+                                jokerApi.setConfig(activeMatch.id, {
+                                  wager: Math.round(dollars * 100),
+                                }),
+                              );
+                            }}
+                            className="flex items-center gap-1"
+                          >
+                            <input
+                              type="number"
+                              min={1}
+                              max={5000}
+                              value={customStakeInput}
+                              onChange={(e) => setCustomStakeInput(e.target.value)}
+                              className="w-20 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-base text-white sm:text-xs"
+                            />
+                            <button
+                              type="submit"
+                              disabled={busy}
+                              className="cursor-pointer rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-700"
+                            >
+                              Set $
+                            </button>
+                          </form>
+                        </div>
+                      </div>
+
+                      {/* Ready / Start CTA */}
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                        <div className="text-xs text-slate-400">
+                          {allSeatsFilled
+                            ? mySeatInfo.ready
+                              ? t.joker.waitingReady
+                              : `Balance: ${formatMoney(balance)}`
+                            : t.joker.waitingReady}
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              void runMatchAction(() => jokerApi.finish(activeMatch.id)).then(
+                                leaveActiveView,
+                              )
+                            }
+                            className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2.5 text-xs font-bold text-slate-300 hover:bg-slate-700"
+                          >
+                            {t.joker.cancelTable}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy || mySeatInfo.ready}
+                            onClick={() =>
+                              void runMatchAction(() => jokerApi.ready(activeMatch.id))
+                            }
+                            className="cursor-pointer rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 px-5 py-2.5 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/25 transition hover:brightness-110 disabled:opacity-50"
+                          >
+                            {mySeatInfo.ready ? "✓ READY" : t.joker.readyBtn}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Live Lobby Chat */}
+                <MatchChat
+                  game="joker"
+                  matchId={activeMatch.id}
+                  opponentUsername={t.joker.tableChatLabel}
+                  opponentOnline={activeMatch.seats.some((s) => s.online && s.userId !== user?.id)}
+                  accent="purple"
+                />
+              </div>
+            ) : (
+              /* ======================== PLAYING & GAME OVER ======================== */
+              <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+                {/* Left / Main Table & Controls */}
+                <div className="space-y-3">
+                  {activeMatch.view && (
+                    <JokerBoardCanvas
+                      view={activeMatch.view}
+                      canAct={
+                        activeMatch.status === "playing" &&
+                        activeMatch.view.activeSeat === activeMatch.view.mySeat &&
+                        !busy
+                      }
+                      seats={seatMetas}
+                      selectedCardId={pendingJokerCard?.id ?? null}
+                      muted={muted}
+                      onSelectCard={handleSelectCard}
+                    />
+                  )}
+
+                  {/* Event Ticker */}
+                  {activeMatch.view?.lastEvent && (
+                    <div className="rounded-xl border border-slate-800 bg-slate-900/80 px-3.5 py-2 text-xs font-medium text-slate-300">
+                      🃏 {activeMatch.view.lastEvent}
+                    </div>
+                  )}
+
+                  {/* Contextual Phase Action Panel */}
+                  {activeMatch.status === "playing" && activeMatch.view && (
+                    <div className="rounded-2xl border border-purple-500/30 bg-[#11162a] p-4 shadow-xl">
+                      {/* 1. Calling Trump Phase (9-card hands, first 3 cards dealt) */}
+                      {activeMatch.view.phase === "calling_trump" ? (
+                        activeMatch.view.activeSeat === activeMatch.view.mySeat ? (
+                          <div className="space-y-3">
+                            <div>
+                              <div className="text-sm font-black text-amber-300">
+                                👑 {t.joker.chooseTrumpTitle}
+                              </div>
+                              <p className="text-xs text-slate-400">{t.joker.chooseTrumpSub}</p>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                              {JOKER_SUITS.map((suit) => (
+                                <button
+                                  key={suit}
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void runMatchAction(() =>
+                                      jokerApi.callTrump(activeMatch.id, suit),
+                                    )
+                                  }
+                                  className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 py-3 text-lg font-black transition hover:border-amber-400 hover:bg-slate-800"
+                                >
+                                  <span className={SUIT_COLOR_CLASS[suit]}>
+                                    {JOKER_SUIT_SYMBOL[suit]}
+                                  </span>
+                                </button>
+                              ))}
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void runMatchAction(() =>
+                                    jokerApi.callTrump(activeMatch.id, null),
+                                  )
+                                }
+                                className="col-span-2 cursor-pointer rounded-xl border border-purple-400/50 bg-purple-500/20 px-3 py-3 text-xs font-black text-purple-200 hover:bg-purple-500/30 sm:col-span-1"
+                              >
+                                {t.joker.noTrump}
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="text-center text-xs font-bold text-slate-300">
+                            ⏳{" "}
+                            {formatTemplate(t.joker.waitingFor, {
+                              name:
+                                activeMatch.seats[activeMatch.view.activeSeat]?.username ??
+                                "Player",
+                            })}
+                          </div>
+                        )
+                      ) : activeMatch.view.phase === "bidding" ? (
+                        /* 2. Bidding ("წერა") Phase with Golden Rule Dealer Restriction */
+                        activeMatch.view.activeSeat === activeMatch.view.mySeat ? (
+                          <div className="space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="text-sm font-black text-amber-300">
+                                ✍️ {t.joker.biddingTitle} ({activeMatch.view.cardsDealt}c)
+                              </div>
+                              {activeMatch.view.forbiddenDealerBid !== null && (
+                                <span className="rounded-lg border border-rose-400/50 bg-rose-500/15 px-2.5 py-1 text-xs font-black text-rose-300">
+                                  🚫{" "}
+                                  {formatTemplate(t.joker.dealerRuleWarning, {
+                                    n: String(activeMatch.view.forbiddenDealerBid),
+                                  })}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+                                .filter((bidVal) => bidVal <= (activeMatch.view?.cardsDealt ?? 0))
+                                .map((bidVal) => {
+                                  const isForbidden =
+                                    activeMatch.view?.forbiddenDealerBid === bidVal;
+                                  return (
+                                    <button
+                                      key={`bid-${bidVal}`}
+                                      type="button"
+                                      disabled={busy || isForbidden}
+                                      onClick={() =>
+                                        void runMatchAction(() =>
+                                          jokerApi.bid(activeMatch.id, bidVal),
+                                        )
+                                      }
+                                      className={`min-w-[52px] cursor-pointer rounded-xl px-3.5 py-2.5 text-sm font-black transition ${
+                                        isForbidden
+                                          ? "cursor-not-allowed border border-rose-500/40 bg-rose-950/40 text-rose-400/60 line-through"
+                                          : bidVal === 0
+                                            ? "border border-slate-600 bg-slate-800 text-slate-100 hover:border-amber-400"
+                                            : "border border-purple-400/40 bg-purple-500/20 text-white hover:bg-purple-500"
+                                      }`}
+                                    >
+                                      {bidVal === 0 ? t.joker.passZero : bidVal}
+                                    </button>
+                                  );
+                                })}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="text-center text-xs font-bold text-slate-300">
+                            ⏳{" "}
+                            {formatTemplate(t.joker.waitingFor, {
+                              name:
+                                activeMatch.seats[activeMatch.view.activeSeat]?.username ??
+                                "Player",
+                            })}
+                          </div>
+                        )
+                      ) : activeMatch.view.phase === "playing" ? (
+                        /* 3. Trick Playing Phase + Joker High/Low Modal + Accessible Card Strip */
+                        <div className="space-y-3">
+                          {pendingJokerCard ? (
+                            <section className="space-y-3 rounded-xl border border-fuchsia-400/50 bg-purple-950/50 p-4">
+                              <div className="flex items-center justify-between">
+                                <div className="text-sm font-black text-amber-300">
+                                  🃏 {t.joker.jokerModalTitle} (
+                                  {pendingJokerCard.suit === "spades" ? "6♠" : "6♣"})
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setPendingJokerCard(null)}
+                                  className="cursor-pointer text-xs font-bold text-slate-400 hover:text-white"
+                                >
+                                  {t.joker.cancel}
+                                </button>
+                              </div>
+
+                              {/* High vs Low Choice */}
+                              <div className="grid gap-2 sm:grid-cols-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setJokerModeChoice("high")}
+                                  className={`cursor-pointer rounded-xl border p-3 text-left transition ${
+                                    jokerModeChoice === "high"
+                                      ? "border-amber-400 bg-amber-500/20 text-white"
+                                      : "border-slate-700 bg-slate-900/70 text-slate-300"
+                                  }`}
+                                >
+                                  <div className="text-xs font-black text-amber-300">
+                                    ▲{" "}
+                                    {activeMatch.view.currentTrick.length === 0
+                                      ? t.joker.jokerLeadHigh
+                                      : t.joker.jokerFollowHigh}
+                                  </div>
+                                  <div className="mt-0.5 text-[11px] text-slate-300">
+                                    {activeMatch.view.currentTrick.length === 0
+                                      ? t.joker.jokerLeadHighSub
+                                      : t.joker.jokerFollowHighSub}
+                                  </div>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => setJokerModeChoice("low")}
+                                  className={`cursor-pointer rounded-xl border p-3 text-left transition ${
+                                    jokerModeChoice === "low"
+                                      ? "border-sky-400 bg-sky-500/20 text-white"
+                                      : "border-slate-700 bg-slate-900/70 text-slate-300"
+                                  }`}
+                                >
+                                  <div className="text-xs font-black text-sky-300">
+                                    ▼{" "}
+                                    {activeMatch.view.currentTrick.length === 0
+                                      ? t.joker.jokerLeadLow
+                                      : t.joker.jokerFollowLow}
+                                  </div>
+                                  <div className="mt-0.5 text-[11px] text-slate-300">
+                                    {activeMatch.view.currentTrick.length === 0
+                                      ? t.joker.jokerLeadLowSub
+                                      : t.joker.jokerFollowLowSub}
+                                  </div>
+                                </button>
+                              </div>
+
+                              {/* Declared Suit Selector (only when leading a trick) */}
+                              {activeMatch.view.currentTrick.length === 0 && (
+                                <div>
+                                  <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                                    {t.joker.declareSuit}
+                                  </div>
+                                  <div className="grid grid-cols-4 gap-2">
+                                    {JOKER_SUITS.map((suit) => (
+                                      <button
+                                        key={suit}
+                                        type="button"
+                                        onClick={() => setJokerSuitChoice(suit)}
+                                        className={`cursor-pointer rounded-xl border py-2 text-lg font-black transition ${
+                                          jokerSuitChoice === suit
+                                            ? "border-amber-400 bg-amber-500/25"
+                                            : "border-slate-700 bg-slate-900/80 hover:border-slate-500"
+                                        }`}
+                                      >
+                                        <span className={SUIT_COLOR_CLASS[suit]}>
+                                          {JOKER_SUIT_SYMBOL[suit]}
+                                        </span>
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={handleConfirmJokerPlay}
+                                className="w-full cursor-pointer rounded-xl bg-gradient-to-r from-fuchsia-500 to-amber-400 py-2.5 text-xs font-black text-slate-950 shadow-lg hover:brightness-110"
+                              >
+                                🃏 {t.joker.confirmJoker}
+                              </button>
+                            </section>
+                          ) : activeMatch.view.activeSeat === activeMatch.view.mySeat ? (
+                            <div className="space-y-2.5">
+                              <div className="text-xs font-black text-emerald-300">
+                                ⚡ {t.joker.playingTurn}
+                              </div>
+                              {/* Fast accessible card tap buttons (great on mobile & keyboard) */}
+                              <div className="flex flex-wrap gap-1.5">
+                                {activeMatch.view.myHand.map((card) => {
+                                  const legal = activeMatch.view?.legalCardIds.includes(card.id);
+                                  return (
+                                    <button
+                                      key={card.id}
+                                      type="button"
+                                      disabled={busy || !legal}
+                                      onClick={() => handleSelectCard(card)}
+                                      className={`cursor-pointer rounded-lg border px-2.5 py-1.5 font-mono text-xs font-black transition ${
+                                        card.isJoker
+                                          ? legal
+                                            ? "border-fuchsia-400 bg-purple-900/80 text-amber-300 hover:bg-purple-800"
+                                            : "border-slate-800 bg-slate-900/40 text-slate-600 opacity-40"
+                                          : legal
+                                            ? "border-emerald-400/60 bg-slate-900 text-white hover:bg-emerald-500/20"
+                                            : "cursor-not-allowed border-slate-800 bg-slate-950/60 text-slate-600 opacity-45"
+                                      }`}
+                                    >
+                                      {card.isJoker ? (
+                                        `🃏 6${JOKER_SUIT_SYMBOL[card.suit]}`
+                                      ) : (
+                                        <span className={SUIT_COLOR_CLASS[card.suit]}>
+                                          {card.rank}
+                                          {JOKER_SUIT_SYMBOL[card.suit]}
+                                        </span>
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="text-center text-xs font-bold text-slate-300">
+                              ⏳{" "}
+                              {formatTemplate(t.joker.waitingFor, {
+                                name:
+                                  activeMatch.seats[activeMatch.view.activeSeat]?.username ??
+                                  "Player",
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+
+                  {/* Post-Game Podium (game_over / finished) */}
+                  {(activeMatch.status === "game_over" || activeMatch.status === "finished") &&
+                    activeMatch.view && (
+                      <div className="space-y-4 rounded-2xl border border-amber-400/45 bg-gradient-to-b from-purple-950/70 to-slate-950 p-5 shadow-2xl">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="text-[11px] font-black uppercase tracking-widest text-amber-300">
+                              🏆 {t.joker.matchFinished}
+                            </div>
+                            <h3 className="mt-0.5 text-lg font-black text-white">
+                              {activeMatch.winnerSeat !== null
+                                ? `${t.joker.winnerLabel}: ${activeMatch.seats[activeMatch.winnerSeat]?.username}`
+                                : t.joker.tieLabel}
+                            </h3>
+                          </div>
+                          {activeMatch.status === "game_over" && (
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                disabled={busy || mySeatInfo?.rematch}
+                                onClick={() =>
+                                  void runMatchAction(() => jokerApi.rematch(activeMatch.id))
+                                }
+                                className="cursor-pointer rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 px-4 py-2.5 text-xs font-black text-slate-950 shadow-lg disabled:opacity-50"
+                              >
+                                {mySeatInfo?.rematch ? t.joker.waitingRematch : t.joker.retryBtn}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void runMatchAction(() => jokerApi.finish(activeMatch.id))
+                                }
+                                className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-xs font-bold text-slate-200 hover:bg-slate-700"
+                              >
+                                {t.joker.finishBtn}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Ranked 1st-4th table */}
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                          {[...activeMatch.seats]
+                            .sort(
+                              (a, b) =>
+                                (activeMatch.view?.totals[b.seat] ?? 0) -
+                                (activeMatch.view?.totals[a.seat] ?? 0),
+                            )
+                            .map((s, rankIdx) => {
+                              const score = activeMatch.view?.totals[s.seat] ?? 0;
+                              const prems =
+                                activeMatch.view?.pulkaSummaries.filter((p) => p.hasPremium[s.seat])
+                                  .length ?? 0;
+                              return (
+                                <div
+                                  key={s.seat}
+                                  className={`rounded-xl border p-3 text-center ${
+                                    rankIdx === 0
+                                      ? "border-amber-400/60 bg-amber-500/15"
+                                      : "border-slate-800 bg-slate-900/70"
+                                  }`}
+                                >
+                                  <div className="text-[10px] font-black text-slate-400">
+                                    #{rankIdx + 1}
+                                  </div>
+                                  <div className="truncate text-xs font-black text-white">
+                                    {s.type === "bot" ? "🤖 " : ""}
+                                    {s.username}
+                                  </div>
+                                  <div
+                                    className={`mt-1 font-mono text-base font-black ${
+                                      score >= 0 ? "text-emerald-400" : "text-rose-400"
+                                    }`}
+                                  >
+                                    {score > 0 ? `+${score}` : score}
+                                  </div>
+                                  {prems > 0 && (
+                                    <div className="text-[10px] font-bold text-amber-300">
+                                      ★ {prems}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                        </div>
+                      </div>
+                    )}
+
+                  {/* Mobile collapsible Score Sheet */}
+                  {mobileSheetOpen && activeMatch.view && (
+                    <div className="lg:hidden">
+                      <JokerScoreSheet
+                        seats={activeMatch.seats}
+                        history={activeMatch.view.history}
+                        pulkaSummaries={activeMatch.view.pulkaSummaries}
+                        totals={activeMatch.view.totals}
+                        currentHandIndex={activeMatch.view.handIndex}
+                        currentCardsDealt={activeMatch.view.cardsDealt}
+                        currentBids={activeMatch.view.bids}
+                        currentTricks={activeMatch.view.tricksTaken}
+                        isFinished={activeMatch.view.phase === "finished"}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Right Sidebar: Official Paper Score Sheet (Desktop) + 4P Match Chat */}
+                <div className="space-y-4">
+                  {activeMatch.view && (
+                    <div className="hidden lg:block">
+                      <JokerScoreSheet
+                        seats={activeMatch.seats}
+                        history={activeMatch.view.history}
+                        pulkaSummaries={activeMatch.view.pulkaSummaries}
+                        totals={activeMatch.view.totals}
+                        currentHandIndex={activeMatch.view.handIndex}
+                        currentCardsDealt={activeMatch.view.cardsDealt}
+                        currentBids={activeMatch.view.bids}
+                        currentTricks={activeMatch.view.tricksTaken}
+                        isFinished={activeMatch.view.phase === "finished"}
+                      />
+                    </div>
+                  )}
+                  <MatchChat
+                    game="joker"
+                    matchId={activeMatch.id}
+                    opponentUsername={t.joker.tableChatLabel}
+                    opponentOnline={activeMatch.seats.some(
+                      (s) => s.online && s.userId !== user?.id,
+                    )}
+                    accent="purple"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          /* ======================== TABLE CREATOR & MATCH LIST ======================== */
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+            {/* Create 4P Table Card */}
+            <div className="space-y-4 rounded-2xl border border-purple-500/30 bg-[#101528] p-5 shadow-xl">
+              <div>
+                <h2 className="text-lg font-black text-white">{t.joker.createTableTitle}</h2>
+                <p className="mt-0.5 text-xs text-slate-400">{t.joker.createTableSub}</p>
+              </div>
+
+              {/* Game Length */}
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {(["standard", "nines"] as const).map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    onClick={() => setCreateVariant(v)}
+                    className={`cursor-pointer rounded-xl border p-3 text-left transition ${
+                      createVariant === v
+                        ? "border-purple-400 bg-purple-500/20 text-white"
+                        : "border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700"
+                    }`}
+                  >
+                    <div className="text-xs font-black">
+                      {v === "standard" ? t.joker.modeStandard : t.joker.modeNines}
+                    </div>
+                  </button>
+                ))}
+              </div>
+
+              {/* Khishti Rule */}
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {(["fixed", "per_trick"] as const).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setCreateKhishti(k)}
+                    className={`cursor-pointer rounded-xl border p-3 text-left transition ${
+                      createKhishti === k
+                        ? "border-amber-400 bg-amber-500/15 text-amber-200"
+                        : "border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700"
+                    }`}
+                  >
+                    <div className="text-xs font-black">
+                      {k === "fixed" ? t.joker.khishtiFixed : t.joker.khishtiPerTrick}
+                    </div>
+                  </button>
+                ))}
+              </div>
+
+              {/* Stake Presets */}
+              <div>
+                <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-slate-400">
+                  <span>Stake Per Human Player (Default $50)</span>
+                  <span className="font-mono text-emerald-400">{formatMoney(createWager)}</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {STAKE_PRESETS.map((amt) => (
+                    <button
+                      key={amt}
+                      type="button"
+                      onClick={() => setCreateWager(amt)}
+                      className={`cursor-pointer rounded-lg px-3 py-1.5 font-mono text-xs font-bold ${
+                        createWager === amt
+                          ? "bg-emerald-500 text-slate-950"
+                          : "border border-slate-700 bg-slate-900 text-slate-300"
+                      }`}
+                    >
+                      {formatMoney(amt)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Pre-invite friends picker */}
+              {friends.length > 0 && (
+                <div>
+                  <div className="mb-1.5 text-xs font-bold text-slate-400">
+                    {t.joker.selectFriendsHint} ({selectedFriendIds.length}/3):
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {friends.map((f) => {
+                      const picked = selectedFriendIds.includes(f.userId);
+                      return (
+                        <button
+                          key={f.userId}
+                          type="button"
+                          onClick={() => toggleCreateFriend(f.userId)}
+                          className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                            picked
+                              ? "border-purple-400 bg-purple-500/30 text-white"
+                              : "border-slate-700 bg-slate-900 text-slate-300 hover:border-purple-400/50"
+                          }`}
+                        >
+                          {picked ? "✓ " : "+ "}
+                          {f.username} {f.online ? "●" : ""}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={autoFillBots}
+                  onChange={(e) => setAutoFillBots(e.target.checked)}
+                  className="h-4 w-4 accent-purple-500"
+                />
+                {t.joker.fillBotsOption}
+              </label>
+
+              {/* Action Buttons */}
+              <div className="flex flex-wrap gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleQuickSoloBots()}
+                  className="flex-1 cursor-pointer rounded-xl bg-gradient-to-r from-purple-500 via-fuchsia-500 to-amber-400 px-4 py-3 text-xs font-black text-slate-950 shadow-lg shadow-purple-500/25 transition hover:brightness-110 disabled:opacity-50"
+                >
+                  {t.joker.createSoloBots}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleCreateTable()}
+                  className="cursor-pointer rounded-xl border border-purple-400/50 bg-purple-500/20 px-4 py-3 text-xs font-black text-purple-100 hover:bg-purple-500/30 disabled:opacity-50"
+                >
+                  {t.joker.createFriendsTable}
+                </button>
+              </div>
+            </div>
+
+            {/* Active & Recent Tables List */}
+            <div className="space-y-3 rounded-2xl border border-slate-800 bg-[#0e1322] p-5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-black uppercase tracking-wider text-slate-200">
+                  {t.joker.activeTables}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => void loadSocialData()}
+                  className="cursor-pointer rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] font-bold text-slate-300 hover:text-white"
+                >
+                  {t.common.refresh}
+                </button>
+              </div>
+
+              {matches.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-800 p-8 text-center text-xs text-slate-500">
+                  No Georgian Joker tables yet — click Quick Start or Create 4P Table!
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {matches.map((m) => {
+                    const invited = m.seats.some(
+                      (s) => s.type === "invited" && s.userId === user?.id,
+                    );
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => openMatch(m)}
+                        className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3 text-left transition hover:border-purple-400/50"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="rounded bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-black uppercase text-purple-300">
+                              {m.variant === "nines" ? "9s" : "24h"}
+                            </span>
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-black uppercase ${
+                                invited
+                                  ? "bg-amber-500/25 text-amber-300"
+                                  : m.status === "playing"
+                                    ? "bg-emerald-500/20 text-emerald-300"
+                                    : "bg-slate-800 text-slate-400"
+                              }`}
+                            >
+                              {invited ? "INVITED" : m.status.toUpperCase()}
+                            </span>
+                            <span className="font-mono text-xs font-bold text-emerald-400">
+                              {m.isPracticeMode ? "FREE" : formatMoney(m.wager)}
+                            </span>
+                          </div>
+                          <div className="mt-1 truncate text-xs text-slate-300">
+                            {m.seats
+                              .map((s) => (s.type === "open" ? "Open" : s.username))
+                              .join(" • ")}
+                          </div>
+                        </div>
+                        <span className="shrink-0 text-xs font-black text-purple-300">→</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )
+      ) : tab === "friends" ? (
+        /* ======================== FRIENDS TAB ======================== */
+        <div className="grid gap-5 lg:grid-cols-2">
+          <div className="space-y-4 rounded-2xl border border-slate-800 bg-[#101528] p-5">
+            <h2 className="text-sm font-black uppercase tracking-wider text-purple-300">
+              {t.pvp.findAddFriends}
+            </h2>
+            <form onSubmit={(e) => void handleSearchPlayers(e)} className="flex gap-2">
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={t.pvp.searchUserPlaceholder}
+                className="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-base text-white sm:text-xs"
+              />
+              <button
+                type="submit"
+                disabled={searching}
+                className="cursor-pointer rounded-xl bg-purple-500 px-4 py-2 text-xs font-black text-white hover:bg-purple-400"
+              >
+                {searching ? "..." : "🔍"}
+              </button>
+            </form>
+            {searchResults.length > 0 && (
+              <div className="space-y-2">
+                {searchResults.map((u) => (
+                  <div
+                    key={u.userId}
+                    className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/80 px-3.5 py-2.5"
+                  >
+                    <span className="text-xs font-bold text-white">{u.username}</span>
+                    {u.relation === "none" ? (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await friendsApi.sendRequest(u.username);
+                          showToast(`Sent friend request to ${u.username}`);
+                          void loadSocialData();
+                          setSearchResults((prev) =>
+                            prev.map((x) =>
+                              x.userId === u.userId ? { ...x, relation: "outgoing" } : x,
+                            ),
+                          );
+                        }}
+                        className="cursor-pointer rounded-lg bg-emerald-500 px-3 py-1 text-xs font-black text-slate-950"
+                      >
+                        {t.pvp.addFriend}
+                      </button>
+                    ) : (
+                      <span className="text-[11px] font-bold uppercase text-slate-400">
+                        {u.relation}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {incomingReqs.length > 0 && (
+              <div className="space-y-2 pt-2">
+                <div className="text-xs font-bold text-amber-300">{t.pvp.incomingFriendReqs}</div>
+                {incomingReqs.map((r) => (
+                  <div
+                    key={r.friendshipId}
+                    className="flex items-center justify-between rounded-xl border border-amber-400/30 bg-amber-500/10 px-3.5 py-2.5"
+                  >
+                    <span className="text-xs font-bold text-white">{r.username}</span>
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await friendsApi.accept(r.friendshipId);
+                          void loadSocialData();
+                          void refreshPendingCounts();
+                        }}
+                        className="cursor-pointer rounded-lg bg-emerald-500 px-3 py-1 text-xs font-black text-slate-950"
+                      >
+                        {t.common.accept}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await friendsApi.decline(r.friendshipId);
+                          void loadSocialData();
+                          void refreshPendingCounts();
+                        }}
+                        className="cursor-pointer rounded-lg bg-slate-800 px-3 py-1 text-xs font-bold text-slate-300"
+                      >
+                        {t.common.decline}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-3 rounded-2xl border border-slate-800 bg-[#101528] p-5">
+            <h2 className="text-sm font-black uppercase tracking-wider text-emerald-300">
+              {t.pvp.yourFriends} ({friends.length})
+            </h2>
+            {friends.length === 0 ? (
+              <p className="text-xs text-slate-500">{t.pvp.noFriendsYet}</p>
+            ) : (
+              <div className="space-y-2">
+                {friends.map((f) => (
+                  <div
+                    key={f.userId}
+                    className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/70 px-3.5 py-2.5"
+                  >
+                    <div>
+                      <div className="text-xs font-black text-white">
+                        {f.online ? "🟢 " : "⚫ "}
+                        {f.username}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        const res = await jokerApi.create({
+                          friendUserIds: [f.userId],
+                          fillBots: true,
+                          variant: createVariant,
+                          khishtiMode: createKhishti,
+                          wager: createWager,
+                        });
+                        openMatch(res.match);
+                      }}
+                      className="cursor-pointer rounded-lg bg-purple-500 px-3 py-1.5 text-xs font-black text-white hover:bg-purple-400"
+                    >
+                      🃏 {t.joker.inviteFriendBtn}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            {outgoingReqs.length > 0 && (
+              <div className="pt-2 text-xs text-slate-400">
+                Pending sent: {outgoingReqs.map((o) => o.username).join(", ")}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        /* ======================== ELO LEADERBOARD TAB ======================== */
+        <div className="overflow-hidden rounded-2xl border border-purple-500/25 bg-[#101528] shadow-xl">
+          <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+            <h2 className="text-base font-black text-white">🏆 {t.joker.rankingsTitle}</h2>
+            <button
+              type="button"
+              onClick={() => void loadLeaderboard()}
+              className="cursor-pointer rounded-lg border border-slate-700 px-3 py-1 text-xs font-bold text-slate-300 hover:text-white"
+            >
+              {t.common.refresh}
+            </button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[600px] text-left text-xs">
+              <thead className="bg-slate-950/70 text-[10px] uppercase tracking-wider text-slate-400">
+                <tr>
+                  <th className="px-4 py-3">#</th>
+                  <th className="px-4 py-3">{t.liveFeed.colPlayer}</th>
+                  <th className="px-4 py-3 text-right">ELO</th>
+                  <th className="px-4 py-3 text-right">W / L</th>
+                  <th className="px-4 py-3 text-right">★ {t.joker.colPremiums}</th>
+                  <th className="px-4 py-3 text-right">{t.joker.colBestScore}</th>
+                  <th className="px-4 py-3 text-right">Profit</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/70">
+                {leaderboard.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                      No Georgian Joker matches completed yet — claim the #1 throne!
+                    </td>
+                  </tr>
+                ) : (
+                  leaderboard.map((row) => (
+                    <tr key={row.userId} className="hover:bg-slate-900/50">
+                      <td className="px-4 py-3 font-mono font-black text-amber-300">#{row.rank}</td>
+                      <td className="px-4 py-3 font-bold text-white">
+                        {row.online ? "🟢 " : ""}
+                        {row.username}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono font-black text-purple-300">
+                        {row.elo}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-slate-300">
+                        {row.wins} / {row.losses}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono font-bold text-amber-300">
+                        {row.premiumsEarned}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-slate-200">
+                        {row.highestScore}
+                      </td>
+                      <td
+                        className={`px-4 py-3 text-right font-mono font-bold ${
+                          row.netProfit >= 0 ? "text-emerald-400" : "text-rose-400"
+                        }`}
+                      >
+                        {row.netProfit >= 0 ? "+" : ""}
+                        {formatMoney(row.netProfit)}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

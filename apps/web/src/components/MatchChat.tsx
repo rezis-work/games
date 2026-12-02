@@ -6,11 +6,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useCasino } from "./CasinoProvider";
 
 interface MatchChatProps {
-  readonly game: "backgammon" | "durak";
+  readonly game: "backgammon" | "durak" | "joker";
   readonly matchId: string;
   readonly opponentUsername: string;
   readonly opponentOnline: boolean;
-  readonly accent?: "amber" | "rose";
+  readonly accent?: "amber" | "rose" | "purple";
 }
 
 function formatTime(iso: string): string {
@@ -136,12 +136,21 @@ export function MatchChat({
   const accentBtn =
     accent === "rose"
       ? "bg-rose-500 text-white hover:bg-rose-400"
-      : "bg-amber-400 text-slate-950 hover:bg-amber-300";
+      : accent === "purple"
+        ? "bg-purple-500 text-white hover:bg-purple-400"
+        : "bg-amber-400 text-slate-950 hover:bg-amber-300";
   const accentBubble =
     accent === "rose"
       ? "bg-rose-500/20 border-rose-400/35 text-rose-50"
-      : "bg-emerald-500/20 border-emerald-400/35 text-emerald-50";
-  const accentRing = accent === "rose" ? "focus:border-rose-400" : "focus:border-amber-400";
+      : accent === "purple"
+        ? "bg-purple-500/20 border-purple-400/35 text-purple-50"
+        : "bg-emerald-500/20 border-emerald-400/35 text-emerald-50";
+  const accentRing =
+    accent === "rose"
+      ? "focus:border-rose-400"
+      : accent === "purple"
+        ? "focus:border-purple-400"
+        : "focus:border-amber-400";
 
   const renderChatBody = (scrollRef: React.RefObject<HTMLDivElement | null>, isMobile: boolean) => (
     <>

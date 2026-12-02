@@ -756,6 +756,45 @@ export function GameIcon({ slug, className = "h-12 w-12" }: GameIconProps) {
         </svg>
       );
 
+    case "joker":
+      return (
+        <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>
+          <rect
+            x="10"
+            y="8"
+            width="44"
+            height="48"
+            rx="8"
+            fill="#1e1038"
+            stroke="#c084fc"
+            strokeWidth="2.6"
+          />
+          <rect
+            x="15"
+            y="13"
+            width="34"
+            height="38"
+            rx="5"
+            fill="#2e1065"
+            stroke="#fbbf24"
+            strokeWidth="1.4"
+          />
+          <path
+            d="M20 34L25 22L32 29L39 22L44 34Z"
+            fill="#fbbf24"
+            stroke="#fef3c7"
+            strokeWidth="1.4"
+            strokeLinejoin="round"
+          />
+          <circle cx="25" cy="20" r="2.2" fill="#e879f9" />
+          <circle cx="32" cy="18" r="2.5" fill="#fde047" />
+          <circle cx="39" cy="20" r="2.2" fill="#e879f9" />
+          <text x="32" y="45" textAnchor="middle" fill="#fde68a" fontSize="10" fontWeight="900">
+            6♠ 6♣
+          </text>
+        </svg>
+      );
+
     case "dragon-tiger":
       return (
         <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>

@@ -5,6 +5,7 @@ import {
   backgammonMatches,
   durakMatches,
   eq,
+  jokerMatches,
   matchMessages,
   users,
 } from "@casino/db";
@@ -13,7 +14,7 @@ import { z } from "zod";
 import { resolveAuthenticatedUser } from "../security.js";
 import type { LiveBetHub } from "../ws.js";
 
-const gameParamSchema = z.enum(["backgammon", "durak"]);
+const gameParamSchema = z.enum(["backgammon", "durak", "joker"]);
 const uuidSchema = z.string().uuid();
 const sendChatSchema = z.object({
   body: z
@@ -25,9 +26,9 @@ const sendChatSchema = z.object({
 
 async function resolveMatchParticipants(
   db: CasinoDatabase,
-  gameSlug: "backgammon" | "durak",
+  gameSlug: "backgammon" | "durak" | "joker",
   matchId: string,
-): Promise<[string, string] | null> {
+): Promise<string[] | null> {
   if (gameSlug === "backgammon") {
     const [row] = await db
       .select({ p1: backgammonMatches.whiteUserId, p2: backgammonMatches.blackUserId })
@@ -37,12 +38,27 @@ async function resolveMatchParticipants(
     return row ? [row.p1, row.p2] : null;
   }
 
+  if (gameSlug === "durak") {
+    const [row] = await db
+      .select({ p1: durakMatches.p1UserId, p2: durakMatches.p2UserId })
+      .from(durakMatches)
+      .where(eq(durakMatches.id, matchId))
+      .limit(1);
+    return row ? [row.p1, row.p2] : null;
+  }
+
   const [row] = await db
-    .select({ p1: durakMatches.p1UserId, p2: durakMatches.p2UserId })
-    .from(durakMatches)
-    .where(eq(durakMatches.id, matchId))
+    .select({
+      s0: jokerMatches.seat0UserId,
+      s1: jokerMatches.seat1UserId,
+      s2: jokerMatches.seat2UserId,
+      s3: jokerMatches.seat3UserId,
+    })
+    .from(jokerMatches)
+    .where(eq(jokerMatches.id, matchId))
     .limit(1);
-  return row ? [row.p1, row.p2] : null;
+  if (!row) return null;
+  return [row.s0, row.s1, row.s2, row.s3].filter((id): id is string => Boolean(id));
 }
 
 export function registerMatchChatRoutes(

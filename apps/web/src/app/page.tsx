@@ -142,8 +142,45 @@ export default function CasinoLobbyPage() {
         </div>
       </section>
 
-      {/* Live 1v1 Multiplayer PvP Arenas (Durak & Backgammon) */}
-      <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      {/* Live Multiplayer PvP Arenas (Georgian Joker 4P, Durak & Backgammon) */}
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        {/* Georgian Joker 4P Spotlight */}
+        <div className="relative overflow-hidden rounded-3xl border border-purple-500/40 bg-gradient-to-br from-[#21103a] via-[#13172b] to-[#110e24] p-6 shadow-xl">
+          <div className="pointer-events-none absolute -right-14 -top-14 h-48 w-48 rounded-full bg-purple-500/20 blur-3xl" />
+          <div className="relative flex h-full flex-col justify-between gap-5">
+            <div className="flex items-start gap-4">
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-purple-400/40 bg-slate-950/75 p-1.5 shadow-lg">
+                <GameIcon slug="joker" className="h-14 w-14" />
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-purple-400/40 bg-purple-500/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-purple-200">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-300" />
+                    {t.lobby.jokerBadge}
+                  </span>
+                  <span className="rounded-full border border-amber-400/30 bg-amber-500/10 px-2.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                    {t.lobby.jokerStakeBadge}
+                  </span>
+                </div>
+                <h2 className="text-lg font-black tracking-tight text-white sm:text-xl">
+                  {t.lobby.jokerTitle}
+                </h2>
+                <p className="text-xs leading-relaxed text-slate-300">{t.lobby.jokerDesc}</p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Link
+                href="/joker"
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-purple-500 to-fuchsia-500 px-4 py-2.5 text-xs font-black text-white shadow-lg shadow-purple-500/25 transition hover:brightness-110"
+              >
+                <span>{t.lobby.jokerCta}</span>
+                <span>→</span>
+              </Link>
+            </div>
+          </div>
+        </div>
+
         {/* Durak PvP Spotlight */}
         <div className="relative overflow-hidden rounded-3xl border border-rose-500/35 bg-gradient-to-br from-[#230c17] via-[#131727] to-[#0b1f1c] p-6 shadow-xl">
           <div className="pointer-events-none absolute -right-14 -top-14 h-48 w-48 rounded-full bg-rose-500/15 blur-3xl" />

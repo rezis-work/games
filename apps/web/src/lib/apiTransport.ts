@@ -4,6 +4,14 @@ import type {
   BackgammonWinType,
 } from "@casino/game-backgammon/logic";
 import type { DurakAction, DurakPlayerView, DurakVariant } from "@casino/game-durak/logic";
+import type {
+  JokerPlayMode,
+  JokerPlayerView,
+  JokerSeat,
+  JokerSuit,
+  JokerVariant,
+  KhishtiMode,
+} from "@casino/game-joker/logic";
 import type { FairnessState, GameTransport, MinorUnits, RoundOutcome } from "@casino/game-sdk";
 
 export interface AuthUser {
@@ -518,7 +526,7 @@ export const durakApi = {
 
 export interface MatchChatMessage {
   readonly id: string;
-  readonly gameSlug: "backgammon" | "durak";
+  readonly gameSlug: "backgammon" | "durak" | "joker";
   readonly matchId: string;
   readonly senderUserId: string;
   readonly senderUsername: string;
@@ -527,11 +535,146 @@ export interface MatchChatMessage {
 }
 
 export const matchChatApi = {
-  list: (game: "backgammon" | "durak", matchId: string) =>
+  list: (game: "backgammon" | "durak" | "joker", matchId: string) =>
     apiFetch<{ messages: MatchChatMessage[] }>(`/api/matches/${game}/${matchId}/chat`),
-  send: (game: "backgammon" | "durak", matchId: string, body: string) =>
+  send: (game: "backgammon" | "durak" | "joker", matchId: string, body: string) =>
     apiFetch<{ message: MatchChatMessage }>(`/api/matches/${game}/${matchId}/chat`, {
       method: "POST",
       body: JSON.stringify({ body }),
     }),
+};
+
+export interface JokerMatchSeatInfo {
+  readonly seat: JokerSeat;
+  readonly type: "human" | "bot" | "invited" | "open";
+  readonly userId: string | null;
+  readonly username: string;
+  readonly elo: number;
+  readonly online: boolean;
+  readonly ready: boolean;
+  readonly rematch: boolean;
+  readonly seriesWins: number;
+}
+
+export interface JokerMatchView {
+  readonly id: string;
+  readonly hostUserId: string;
+  readonly status: "lobby" | "playing" | "game_over" | "finished" | "cancelled";
+  readonly variant: JokerVariant;
+  readonly khishtiMode: KhishtiMode;
+  readonly wager: MinorUnits;
+  readonly escrowPot: MinorUnits;
+  readonly isPracticeMode: boolean;
+  readonly proposedByUserId: string;
+  readonly seats: [JokerMatchSeatInfo, JokerMatchSeatInfo, JokerMatchSeatInfo, JokerMatchSeatInfo];
+  readonly mySeat: JokerSeat | null;
+  readonly gamesPlayed: number;
+  readonly view: JokerPlayerView | null;
+  readonly winnerSeat: number | null;
+  readonly winnerUserId: string | null;
+  readonly winReason: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly finishedAt: string | null;
+}
+
+export interface JokerLeaderboardEntry {
+  readonly rank: number;
+  readonly userId: string;
+  readonly username: string;
+  readonly elo: number;
+  readonly wins: number;
+  readonly losses: number;
+  readonly gamesPlayed: number;
+  readonly premiumsEarned: number;
+  readonly highestScore: number;
+  readonly winRate: number;
+  readonly winStreak: number;
+  readonly bestStreak: number;
+  readonly netProfit: MinorUnits;
+  readonly totalWagered: MinorUnits;
+  readonly online: boolean;
+}
+
+export const jokerApi = {
+  listMatches: () => apiFetch<{ matches: JokerMatchView[] }>("/api/joker/matches"),
+  getMatch: (id: string) => apiFetch<{ match: JokerMatchView }>(`/api/joker/matches/${id}`),
+  create: (payload: {
+    friendUserIds?: string[];
+    fillBots?: boolean;
+    wager?: MinorUnits;
+    variant?: JokerVariant;
+    khishtiMode?: KhishtiMode;
+  }) =>
+    apiFetch<{ match: JokerMatchView }>("/api/joker/matches", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  invite: (id: string, friendUserId: string, seatIndex?: number) =>
+    apiFetch<{ match: JokerMatchView }>(`/api/joker/matches/${id}/invite`, {
+      method: "POST",
+      body: JSON.stringify({ friendUserId, seatIndex }),
+    }),
+  join: (id: string) =>
+    apiFetch<{ match: JokerMatchView }>(`/api/joker/matches/${id}/join`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  decline: (id: string) =>
+    apiFetch<{ match: JokerMatchView }>(`/api/joker/matches/${id}/decline`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  bot: (id: string, action: "add" | "remove" | "fill", seatIndex?: number) =>
+    apiFetch<{ match: JokerMatchView }>(`/api/joker/matches/${id}/bot`, {
+      method: "POST",
+      body: JSON.stringify({ action, seatIndex }),
+    }),
+  setConfig: (
+    id: string,
+    payload: { wager?: MinorUnits; variant?: JokerVariant; khishtiMode?: KhishtiMode },
+  ) =>
+    apiFetch<{ match: JokerMatchView }>(`/api/joker/matches/${id}/config`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  ready: (id: string) =>
+    apiFetch<{ match: JokerMatchView }>(`/api/joker/matches/${id}/ready`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  callTrump: (id: string, trumpSuit: JokerSuit | null) =>
+    apiFetch<{ match: JokerMatchView }>(`/api/joker/matches/${id}/trump`, {
+      method: "POST",
+      body: JSON.stringify({ trumpSuit }),
+    }),
+  bid: (id: string, bid: number) =>
+    apiFetch<{ match: JokerMatchView }>(`/api/joker/matches/${id}/bid`, {
+      method: "POST",
+      body: JSON.stringify({ bid }),
+    }),
+  play: (
+    id: string,
+    payload: { cardId: string; jokerMode?: JokerPlayMode; declaredSuit?: JokerSuit },
+  ) =>
+    apiFetch<{ match: JokerMatchView }>(`/api/joker/matches/${id}/play`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  forfeit: (id: string) =>
+    apiFetch<{ match: JokerMatchView }>(`/api/joker/matches/${id}/forfeit`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  rematch: (id: string) =>
+    apiFetch<{ match: JokerMatchView }>(`/api/joker/matches/${id}/rematch`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  finish: (id: string) =>
+    apiFetch<{ match: JokerMatchView }>(`/api/joker/matches/${id}/finish`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  leaderboard: () => apiFetch<{ leaderboard: JokerLeaderboardEntry[] }>("/api/joker/leaderboard"),
 };

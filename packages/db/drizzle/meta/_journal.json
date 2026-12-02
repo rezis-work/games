@@ -29,6 +29,13 @@
       "when": 1796138603308,
       "tag": "0003_empty_karnak",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796198737249,
+      "tag": "0004_slow_whizzer",
+      "breakpoints": true
     }
   ]
 }
