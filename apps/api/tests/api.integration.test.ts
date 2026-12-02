@@ -1266,4 +1266,154 @@ describe("@casino/api integration (PostgreSQL + Fastify)", () => {
     expect(blackBot.json().match.boardState.history).toHaveLength(1);
     expect(blackBot.json().match.boardState.turn).toBe("black");
   });
+
+  it("runs complete 3-Card Bura PvP (friend invite, $50 stake, Davi/Accept, attack/defend, forfeit, chat & leaderboard) + $0 NPC Bot", async () => {
+    const u1 = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    const u2 = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    const p1 = u1.json();
+    const p2 = u2.json();
+    const auth1 = { authorization: `Bearer ${p1.token}` };
+    const auth2 = { authorization: `Bearer ${p2.token}` };
+
+    // Become friends
+    const fr = await app.inject({
+      method: "POST",
+      url: "/api/friends/request",
+      headers: auth1,
+      payload: { username: p2.user.username },
+    });
+    expect(fr.statusCode).toBe(201);
+    await app.inject({
+      method: "POST",
+      url: `/api/friends/${fr.json().friendship.id}/accept`,
+      headers: auth2,
+    });
+
+    // Challenge friend to 3-Card Bura ($50 default, target 11)
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/bura/matches",
+      headers: auth1,
+      payload: { friendUserId: p2.user.id, wager: 5000, targetScore: 11 },
+    });
+    expect(created.statusCode).toBe(201);
+    const matchId = created.json().match.id as string;
+
+    const accepted = await app.inject({
+      method: "POST",
+      url: `/api/bura/matches/${matchId}/accept`,
+      headers: auth2,
+    });
+    expect(accepted.statusCode).toBe(200);
+    expect(accepted.json().match.status).toBe("negotiating");
+
+    await app.inject({ method: "POST", url: `/api/bura/matches/${matchId}/ready`, headers: auth1 });
+    const started = await app.inject({
+      method: "POST",
+      url: `/api/bura/matches/${matchId}/ready`,
+      headers: auth2,
+    });
+    expect(started.statusCode).toBe(200);
+    expect(started.json().match.status).toBe("playing");
+
+    // P1 says Davi (2 pts), P2 accepts -> cubeOwner becomes p2
+    const davi = await app.inject({
+      method: "POST",
+      url: `/api/bura/matches/${matchId}/action`,
+      headers: auth1,
+      payload: { type: "raise" },
+    });
+    expect(davi.statusCode).toBe(200);
+    expect(davi.json().match.view.phase).toBe("responding_raise");
+
+    const accDavi = await app.inject({
+      method: "POST",
+      url: `/api/bura/matches/${matchId}/action`,
+      headers: auth2,
+      payload: { type: "accept_raise" },
+    });
+    expect(accDavi.statusCode).toBe(200);
+    expect(accDavi.json().match.view.stakeLevel).toBe(2);
+    expect(accDavi.json().match.view.cubeOwner).toBe("p2");
+
+    // P1 leads 1 card -> P2 defends 1 card -> trick resolves cleanly!
+    const p1Get = await app.inject({
+      method: "GET",
+      url: `/api/bura/matches/${matchId}`,
+      headers: auth1,
+    });
+    const firstCard = p1Get.json().match.view.myHand[0].id as string;
+    const atkRes = await app.inject({
+      method: "POST",
+      url: `/api/bura/matches/${matchId}/action`,
+      headers: auth1,
+      payload: { type: "attack", cardIds: [firstCard] },
+    });
+    expect(atkRes.statusCode).toBe(200);
+    expect(atkRes.json().match.view.phase).toBe("defend");
+
+    const p2Get = await app.inject({
+      method: "GET",
+      url: `/api/bura/matches/${matchId}`,
+      headers: auth2,
+    });
+    const defCard = p2Get.json().match.view.myHand[0].id as string;
+    const defRes = await app.inject({
+      method: "POST",
+      url: `/api/bura/matches/${matchId}/action`,
+      headers: auth2,
+      payload: { type: "defend", cardIds: [defCard] },
+    });
+    expect(defRes.statusCode).toBe(200);
+    expect(defRes.json().match.view.phase).toBe("lead");
+
+    // Match chat works for Bura
+    const chatRes = await app.inject({
+      method: "POST",
+      url: `/api/matches/bura/${matchId}/chat`,
+      headers: auth1,
+      payload: { body: "დავი! Good game!" },
+    });
+    expect(chatRes.statusCode).toBe(201);
+
+    // P2 forfeits -> P1 wins $100 pot (+$50 net profit) and appears on leaderboard
+    const ff = await app.inject({
+      method: "POST",
+      url: `/api/bura/matches/${matchId}/forfeit`,
+      headers: auth2,
+    });
+    expect(ff.statusCode).toBe(200);
+    expect(ff.json().match.status).toBe("game_over");
+    expect(ff.json().match.winnerUserId).toBe(p1.user.id);
+
+    const lb = await app.inject({ method: "GET", url: "/api/bura/leaderboard" });
+    expect(lb.statusCode).toBe(200);
+    const p1Lb = lb.json().leaderboard.find((e: { userId: string }) => e.userId === p1.user.id);
+    expect(p1Lb).toBeDefined();
+    expect(p1Lb.wins).toBe(1);
+    expect(p1Lb.netProfit).toBe(5000);
+
+    // Instant $0 Free Practice vs Guru NPC Bot + 1-click rematch
+    const botCreate = await app.inject({
+      method: "POST",
+      url: "/api/bura/matches/bot",
+      headers: auth1,
+      payload: { botProfile: "guru", targetScore: 11 },
+    });
+    expect(botCreate.statusCode).toBe(201);
+    const botMatch = botCreate.json().match;
+    expect(botMatch.isBotMatch).toBe(true);
+    expect(botMatch.botProfile).toBe("guru");
+    expect(botMatch.wager).toBe(0);
+
+    const botCard = botMatch.view.myHand[0].id as string;
+    const botPlay = await app.inject({
+      method: "POST",
+      url: `/api/bura/matches/${botMatch.id}/action`,
+      headers: auth1,
+      payload: { type: "attack", cardIds: [botCard] },
+    });
+    expect(botPlay.statusCode).toBe(200);
+    expect(botPlay.json().match.view.turnNumber).toBeGreaterThanOrEqual(2);
+  });
 });

@@ -795,6 +795,76 @@ export function GameIcon({ slug, className = "h-12 w-12" }: GameIconProps) {
         </svg>
       );
 
+    case "bura":
+      return (
+        <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>
+          <rect
+            x="6"
+            y="6"
+            width="52"
+            height="52"
+            rx="12"
+            fill="#2b0c16"
+            stroke="#fbbf24"
+            strokeWidth="2.4"
+          />
+          {/* Left fanned card */}
+          <g transform="rotate(-14 24 38)">
+            <rect
+              x="12"
+              y="17"
+              width="20"
+              height="28"
+              rx="4"
+              fill="#fffbeb"
+              stroke="#d97706"
+              strokeWidth="1.6"
+            />
+            <text x="16" y="27" fill="#dc2626" fontSize="8" fontWeight="900">
+              A♥
+            </text>
+          </g>
+          {/* Right fanned card */}
+          <g transform="rotate(14 40 38)">
+            <rect
+              x="32"
+              y="17"
+              width="20"
+              height="28"
+              rx="4"
+              fill="#fffbeb"
+              stroke="#d97706"
+              strokeWidth="1.6"
+            />
+            <text x="36" y="27" fill="#0f172a" fontSize="8" fontWeight="900">
+              10♠
+            </text>
+          </g>
+          {/* Center highlighted gold trump card */}
+          <rect
+            x="21"
+            y="13"
+            width="22"
+            height="32"
+            rx="4.5"
+            fill="#fef3c7"
+            stroke="#f59e0b"
+            strokeWidth="2.2"
+          />
+          <text x="32" y="25" textAnchor="middle" fill="#b91c1c" fontSize="9" fontWeight="900">
+            31
+          </text>
+          <text x="32" y="38" textAnchor="middle" fill="#dc2626" fontSize="13" fontWeight="900">
+            ♦
+          </text>
+          {/* Davi gold badge */}
+          <circle cx="48" cy="48" r="8.5" fill="#7f1d1d" stroke="#fbbf24" strokeWidth="1.8" />
+          <text x="48" y="51" textAnchor="middle" fill="#fde68a" fontSize="8.5" fontWeight="900">
+            ×2
+          </text>
+        </svg>
+      );
+
     case "chess":
       return (
         <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>

@@ -28,6 +28,7 @@ const nextConfig: NextConfig = {
     "@casino/game-roulette",
     "@casino/game-baccarat",
     "@casino/game-backgammon",
+    "@casino/game-bura",
     "@casino/game-chess",
     "@casino/game-durak",
     "@casino/game-joker",

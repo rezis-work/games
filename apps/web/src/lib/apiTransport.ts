@@ -5,6 +5,12 @@ import type {
   BackgammonWinType,
 } from "@casino/game-backgammon/logic";
 import type {
+  BuraAction,
+  BuraBotProfile,
+  BuraPlayerView,
+  BuraTargetScore,
+} from "@casino/game-bura/logic";
+import type {
   ChessBoardState,
   ChessBotProfile,
   ChessMove,
@@ -569,7 +575,7 @@ export const durakApi = {
 
 export interface MatchChatMessage {
   readonly id: string;
-  readonly gameSlug: "backgammon" | "chess" | "durak" | "joker";
+  readonly gameSlug: "backgammon" | "bura" | "chess" | "durak" | "joker";
   readonly matchId: string;
   readonly senderUserId: string;
   readonly senderUsername: string;
@@ -578,9 +584,13 @@ export interface MatchChatMessage {
 }
 
 export const matchChatApi = {
-  list: (game: "backgammon" | "chess" | "durak" | "joker", matchId: string) =>
+  list: (game: "backgammon" | "bura" | "chess" | "durak" | "joker", matchId: string) =>
     apiFetch<{ messages: MatchChatMessage[] }>(`/api/matches/${game}/${matchId}/chat`),
-  send: (game: "backgammon" | "chess" | "durak" | "joker", matchId: string, body: string) =>
+  send: (
+    game: "backgammon" | "bura" | "chess" | "durak" | "joker",
+    matchId: string,
+    body: string,
+  ) =>
     apiFetch<{ message: MatchChatMessage }>(`/api/matches/${game}/${matchId}/chat`, {
       method: "POST",
       body: JSON.stringify({ body }),
@@ -850,4 +860,115 @@ export const jokerApi = {
       body: JSON.stringify({}),
     }),
   leaderboard: () => apiFetch<{ leaderboard: JokerLeaderboardEntry[] }>("/api/joker/leaderboard"),
+};
+
+export interface BuraMatchSeatInfo {
+  readonly userId: string;
+  readonly username: string;
+  readonly elo: number;
+  readonly online: boolean;
+  readonly ready: boolean;
+  readonly rematch: boolean;
+  readonly score: number;
+}
+
+export interface BuraMatchView {
+  readonly id: string;
+  readonly status:
+    | "pending_invite"
+    | "negotiating"
+    | "playing"
+    | "finished"
+    | "declined"
+    | "closed";
+  readonly targetScore: BuraTargetScore;
+  readonly isBotMatch: boolean;
+  readonly botProfile: BuraBotProfile | null;
+  readonly wager: MinorUnits;
+  readonly proposedByUserId: string;
+  readonly p1: BuraMatchSeatInfo;
+  readonly p2: BuraMatchSeatInfo;
+  readonly gamesPlayed: number;
+  readonly view: BuraPlayerView | null;
+  readonly winnerUserId: string | null;
+  readonly winReason: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly finishedAt: string | null;
+}
+
+export interface BuraLeaderboardEntry {
+  readonly rank: number;
+  readonly userId: string;
+  readonly username: string;
+  readonly elo: number;
+  readonly wins: number;
+  readonly losses: number;
+  readonly gamesPlayed: number;
+  readonly burasHit: number;
+  readonly winRate: number;
+  readonly winStreak: number;
+  readonly bestStreak: number;
+  readonly netProfit: MinorUnits;
+  readonly totalWagered: MinorUnits;
+  readonly online: boolean;
+}
+
+export const buraApi = {
+  listMatches: () => apiFetch<{ matches: BuraMatchView[] }>("/api/bura/matches"),
+  getMatch: (id: string) => apiFetch<{ match: BuraMatchView }>(`/api/bura/matches/${id}`),
+  createBotMatch: (
+    botProfile: BuraBotProfile | "random" = "random",
+    targetScore: BuraTargetScore = 11,
+  ) =>
+    apiFetch<{ match: BuraMatchView }>("/api/bura/matches/bot", {
+      method: "POST",
+      body: JSON.stringify({ botProfile, targetScore }),
+    }),
+  challenge: (friendUserId: string, wager = 5000, targetScore: BuraTargetScore = 11) =>
+    apiFetch<{ match: BuraMatchView }>("/api/bura/matches", {
+      method: "POST",
+      body: JSON.stringify({ friendUserId, wager, targetScore }),
+    }),
+  accept: (id: string) =>
+    apiFetch<{ match: BuraMatchView }>(`/api/bura/matches/${id}/accept`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  decline: (id: string) =>
+    apiFetch<{ match: BuraMatchView }>(`/api/bura/matches/${id}/decline`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  setConfig: (id: string, payload: { wager?: MinorUnits; targetScore?: BuraTargetScore }) =>
+    apiFetch<{ match: BuraMatchView }>(`/api/bura/matches/${id}/stake`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  ready: (id: string) =>
+    apiFetch<{ match: BuraMatchView }>(`/api/bura/matches/${id}/ready`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  action: (id: string, action: BuraAction) =>
+    apiFetch<{ match: BuraMatchView }>(`/api/bura/matches/${id}/action`, {
+      method: "POST",
+      body: JSON.stringify(action),
+    }),
+  forfeit: (id: string) =>
+    apiFetch<{ match: BuraMatchView }>(`/api/bura/matches/${id}/forfeit`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  rematch: (id: string) =>
+    apiFetch<{ match: BuraMatchView }>(`/api/bura/matches/${id}/rematch`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  finish: (id: string) =>
+    apiFetch<{ match: BuraMatchView }>(`/api/bura/matches/${id}/finish`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  leaderboard: () => apiFetch<{ leaderboard: BuraLeaderboardEntry[] }>("/api/bura/leaderboard"),
 };

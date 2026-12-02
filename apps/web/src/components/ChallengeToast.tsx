@@ -1,6 +1,13 @@
 "use client";
 
-import { backgammonApi, chessApi, durakApi, friendsApi, jokerApi } from "@/lib/apiTransport";
+import {
+  backgammonApi,
+  buraApi,
+  chessApi,
+  durakApi,
+  friendsApi,
+  jokerApi,
+} from "@/lib/apiTransport";
 import { useI18n } from "@/lib/i18n";
 import { formatMoney } from "@casino/game-sdk";
 import { useRouter } from "next/navigation";
@@ -14,6 +21,8 @@ export function ChallengeToast() {
   const {
     incomingInvite,
     dismissIncomingInvite,
+    incomingBuraInvite,
+    dismissIncomingBuraInvite,
     incomingChessInvite,
     dismissIncomingChessInvite,
     incomingDurakInvite,
@@ -28,6 +37,7 @@ export function ChallengeToast() {
 
   if (
     !incomingInvite &&
+    !incomingBuraInvite &&
     !incomingChessInvite &&
     !incomingDurakInvite &&
     !incomingJokerInvite &&
@@ -35,6 +45,33 @@ export function ChallengeToast() {
   ) {
     return null;
   }
+
+  const handleAcceptBura = async () => {
+    if (!incomingBuraInvite || busy) return;
+    setBusy(true);
+    try {
+      await buraApi.accept(incomingBuraInvite.id);
+      dismissIncomingBuraInvite();
+      void refreshPendingCounts();
+      router.push(`/bura?match=${incomingBuraInvite.id}`);
+    } catch {
+      dismissIncomingBuraInvite();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeclineBura = async () => {
+    if (!incomingBuraInvite || busy) return;
+    setBusy(true);
+    try {
+      await buraApi.decline(incomingBuraInvite.id);
+    } finally {
+      dismissIncomingBuraInvite();
+      void refreshPendingCounts();
+      setBusy(false);
+    }
+  };
 
   const handleAcceptBackgammon = async () => {
     if (!incomingInvite || busy) return;
@@ -158,6 +195,46 @@ export function ChallengeToast() {
 
   return (
     <div className="fixed bottom-20 right-4 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3 sm:bottom-5 sm:right-5">
+      {incomingBuraInvite && (
+        <div className="rounded-2xl border border-amber-400/60 bg-[#1a0b11]/95 p-4 shadow-2xl shadow-amber-500/25 backdrop-blur-md">
+          <div className="flex items-start gap-3">
+            <GameIcon slug="bura" className="h-10 w-10 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <div className="text-[10px] font-black uppercase tracking-widest text-amber-300">
+                {t.toast.buraTitle} ({incomingBuraInvite.targetScore} pts)
+              </div>
+              <div className="mt-0.5 truncate text-sm font-black text-white">
+                {incomingBuraInvite.p1.username} {t.toast.challengedYou}
+              </div>
+              <div className="text-xs text-slate-300">
+                {t.toast.proposedStake}{" "}
+                <span className="font-mono font-bold text-emerald-400">
+                  {formatMoney(incomingBuraInvite.wager)}
+                </span>
+              </div>
+            </div>
+          </div>
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleAcceptBura()}
+              className="flex-1 cursor-pointer rounded-xl bg-amber-400 py-2 text-xs font-black text-slate-950 transition hover:bg-amber-300 disabled:opacity-50"
+            >
+              {t.toast.acceptJoin}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleDeclineBura()}
+              className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-300 hover:bg-slate-700"
+            >
+              {t.common.decline}
+            </button>
+          </div>
+        </div>
+      )}
+
       {incomingChessInvite && (
         <div className="rounded-2xl border border-amber-400/60 bg-[#111827]/95 p-4 shadow-2xl shadow-amber-500/25 backdrop-blur-md">
           <div className="flex items-start gap-3">

@@ -12,7 +12,7 @@ import { usePwa } from "./PwaInstallPrompt";
 
 interface ArenaNavItem {
   readonly href: string;
-  readonly slug: "joker" | "durak" | "backgammon" | "chess";
+  readonly slug: "bura" | "joker" | "durak" | "backgammon" | "chess";
   readonly label: string;
   readonly sub: string;
   readonly pending: number;
@@ -36,6 +36,7 @@ export function Navbar() {
     claimFaucet,
     faucetMessage,
     pendingNoticeCount,
+    pendingBuraCount,
     pendingChessCount,
     pendingDurakCount,
     pendingJokerCount,
@@ -81,6 +82,16 @@ export function Navbar() {
 
   const arenas: ArenaNavItem[] = [
     {
+      href: "/bura",
+      slug: "bura",
+      label: t.common.buraShort,
+      sub: "3-Card • Davi/Se & NPC",
+      pending: pendingBuraCount,
+      activePill:
+        "bg-gradient-to-r from-red-500/25 to-amber-500/20 text-amber-200 ring-1 ring-amber-400/50 shadow-[0_0_18px_rgba(245,158,11,0.2)]",
+      badgeBg: "bg-amber-400 text-slate-950",
+    },
+    {
       href: "/chess",
       slug: "chess",
       label: t.common.chessShort,
@@ -124,7 +135,11 @@ export function Navbar() {
 
   const activeArena = arenas.find((a) => pathname === a.href) ?? null;
   const totalArenaPending =
-    pendingChessCount + pendingJokerCount + pendingDurakCount + pendingNoticeCount;
+    pendingBuraCount +
+    pendingChessCount +
+    pendingJokerCount +
+    pendingDurakCount +
+    pendingNoticeCount;
   const userInitial = (user?.username?.[0] ?? "P").toUpperCase();
 
   return (

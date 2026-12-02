@@ -5,11 +5,13 @@ import {
   ApiError,
   type AuthUser,
   type BackgammonMatchView,
+  type BuraMatchView,
   type ChessMatchView,
   type DurakMatchView,
   type JokerMatchView,
   type MatchChatMessage,
   backgammonApi,
+  buraApi,
   casinoApi,
   chessApi,
   durakApi,
@@ -31,6 +33,8 @@ import {
 export type RealtimeEvent =
   | { readonly type: "bg:invite"; readonly match: BackgammonMatchView }
   | { readonly type: "bg:match"; readonly match: BackgammonMatchView }
+  | { readonly type: "bura:invite"; readonly match: BuraMatchView }
+  | { readonly type: "bura:update"; readonly match: BuraMatchView }
   | { readonly type: "chess:invite"; readonly match: ChessMatchView }
   | { readonly type: "chess:match"; readonly match: ChessMatchView }
   | { readonly type: "durak:invite"; readonly match: DurakMatchView }
@@ -73,11 +77,14 @@ interface CasinoContextValue {
   faucetMessage: string | null;
   transport: ApiCasinoTransport;
   pendingNoticeCount: number;
+  pendingBuraCount: number;
   pendingChessCount: number;
   pendingDurakCount: number;
   pendingJokerCount: number;
   incomingInvite: BackgammonMatchView | null;
   dismissIncomingInvite: () => void;
+  incomingBuraInvite: BuraMatchView | null;
+  dismissIncomingBuraInvite: () => void;
   incomingChessInvite: ChessMatchView | null;
   dismissIncomingChessInvite: () => void;
   incomingDurakInvite: DurakMatchView | null;
@@ -107,10 +114,12 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [faucetMessage, setFaucetMessage] = useState<string | null>(null);
   const [pendingNoticeCount, setPendingNoticeCount] = useState(0);
+  const [pendingBuraCount, setPendingBuraCount] = useState(0);
   const [pendingChessCount, setPendingChessCount] = useState(0);
   const [pendingDurakCount, setPendingDurakCount] = useState(0);
   const [pendingJokerCount, setPendingJokerCount] = useState(0);
   const [incomingInvite, setIncomingInvite] = useState<BackgammonMatchView | null>(null);
+  const [incomingBuraInvite, setIncomingBuraInvite] = useState<BuraMatchView | null>(null);
   const [incomingChessInvite, setIncomingChessInvite] = useState<ChessMatchView | null>(null);
   const [incomingDurakInvite, setIncomingDurakInvite] = useState<DurakMatchView | null>(null);
   const [incomingJokerInvite, setIncomingJokerInvite] = useState<JokerMatchView | null>(null);
@@ -130,14 +139,18 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
 
   const refreshPendingCounts = useCallback(async () => {
     try {
-      const [fr, bg, ch, dk, jk] = await Promise.all([
+      const [fr, bg, br, ch, dk, jk] = await Promise.all([
         friendsApi.list(),
         backgammonApi.listMatches(),
+        buraApi.listMatches(),
         chessApi.listMatches(),
         durakApi.listMatches(),
         jokerApi.listMatches(),
       ]);
       const pendingBg = bg.matches.filter((m) => m.status === "invited" && m.black.id === user?.id);
+      const pendingBr = br.matches.filter(
+        (m) => m.status === "pending_invite" && m.p2.userId === user?.id,
+      );
       const pendingCh = ch.matches.filter((m) => m.status === "invited" && m.black.id === user?.id);
       const pendingDk = dk.matches.filter(
         (m) => m.status === "pending_invite" && m.p2.userId === user?.id,
@@ -148,6 +161,7 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
           m.seats.some((s) => s.type === "invited" && s.userId === user?.id),
       );
       setPendingNoticeCount(fr.incoming.length + pendingBg.length);
+      setPendingBuraCount(fr.incoming.length + pendingBr.length);
       setPendingChessCount(fr.incoming.length + pendingCh.length);
       setPendingDurakCount(fr.incoming.length + pendingDk.length);
       setPendingJokerCount(fr.incoming.length + pendingJk.length);
@@ -183,10 +197,12 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
       void refreshPendingCounts();
     } else {
       setPendingNoticeCount(0);
+      setPendingBuraCount(0);
       setPendingChessCount(0);
       setPendingDurakCount(0);
       setPendingJokerCount(0);
       setIncomingInvite(null);
+      setIncomingBuraInvite(null);
       setIncomingChessInvite(null);
       setIncomingDurakInvite(null);
       setIncomingJokerInvite(null);
@@ -219,6 +235,11 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
             } else if (parsed.type === "bg:invite") {
               setIncomingInvite(parsed.match);
               void refreshPendingCounts();
+            } else if (parsed.type === "bura:invite") {
+              if (parsed.match.p2.userId === user.id) {
+                setIncomingBuraInvite(parsed.match);
+              }
+              void refreshPendingCounts();
             } else if (parsed.type === "chess:invite") {
               if (parsed.match.black.id === user.id) {
                 setIncomingChessInvite(parsed.match);
@@ -244,6 +265,7 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
               void refreshPendingCounts();
             } else if (
               (parsed.type === "bg:match" && parsed.match.status !== "playing") ||
+              (parsed.type === "bura:update" && parsed.match.status !== "playing") ||
               (parsed.type === "chess:match" && parsed.match.status !== "playing") ||
               (parsed.type === "durak:update" && parsed.match.status !== "playing") ||
               (parsed.type === "joker:update" && parsed.match.status !== "playing")
@@ -328,6 +350,7 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
 
   const toggleMuted = useCallback(() => setMuted((m) => !m), []);
   const dismissIncomingInvite = useCallback(() => setIncomingInvite(null), []);
+  const dismissIncomingBuraInvite = useCallback(() => setIncomingBuraInvite(null), []);
   const dismissIncomingChessInvite = useCallback(() => setIncomingChessInvite(null), []);
   const dismissIncomingDurakInvite = useCallback(() => setIncomingDurakInvite(null), []);
   const dismissIncomingJokerInvite = useCallback(() => setIncomingJokerInvite(null), []);
@@ -345,11 +368,14 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
     faucetMessage,
     transport,
     pendingNoticeCount,
+    pendingBuraCount,
     pendingChessCount,
     pendingDurakCount,
     pendingJokerCount,
     incomingInvite,
     dismissIncomingInvite,
+    incomingBuraInvite,
+    dismissIncomingBuraInvite,
     incomingChessInvite,
     dismissIncomingChessInvite,
     incomingDurakInvite,
