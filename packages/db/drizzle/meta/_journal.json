@@ -43,6 +43,13 @@
       "when": 1796205516234,
       "tag": "0005_narrow_cassandra_nova",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796206099888,
+      "tag": "0006_sour_mephisto",
+      "breakpoints": true
     }
   ]
 }

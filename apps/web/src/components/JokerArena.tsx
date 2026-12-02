@@ -15,12 +15,14 @@ import {
   JOKER_SUIT_SYMBOL,
   type JokerBotProfile,
   type JokerCard,
+  type JokerDoublePassBonus,
   type JokerHandRow,
   type JokerPlayMode,
   type JokerPlayerView,
   type JokerPulkaSummary,
   type JokerReplayEvent,
   type JokerSuit,
+  type JokerTeamMode,
   type JokerVariant,
   type KhishtiMode,
   getJokerBotProfileInfo,
@@ -76,6 +78,8 @@ export function JokerArena() {
 
   // Table creation form state
   const [createVariant, setCreateVariant] = useState<JokerVariant>("standard");
+  const [createTeamMode, setCreateTeamMode] = useState<JokerTeamMode>("solo");
+  const [createDoublePassBonus, setCreateDoublePassBonus] = useState<JokerDoublePassBonus>(100);
   const [createKhishti, setCreateKhishti] = useState<KhishtiMode>("fixed");
   const [createWager, setCreateWager] = useState<MinorUnits>(DEFAULT_JOKER_WAGER);
   const [createBotProfile, setCreateBotProfile] = useState<JokerBotProfile | "random">("random");
@@ -466,6 +470,8 @@ export function JokerArena() {
         fillBots: true,
         botProfile: createBotProfile,
         variant: createVariant,
+        teamMode: createTeamMode,
+        doublePassBonus: createDoublePassBonus,
         khishtiMode: createKhishti,
         wager: createWager,
       });
@@ -489,6 +495,8 @@ export function JokerArena() {
         fillBots: autoFillBots,
         botProfile: createBotProfile,
         variant: createVariant,
+        teamMode: createTeamMode,
+        doublePassBonus: createDoublePassBonus,
         khishtiMode: createKhishti,
         wager: createWager,
       });
@@ -754,6 +762,17 @@ export function JokerArena() {
                     ? t.joker.modeNinesShort
                     : t.joker.modeStandardShort}
                 </span>
+                <span
+                  className={`rounded-lg px-2 py-1 text-[11px] font-black sm:px-2.5 sm:text-xs ${
+                    activeMatch.teamMode === "pairs"
+                      ? "bg-teal-500/20 text-teal-200"
+                      : "bg-slate-800 text-slate-300"
+                  }`}
+                >
+                  {activeMatch.teamMode === "pairs"
+                    ? `🤝 ${t.joker.teamPairsShort}`
+                    : t.joker.teamSoloShort}
+                </span>
                 <span className="hidden rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-bold text-amber-300 sm:inline">
                   {activeMatch.khishtiMode === "per_trick"
                     ? t.joker.khishtiPerTrickShort
@@ -881,9 +900,22 @@ export function JokerArena() {
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                              {t.joker.seatLabel} {s.seat + 1}
-                              {s.seat === 0 ? ` • ${t.joker.hostBadge}` : ""}
+                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                              <span>
+                                {t.joker.seatLabel} {s.seat + 1}
+                                {s.seat === 0 ? ` • ${t.joker.hostBadge}` : ""}
+                              </span>
+                              {activeMatch.teamMode === "pairs" && (
+                                <span
+                                  className={`rounded px-1.5 py-0.5 text-[9px] font-black ${
+                                    s.seat % 2 === 0
+                                      ? "bg-emerald-500/20 text-emerald-300"
+                                      : "bg-rose-500/20 text-rose-300"
+                                  }`}
+                                >
+                                  {s.seat % 2 === 0 ? t.joker.team1Label : t.joker.team2Label}
+                                </span>
+                              )}
                             </div>
                             <div className="mt-0.5 text-sm font-black text-white">
                               {s.type === "bot" ? "🤖 " : s.type === "human" ? "👤 " : ""}
@@ -1005,6 +1037,66 @@ export function JokerArena() {
                   {mySeatInfo?.type === "human" && (
                     <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/70 p-4">
                       <div className="grid gap-3 sm:grid-cols-2">
+                        {/* Team Mode Toggle: Solo vs 2v2 Pairs (პარაში) */}
+                        <div>
+                          <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                            {t.joker.teamModeLabel}
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            {(["solo", "pairs"] as const).map((tm) => (
+                              <button
+                                key={tm}
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void runMatchAction(() =>
+                                    jokerApi.setConfig(activeMatch.id, { teamMode: tm }),
+                                  )
+                                }
+                                className={`cursor-pointer rounded-xl px-2.5 py-2 text-xs font-bold transition ${
+                                  activeMatch.teamMode === tm
+                                    ? tm === "pairs"
+                                      ? "bg-teal-400 text-slate-950"
+                                      : "bg-purple-500 text-white"
+                                    : "border border-slate-700 bg-slate-900 text-slate-300 hover:text-white"
+                                }`}
+                              >
+                                {tm === "pairs" ? t.joker.teamPairsShort : t.joker.teamSoloShort}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Double-Pass Toggle when in 2v2 Pairs */}
+                        {activeMatch.teamMode === "pairs" && (
+                          <div>
+                            <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                              {t.joker.doublePassLabel}
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              {([100, 50] as const).map((dp) => (
+                                <button
+                                  key={dp}
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void runMatchAction(() =>
+                                      jokerApi.setConfig(activeMatch.id, { doublePassBonus: dp }),
+                                    )
+                                  }
+                                  className={`cursor-pointer rounded-xl px-2.5 py-2 text-xs font-bold transition ${
+                                    activeMatch.doublePassBonus === dp
+                                      ? "bg-emerald-400 text-slate-950"
+                                      : "border border-slate-700 bg-slate-900 text-slate-300 hover:text-white"
+                                  }`}
+                                >
+                                  {dp === 100 ? t.joker.doublePass100 : t.joker.doublePass50}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
                         {/* Mode Toggle */}
                         <div>
                           <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
@@ -1221,56 +1313,116 @@ export function JokerArena() {
                               </button>
                             </div>
                             <div className="grid grid-cols-2 gap-2">
-                              {activeMatch.seats.map((s) => {
-                                const b = roundSummary.row.bids[s.seat]!;
-                                const tk = roundSummary.row.taken[s.seat]!;
-                                const sc = roundSummary.row.scores[s.seat]!;
-                                const isExact = b === tk;
-                                const isKhishti = tk < b;
-                                const hasPrem = roundSummary.pulkaSummary?.hasPremium[s.seat];
-                                return (
-                                  <div
-                                    key={s.seat}
-                                    className={`rounded-xl border p-2.5 ${
-                                      hasPrem
-                                        ? "border-amber-400/60 bg-amber-500/15"
-                                        : isExact
-                                          ? "border-emerald-500/40 bg-emerald-500/10"
-                                          : isKhishti
-                                            ? "border-rose-500/40 bg-rose-500/10"
-                                            : "border-slate-700 bg-slate-900/80"
-                                    }`}
-                                  >
-                                    <div className="truncate text-[11px] font-black text-white">
-                                      {s.type === "bot" ? "🤖 " : ""}
-                                      {s.username.replace(" Bot", "")}
-                                    </div>
-                                    <div className="mt-0.5 flex items-baseline justify-between font-mono">
-                                      <span className="text-[10px] text-slate-300">
-                                        {tk}/{b} •{" "}
-                                        {isExact
-                                          ? t.joker.exactTag
-                                          : isKhishti
-                                            ? t.joker.khishtiTag
-                                            : t.joker.overTag}
-                                      </span>
-                                      <span
-                                        className={`text-sm font-black ${
-                                          sc >= 0 ? "text-emerald-300" : "text-rose-400"
+                              {activeMatch.teamMode === "pairs"
+                                ? ([0, 1] as const).map((tIdx) => {
+                                    const sA = activeMatch.seats[tIdx]!;
+                                    const sB = activeMatch.seats[tIdx + 2]!;
+                                    const bA = roundSummary.row.bids[tIdx]!;
+                                    const bB = roundSummary.row.bids[tIdx + 2]!;
+                                    const teamBid = bA + bB;
+                                    const teamTaken =
+                                      roundSummary.row.taken[tIdx]! +
+                                      roundSummary.row.taken[tIdx + 2]!;
+                                    const sc = roundSummary.row.scores[tIdx]!;
+                                    const isExact = teamBid === teamTaken;
+                                    const isKhishti = teamTaken < teamBid;
+                                    const hasPrem = roundSummary.pulkaSummary?.hasPremium[tIdx];
+                                    return (
+                                      <div
+                                        key={tIdx}
+                                        className={`rounded-xl border p-2.5 ${
+                                          hasPrem
+                                            ? "border-amber-400/60 bg-amber-500/15"
+                                            : isExact
+                                              ? "border-emerald-500/40 bg-emerald-500/10"
+                                              : isKhishti
+                                                ? "border-rose-500/40 bg-rose-500/10"
+                                                : "border-slate-700 bg-slate-900/80"
                                         }`}
                                       >
-                                        {sc > 0 ? `+${sc}` : sc}
-                                      </span>
-                                    </div>
-                                    {hasPrem && (
-                                      <div className="mt-0.5 text-[10px] font-black text-amber-300">
-                                        {t.joker.sheetPremiumBadge} +
-                                        {roundSummary.pulkaSummary?.premiumBonus[s.seat]}
+                                        <div className="text-[11px] font-black text-white">
+                                          🤝 {tIdx === 0 ? t.joker.team1Label : t.joker.team2Label}
+                                        </div>
+                                        <div className="truncate text-[10px] text-slate-400">
+                                          {sA.username.replace(" Bot", "")} &{" "}
+                                          {sB.username.replace(" Bot", "")}
+                                        </div>
+                                        <div className="mt-1 flex items-baseline justify-between font-mono">
+                                          <span className="text-[10px] text-slate-300">
+                                            {bA}+{bB}/{teamTaken} •{" "}
+                                            {isExact
+                                              ? t.joker.exactTag
+                                              : isKhishti
+                                                ? t.joker.khishtiTag
+                                                : t.joker.overTag}
+                                          </span>
+                                          <span
+                                            className={`text-sm font-black ${
+                                              sc >= 0 ? "text-emerald-300" : "text-rose-400"
+                                            }`}
+                                          >
+                                            {sc > 0 ? `+${sc}` : sc}
+                                          </span>
+                                        </div>
+                                        {hasPrem && (
+                                          <div className="mt-0.5 text-[10px] font-black text-amber-300">
+                                            {t.joker.sheetPremiumBadge} +
+                                            {roundSummary.pulkaSummary?.premiumBonus[tIdx]}
+                                          </div>
+                                        )}
                                       </div>
-                                    )}
-                                  </div>
-                                );
-                              })}
+                                    );
+                                  })
+                                : activeMatch.seats.map((s) => {
+                                    const b = roundSummary.row.bids[s.seat]!;
+                                    const tk = roundSummary.row.taken[s.seat]!;
+                                    const sc = roundSummary.row.scores[s.seat]!;
+                                    const isExact = b === tk;
+                                    const isKhishti = tk < b;
+                                    const hasPrem = roundSummary.pulkaSummary?.hasPremium[s.seat];
+                                    return (
+                                      <div
+                                        key={s.seat}
+                                        className={`rounded-xl border p-2.5 ${
+                                          hasPrem
+                                            ? "border-amber-400/60 bg-amber-500/15"
+                                            : isExact
+                                              ? "border-emerald-500/40 bg-emerald-500/10"
+                                              : isKhishti
+                                                ? "border-rose-500/40 bg-rose-500/10"
+                                                : "border-slate-700 bg-slate-900/80"
+                                        }`}
+                                      >
+                                        <div className="truncate text-[11px] font-black text-white">
+                                          {s.type === "bot" ? "🤖 " : ""}
+                                          {s.username.replace(" Bot", "")}
+                                        </div>
+                                        <div className="mt-0.5 flex items-baseline justify-between font-mono">
+                                          <span className="text-[10px] text-slate-300">
+                                            {tk}/{b} •{" "}
+                                            {isExact
+                                              ? t.joker.exactTag
+                                              : isKhishti
+                                                ? t.joker.khishtiTag
+                                                : t.joker.overTag}
+                                          </span>
+                                          <span
+                                            className={`text-sm font-black ${
+                                              sc >= 0 ? "text-emerald-300" : "text-rose-400"
+                                            }`}
+                                          >
+                                            {sc > 0 ? `+${sc}` : sc}
+                                          </span>
+                                        </div>
+                                        {hasPrem && (
+                                          <div className="mt-0.5 text-[10px] font-black text-amber-300">
+                                            {t.joker.sheetPremiumBadge} +
+                                            {roundSummary.pulkaSummary?.premiumBonus[s.seat]}
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
                             </div>
                           </div>
                         </div>
@@ -1544,7 +1696,13 @@ export function JokerArena() {
                             </div>
                             <h3 className="mt-0.5 text-lg font-black text-white">
                               {activeMatch.winnerSeat !== null
-                                ? `${t.joker.winnerLabel}: ${activeMatch.seats[activeMatch.winnerSeat]?.username}`
+                                ? activeMatch.teamMode === "pairs"
+                                  ? `${t.joker.winnerLabel}: ${
+                                      activeMatch.winnerSeat % 2 === 0
+                                        ? t.joker.team1Label
+                                        : t.joker.team2Label
+                                    }`
+                                  : `${t.joker.winnerLabel}: ${activeMatch.seats[activeMatch.winnerSeat]?.username}`
                                 : t.joker.tieLabel}
                             </h3>
                           </div>
@@ -1627,6 +1785,7 @@ export function JokerArena() {
                     <div className="lg:hidden">
                       <JokerScoreSheet
                         seats={activeMatch.seats}
+                        teamMode={activeMatch.teamMode}
                         history={activeMatch.view.history}
                         pulkaSummaries={activeMatch.view.pulkaSummaries}
                         totals={activeMatch.view.totals}
@@ -1646,6 +1805,7 @@ export function JokerArena() {
                     <div className="hidden lg:block">
                       <JokerScoreSheet
                         seats={activeMatch.seats}
+                        teamMode={activeMatch.teamMode}
                         history={activeMatch.view.history}
                         pulkaSummaries={activeMatch.view.pulkaSummaries}
                         totals={activeMatch.view.totals}
@@ -1678,6 +1838,56 @@ export function JokerArena() {
               <div>
                 <h2 className="text-lg font-black text-white">{t.joker.createTableTitle}</h2>
                 <p className="mt-0.5 text-xs text-slate-400">{t.joker.createTableSub}</p>
+              </div>
+
+              {/* Team Format: 4-Player Solo (თავისთვის) vs 2v2 Pairs (პარაში) */}
+              <div className="space-y-2">
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {(["solo", "pairs"] as const).map((tm) => (
+                    <button
+                      key={tm}
+                      type="button"
+                      onClick={() => setCreateTeamMode(tm)}
+                      className={`cursor-pointer rounded-xl border p-3 text-left transition ${
+                        createTeamMode === tm
+                          ? tm === "pairs"
+                            ? "border-teal-400 bg-teal-500/20 text-teal-100"
+                            : "border-purple-400 bg-purple-500/20 text-white"
+                          : "border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700"
+                      }`}
+                    >
+                      <div className="text-xs font-black">
+                        {tm === "pairs" ? t.joker.teamPairs : t.joker.teamSolo}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+                {createTeamMode === "pairs" && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-500/30 bg-teal-950/30 px-3 py-2">
+                    <span className="text-[11px] font-semibold text-teal-200">
+                      {t.joker.teamPairsHint}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] font-bold uppercase text-slate-400">
+                        {t.joker.doublePassLabel}:
+                      </span>
+                      {([100, 50] as const).map((dp) => (
+                        <button
+                          key={dp}
+                          type="button"
+                          onClick={() => setCreateDoublePassBonus(dp)}
+                          className={`cursor-pointer rounded-lg px-2 py-1 text-[11px] font-black transition ${
+                            createDoublePassBonus === dp
+                              ? "bg-emerald-400 text-slate-950"
+                              : "border border-slate-700 bg-slate-900 text-slate-300"
+                          }`}
+                        >
+                          +{dp}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Game Length */}

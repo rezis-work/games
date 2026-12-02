@@ -11,6 +11,7 @@ import {
   applyPlayCard,
   buildJokerPlayerView,
   calculateJokerEloUpdates,
+  calculatePairsPulkaSummary,
   calculatePulkaSummary,
   chooseBotBid,
   chooseBotPlay,
@@ -21,7 +22,11 @@ import {
   getForbiddenDealerBid,
   getHandSchedule,
   getLegalCardIds,
+  getPartnerSeat,
+  getTeamIndex,
+  isPartnerCurrentlyWinningTrick,
   pickRandomJokerBotProfile,
+  scorePairsHand,
   scoreSingleHand,
 } from "../src/logic.js";
 
@@ -448,5 +453,163 @@ describe("@casino/game-joker rules & engine", () => {
     };
     const dumpPlay = chooseBotPlay(forceOverState, 1, "hammer");
     expect(dumpPlay.cardId).toBe("7_hearts");
+  });
+
+  it("scores 2v2 Pairs (პარაში) single hands accurately (combined bids/tricks, Double-Pass +100/+50, sweep, over-trick, Khishti)", () => {
+    expect(getPartnerSeat(0)).toBe(2);
+    expect(getPartnerSeat(1)).toBe(3);
+    expect(getTeamIndex(0)).toBe(0);
+    expect(getTeamIndex(2)).toBe(0);
+    expect(getTeamIndex(1)).toBe(1);
+    expect(getTeamIndex(3)).toBe(1);
+
+    // Combined Exact (e.g. Seat 0 bid 2 + Seat 2 bid 3 = 5, took 4 + 1 = 5 -> 5*50+50 = 300)
+    expect(scorePairsHand(5, 5, 9, true, "fixed", 100)).toBe(300);
+    // Double-Pass exact (0+0 / 0 -> +100 Tbilisi default OR +50 house toggle)
+    expect(scorePairsHand(0, 0, 9, true, "fixed", 100)).toBe(100);
+    expect(scorePairsHand(0, 0, 9, true, "fixed", 50)).toBe(50);
+    expect(scorePairsHand(0, 0, 1, false, "fixed", 100)).toBe(100);
+    // 1-card hand where everyone passes (0+0+0+0): team that takes 1 gets +10, other gets +100
+    expect(scorePairsHand(0, 1, 1, false, "fixed", 100)).toBe(10);
+    // Combined Sweep (all 9 tricks)
+    expect(scorePairsHand(9, 9, 9, true, "fixed", 100)).toBe(900);
+    // Over-trick
+    expect(scorePairsHand(3, 5, 9, true, "fixed", 100)).toBe(50);
+    // Khishti (fixed vs per-trick)
+    expect(scorePairsHand(5, 3, 9, true, "fixed", 100)).toBe(-500);
+    expect(scorePairsHand(5, 3, 6, false, "fixed", 100)).toBe(-200);
+    expect(scorePairsHand(5, 3, 9, true, "per_trick", 100)).toBe(-200);
+  });
+
+  it("computes 2-Team Pulka Premium (პრემია) accurately: one team cuts other vs both perfect mutual protection", () => {
+    // Scenario A: Team 0 (Seats 0 & 2) is perfect across 4 hands, Team 1 (Seats 1 & 3) missed Hand 2
+    const rowsA: JokerHandRow[] = [
+      {
+        handIndex: 0,
+        pulkaIndex: 0,
+        cardsDealt: 9,
+        dealer: 0,
+        trumpSuit: "spades",
+        bids: [2, 2, 3, 1], // Team0 bid 5, Team1 bid 3
+        taken: [4, 2, 1, 2], // Team0 took 5 (exact -> 300), Team1 took 4 (over -> 40)
+        scores: [300, 40, 300, 40],
+        cutByPremium: [false, false, false, false],
+      },
+      {
+        handIndex: 1,
+        pulkaIndex: 0,
+        cardsDealt: 9,
+        dealer: 1,
+        trumpSuit: "hearts",
+        bids: [0, 3, 0, 2], // Team0 Double Pass (0), Team1 bid 5
+        taken: [0, 3, 0, 2], // Wait: 9 cards -> let's use 5-card Pulka hands to be realistic
+        scores: [100, 300, 100, 300],
+        cutByPremium: [false, false, false, false],
+      },
+    ];
+    // Hand 1: Team0 took 5==5 (300), Team1 took 4!=3 (40)
+    // Hand 2: Team0 took 0==0 (100), Team1 took 5==5 (300)
+    const sumA = calculatePairsPulkaSummary(0, rowsA);
+    expect(sumA.hasPremium).toEqual([true, false, true, false]);
+    expect(sumA.premiumBonus).toEqual([300, 0, 300, 0]);
+    expect(sumA.premiumCut).toEqual([0, 300, 0, 300]);
+    expect(sumA.pulkaTotals).toEqual([700, 40, 700, 40]);
+    // Both partner slots on Team 1's highest positive row (row 1 = 300) must be marked cutByPremium!
+    expect(rowsA[1]!.cutByPremium).toEqual([false, true, false, true]);
+
+    // Scenario B: BOTH teams perfect -> mutual protection, neither cuts the other!
+    const rowsB: JokerHandRow[] = [
+      {
+        handIndex: 0,
+        pulkaIndex: 0,
+        cardsDealt: 5,
+        dealer: 0,
+        trumpSuit: "spades",
+        bids: [1, 1, 2, 1], // Team0 = 3, Team1 = 2
+        taken: [2, 0, 1, 2], // Team0 = 3 (200), Team1 = 2 (150)
+        scores: [200, 150, 200, 150],
+        cutByPremium: [false, false, false, false],
+      },
+    ];
+    const sumB = calculatePairsPulkaSummary(0, rowsB);
+    expect(sumB.hasPremium).toEqual([true, true, true, true]);
+    expect(sumB.premiumBonus).toEqual([200, 150, 200, 150]);
+    expect(sumB.premiumCut).toEqual([0, 0, 0, 0]);
+    expect(sumB.pulkaTotals).toEqual([400, 300, 400, 300]);
+    expect(rowsB[0]!.cutByPremium).toEqual([false, false, false, false]);
+  });
+
+  it("prevents friendly-fire in 2v2 Pairs: partner-aware bots duck when partner is winning, while Selfish Guru still steals", () => {
+    const base = createInitialJokerState("nines", "fixed", () => 0.5, 0, "pairs", 100);
+    // Seat 0 led A♥, Seat 1 played 7♥ -> Seat 0 (partner of Seat 2) is currently winning!
+    // Seat 2 holds JOKER_1 and 8♥ and Team 0 still needs tricks.
+    const pairState = {
+      ...base,
+      phase: "playing" as const,
+      trumpSuit: "spades" as const,
+      activeSeat: 2 as JokerSeat,
+      bids: [2, 2, 2, 2] as [number | null, number | null, number | null, number | null],
+      tricksTaken: [0, 0, 0, 0] as [number, number, number, number],
+      hands: [
+        [card("diamonds", "9")],
+        [card("diamonds", "10")],
+        [card("spades", "6"), card("hearts", "8")], // JOKER_1 + 8♥
+        [card("hearts", "9")],
+      ] as [JokerCard[], JokerCard[], JokerCard[], JokerCard[]],
+      currentTrick: [
+        { seat: 0 as JokerSeat, card: card("hearts", "A") },
+        { seat: 1 as JokerSeat, card: card("hearts", "7") },
+      ],
+    };
+
+    expect(isPartnerCurrentlyWinningTrick(pairState, 2)).toBe(true);
+    expect(isPartnerCurrentlyWinningTrick(pairState, 3)).toBe(false);
+
+    // Guru bot MUST duck with 8♥ and NOT burn High Joker on its own partner's A♥!
+    const guruPlay = chooseBotPlay(pairState, 2, "guru");
+    expect(guruPlay.cardId).toBe("8_hearts");
+
+    // Selfish Guru ignores partner and plays High Joker for its own personal bid!
+    const selfishPlay = chooseBotPlay(pairState, 2, "selfish");
+    expect(selfishPlay.cardId).toBe("JOKER_1");
+    expect(selfishPlay.jokerMode).toBe("high");
+  });
+
+  it("completes a full 16-hand 2v2 Pairs (პარაში) match driven by bots with identical partner totals", () => {
+    let seed = 7777;
+    const rng = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    let state = createInitialJokerState("nines", "fixed", rng, 0, "pairs", 100);
+    const profiles: [JokerBotProfile, JokerBotProfile, JokerBotProfile, JokerBotProfile] = [
+      "guru",
+      "hammer",
+      "master",
+      "gambler",
+    ];
+
+    let steps = 0;
+    while (state.phase !== "finished" && steps < 3000) {
+      steps++;
+      const seat = state.activeSeat;
+      const prof = profiles[seat]!;
+      if (state.phase === "calling_trump") {
+        state = applyCallTrump(state, seat, chooseBotTrump(state.hands[seat]!, prof, rng));
+      } else if (state.phase === "bidding") {
+        state = applyBid(state, seat, chooseBotBid(state, seat, prof, rng));
+      } else if (state.phase === "playing") {
+        state = applyPlayCard(state, seat, chooseBotPlay(state, seat, prof, rng), rng);
+      }
+    }
+
+    expect(state.phase).toBe("finished");
+    expect(state.teamMode).toBe("pairs");
+    expect(state.history).toHaveLength(16);
+    expect(state.pulkaSummaries).toHaveLength(4);
+    // Partners MUST have identical team scores!
+    expect(state.totals[0]).toBe(state.totals[2]);
+    expect(state.totals[1]).toBe(state.totals[3]);
+    expect([2, 4]).toContain(state.winnerSeats.length);
   });
 });

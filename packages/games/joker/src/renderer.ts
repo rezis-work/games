@@ -574,6 +574,9 @@ export async function mountJokerRenderer(
     const effectiveActive = activeSeatOverride ?? currentView.activeSeat;
     const isActive = currentView.phase !== "finished" && effectiveActive === seat;
     const isDealer = currentView.dealer === seat;
+    const isPairs = currentView.teamMode === "pairs";
+    const isSameTeamAsMe = seat % 2 === currentView.mySeat % 2;
+    const isMyPartner = isPairs && seat === (currentView.mySeat + 2) % 4;
     const bid = currentView.bids[seat];
     const taken = currentView.tricksTaken[seat];
     const total = currentView.totals[seat];
@@ -585,20 +588,24 @@ export async function mountJokerRenderer(
 
     const bg = new Graphics();
     bg.roundRect(-badgeW / 2, -badgeH / 2, badgeW, badgeH, 11);
-    bg.fill({ color: isActive ? 0x3b0764 : 0x0f172a, alpha: 0.94 });
+    bg.fill({
+      color: isActive ? 0x3b0764 : isPairs ? (isSameTeamAsMe ? 0x0c2427 : 0x261224) : 0x0f172a,
+      alpha: 0.94,
+    });
     bg.stroke({
-      width: isActive ? 2.4 : 1.1,
-      color: isActive ? 0xfbbf24 : 0x475569,
+      width: isActive ? 2.4 : isPairs ? 1.5 : 1.1,
+      color: isActive ? 0xfbbf24 : isPairs ? (isSameTeamAsMe ? 0x10b981 : 0xf43f5e) : 0x475569,
     });
     wrap.addChild(bg);
 
+    const partnerPrefix = isMyPartner ? "🤝 " : "";
     const nameText = new Text({
-      text: `${getSeatLabel(seat)}${isDealer ? " [D]" : ""}`,
+      text: `${partnerPrefix}${getSeatLabel(seat)}${isDealer ? " [D]" : ""}`,
       style: new TextStyle({
         fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
         fontSize: compact ? 9.5 : 11.5,
         fontWeight: "800",
-        fill: isActive ? 0xfde68a : 0xf8fafc,
+        fill: isActive ? 0xfde68a : isMyPartner ? 0x6ee7b7 : 0xf8fafc,
       }),
     });
     nameText.anchor.set(0.5, 0);

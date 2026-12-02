@@ -290,6 +290,10 @@ export const jokerMatches = pgTable(
     status: varchar("status", { length: 24 }).notNull().default("lobby"),
     /** "standard" (24 hands) | "nines" (16 hands) */
     variant: varchar("variant", { length: 16 }).notNull().default("standard"),
+    /** "solo" (4-Player Solo / თავისთვის) | "pairs" (2v2 Pairs / პარაში) */
+    teamMode: varchar("team_mode", { length: 12 }).notNull().default("solo"),
+    /** Double-Pass (0+0 / 0) bonus in 2v2 Pairs: 100 (Tbilisi default) or 50 */
+    doublePassBonus: integer("double_pass_bonus").notNull().default(100),
     /** "fixed" (-200/-500) | "per_trick" (-100/missed trick) */
     khishtiMode: varchar("khishti_mode", { length: 16 }).notNull().default("fixed"),
     /** Agreed stake per human player in minor units (default $50.00 = 5000). */

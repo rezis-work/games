@@ -2,6 +2,8 @@ export type JokerSuit = "spades" | "hearts" | "diamonds" | "clubs";
 export type JokerRank = "6" | "7" | "8" | "9" | "10" | "J" | "Q" | "K" | "A";
 export type JokerSeat = 0 | 1 | 2 | 3;
 export type JokerVariant = "standard" | "nines";
+export type JokerTeamMode = "solo" | "pairs";
+export type JokerDoublePassBonus = 50 | 100;
 export type KhishtiMode = "fixed" | "per_trick";
 export type JokerPlayMode = "high" | "low";
 export type JokerPhase = "calling_trump" | "bidding" | "playing" | "finished";
@@ -76,6 +78,8 @@ export type JokerReplayEvent =
 
 export interface JokerGameState {
   variant: JokerVariant;
+  teamMode: JokerTeamMode;
+  doublePassBonus: JokerDoublePassBonus;
   khishtiMode: KhishtiMode;
   handIndex: number; // 0..23 (standard) or 0..15 (nines)
   pulkaIndex: number; // 0..3
@@ -107,6 +111,8 @@ export interface JokerGameState {
 
 export interface JokerPlayerView {
   variant: JokerVariant;
+  teamMode: JokerTeamMode;
+  doublePassBonus: JokerDoublePassBonus;
   khishtiMode: KhishtiMode;
   mySeat: JokerSeat;
   myHand: JokerCard[];
@@ -198,6 +204,16 @@ export function getHandSchedule(variant: JokerVariant): HandScheduleSlot[] {
 
 export function nextSeat(seat: JokerSeat): JokerSeat {
   return ((seat + 1) % 4) as JokerSeat;
+}
+
+/** Returns the across-the-table partner seat in 2v2 Pairs ("პარაში"): 0↔2, 1↔3. */
+export function getPartnerSeat(seat: JokerSeat): JokerSeat {
+  return ((seat + 2) % 4) as JokerSeat;
+}
+
+/** Returns team index in 2v2 Pairs: 0 for Team A (Seats 0 & 2), 1 for Team B (Seats 1 & 3). */
+export function getTeamIndex(seat: JokerSeat): 0 | 1 {
+  return (seat % 2) as 0 | 1;
 }
 
 export function createJokerDeck(): JokerCard[] {
@@ -356,11 +372,15 @@ export function createInitialJokerState(
   khishtiMode: KhishtiMode = "fixed",
   rng: () => number = Math.random,
   initialDealer: JokerSeat = 0,
+  teamMode: JokerTeamMode = "solo",
+  doublePassBonus: JokerDoublePassBonus = 100,
 ): JokerGameState {
   const schedule = getHandSchedule(variant);
   return dealHandIntoState(
     {
       variant,
+      teamMode,
+      doublePassBonus,
       khishtiMode,
       totalHands: schedule.length,
       lastCompletedTrick: null,
@@ -520,7 +540,7 @@ export function evaluateTrickWinner(
   return lead.seat;
 }
 
-/** Computes official Georgian Joker single-hand points. */
+/** Computes official Georgian Joker single-hand points (4-Player Solo). */
 export function scoreSingleHand(
   bid: number,
   taken: number,
@@ -542,6 +562,104 @@ export function scoreSingleHand(
     return -(bid - taken) * 100;
   }
   return isNinePulka ? -500 : -200;
+}
+
+/**
+ * Computes official Georgian Joker 2v2 Pairs ("პარაში") single-hand team points:
+ * - Combined Double-Pass (teamBid === 0 && teamTaken === 0): +100 (Tbilisi default) or +50
+ * - Combined Sweep (teamBid === cardsDealt && teamTaken === cardsDealt): teamBid * 100
+ * - Normal Exact Match (0 < teamBid < cardsDealt): teamBid * 50 + 50
+ * - Over-trick (teamTaken > teamBid): teamTaken * 10
+ * - Under-trick / Khishti (teamTaken < teamBid): fixed (-200 / -500) or -(teamBid - teamTaken) * 100
+ */
+export function scorePairsHand(
+  teamBid: number,
+  teamTaken: number,
+  cardsDealt: number,
+  isNinePulka: boolean,
+  khishtiMode: KhishtiMode,
+  doublePassBonus: JokerDoublePassBonus = 100,
+): number {
+  if (teamTaken === teamBid) {
+    if (teamBid === 0) return doublePassBonus;
+    if (teamBid === cardsDealt) return teamBid * 100;
+    return teamBid * 50 + 50;
+  }
+  if (teamTaken > teamBid) {
+    return teamTaken * 10;
+  }
+  if (khishtiMode === "per_trick") {
+    return -(teamBid - teamTaken) * 100;
+  }
+  return isNinePulka ? -500 : -200;
+}
+
+/**
+ * Runs official Georgian 2v2 Pairs ("პარაში") Pulka & Premium ("პრემია") calculation:
+ * - Team 0 (Seats 0 & 2) vs Team 1 (Seats 1 & 3)
+ * - Neither team perfect -> sum each team's hand scores
+ * - Both teams perfect -> neither cuts the other; each adds +maxHand[team]
+ * - Only ONE team perfect -> winner adds +maxHand[winner]; losing team has its highest positive
+ *   single-hand score crossed out (-maxHand[loser], marked cutByPremium on both partner slots).
+ */
+export function calculatePairsPulkaSummary(
+  pulkaIndex: number,
+  pulkaRows: JokerHandRow[],
+): JokerPulkaSummary {
+  const teamPerfect: [boolean, boolean] = [true, true];
+  const teamBaseSum: [number, number] = [0, 0];
+  const teamMaxVal: [number, number] = [0, 0];
+  const teamMaxRowIdx: [number, number] = [-1, -1];
+
+  for (let rIdx = 0; rIdx < pulkaRows.length; rIdx++) {
+    const row = pulkaRows[rIdx]!;
+    for (let t = 0; t < 2; t++) {
+      const sA = t;
+      const sB = t + 2;
+      const teamBid = row.bids[sA]! + row.bids[sB]!;
+      const teamTaken = row.taken[sA]! + row.taken[sB]!;
+      const score = row.scores[sA]!;
+      teamBaseSum[t]! += score;
+      if (teamTaken !== teamBid) {
+        teamPerfect[t] = false;
+      }
+      if (score > teamMaxVal[t]!) {
+        teamMaxVal[t] = score;
+        teamMaxRowIdx[t] = rIdx;
+      }
+    }
+  }
+
+  const teamBonus: [number, number] = [0, 0];
+  const teamCut: [number, number] = [0, 0];
+
+  if (teamPerfect[0] && teamPerfect[1]) {
+    // Both teams perfect -> mutual protection: both add their own max hand, nobody gets cut!
+    teamBonus[0] = Math.max(0, teamMaxVal[0]);
+    teamBonus[1] = Math.max(0, teamMaxVal[1]);
+  } else if (teamPerfect[0] !== teamPerfect[1]) {
+    const winTeam = teamPerfect[0] ? 0 : 1;
+    const loseTeam = 1 - winTeam;
+    teamBonus[winTeam] = Math.max(0, teamMaxVal[winTeam]!);
+    const cutAmount = Math.max(0, teamMaxVal[loseTeam]!);
+    if (cutAmount > 0 && teamMaxRowIdx[loseTeam]! >= 0) {
+      teamCut[loseTeam] = cutAmount;
+      const cutRow = pulkaRows[teamMaxRowIdx[loseTeam]!]!;
+      cutRow.cutByPremium[loseTeam] = true;
+      cutRow.cutByPremium[loseTeam + 2] = true;
+    }
+  }
+
+  const t0Total = teamBaseSum[0] + teamBonus[0] - teamCut[0];
+  const t1Total = teamBaseSum[1] + teamBonus[1] - teamCut[1];
+
+  return {
+    pulkaIndex,
+    hasPremium: [teamPerfect[0], teamPerfect[1], teamPerfect[0], teamPerfect[1]],
+    premiumBonus: [teamBonus[0], teamBonus[1], teamBonus[0], teamBonus[1]],
+    premiumCut: [teamCut[0], teamCut[1], teamCut[0], teamCut[1]],
+    pulkaTotals: [t0Total, t1Total, t0Total, t1Total],
+  };
 }
 
 /**
@@ -835,36 +953,57 @@ export function applyPlayCard(
     number,
     number,
   ];
-  const scoresTuple: [number, number, number, number] = [
-    scoreSingleHand(
-      bidsTuple[0],
-      takenTuple[0],
-      next.cardsDealt,
-      slot.isNinePulka,
-      next.khishtiMode,
-    ),
-    scoreSingleHand(
-      bidsTuple[1],
-      takenTuple[1],
-      next.cardsDealt,
-      slot.isNinePulka,
-      next.khishtiMode,
-    ),
-    scoreSingleHand(
-      bidsTuple[2],
-      takenTuple[2],
-      next.cardsDealt,
-      slot.isNinePulka,
-      next.khishtiMode,
-    ),
-    scoreSingleHand(
-      bidsTuple[3],
-      takenTuple[3],
-      next.cardsDealt,
-      slot.isNinePulka,
-      next.khishtiMode,
-    ),
-  ];
+  const isPairs = next.teamMode === "pairs";
+  const scoresTuple: [number, number, number, number] = isPairs
+    ? (() => {
+        const t0Score = scorePairsHand(
+          bidsTuple[0] + bidsTuple[2],
+          takenTuple[0] + takenTuple[2],
+          next.cardsDealt,
+          slot.isNinePulka,
+          next.khishtiMode,
+          next.doublePassBonus ?? 100,
+        );
+        const t1Score = scorePairsHand(
+          bidsTuple[1] + bidsTuple[3],
+          takenTuple[1] + takenTuple[3],
+          next.cardsDealt,
+          slot.isNinePulka,
+          next.khishtiMode,
+          next.doublePassBonus ?? 100,
+        );
+        return [t0Score, t1Score, t0Score, t1Score];
+      })()
+    : [
+        scoreSingleHand(
+          bidsTuple[0],
+          takenTuple[0],
+          next.cardsDealt,
+          slot.isNinePulka,
+          next.khishtiMode,
+        ),
+        scoreSingleHand(
+          bidsTuple[1],
+          takenTuple[1],
+          next.cardsDealt,
+          slot.isNinePulka,
+          next.khishtiMode,
+        ),
+        scoreSingleHand(
+          bidsTuple[2],
+          takenTuple[2],
+          next.cardsDealt,
+          slot.isNinePulka,
+          next.khishtiMode,
+        ),
+        scoreSingleHand(
+          bidsTuple[3],
+          takenTuple[3],
+          next.cardsDealt,
+          slot.isNinePulka,
+          next.khishtiMode,
+        ),
+      ];
 
   const completedRow: JokerHandRow = {
     handIndex: next.handIndex,
@@ -885,7 +1024,9 @@ export function applyPlayCard(
 
   if (pulkaEnded) {
     const pulkaRows = next.history.filter((r) => r.pulkaIndex === next.pulkaIndex);
-    const summary = calculatePulkaSummary(next.pulkaIndex, pulkaRows);
+    const summary = isPairs
+      ? calculatePairsPulkaSummary(next.pulkaIndex, pulkaRows)
+      : calculatePulkaSummary(next.pulkaIndex, pulkaRows);
     next.pulkaSummaries.push(summary);
   }
 
@@ -915,8 +1056,11 @@ export function applyPlayCard(
     }
     next.phase = "finished";
     next.winnerSeats = winners;
-    next.lastEvent =
-      winners.length === 1
+    next.lastEvent = isPairs
+      ? winners.length === 2
+        ? `Game complete! Team ${getTeamIndex(winners[0]!) + 1} wins with ${maxScore} points!`
+        : `Game complete! Tied 2v2 match at ${maxScore} points!`
+      : winners.length === 1
         ? `Game complete! Seat ${winners[0]! + 1} wins with ${maxScore} points!`
         : `Game complete! Tied victory at ${maxScore} points!`;
     return next;
@@ -926,6 +1070,8 @@ export function applyPlayCard(
   return dealHandIntoState(
     {
       variant: next.variant,
+      teamMode: next.teamMode ?? "solo",
+      doublePassBonus: next.doublePassBonus ?? 100,
       khishtiMode: next.khishtiMode,
       totalHands: next.totalHands,
       lastCompletedTrick: null,
@@ -956,6 +1102,8 @@ export function buildJokerPlayerView(state: JokerGameState, seat: JokerSeat): Jo
 
   return {
     variant: state.variant,
+    teamMode: state.teamMode ?? "solo",
+    doublePassBonus: state.doublePassBonus ?? 100,
     khishtiMode: state.khishtiMode,
     mySeat: seat,
     myHand: sortJokerHand(state.hands[seat]!, state.trumpSuit),
@@ -1052,15 +1200,31 @@ function getPlayedCardIdsThisHand(state: JokerGameState): Set<string> {
   return seen;
 }
 
+/** Returns true in 2v2 Pairs ("პარაში") when the bot's partner is currently winning the active trick. */
+export function isPartnerCurrentlyWinningTrick(state: JokerGameState, seat: JokerSeat): boolean {
+  if (state.teamMode !== "pairs" || state.currentTrick.length === 0) return false;
+  const partner = getPartnerSeat(seat);
+  return evaluateTrickWinner(state.currentTrick, state.trumpSuit) === partner;
+}
+
 /** Picks the rival seat that The Hammer most wants to sabotage (Pulka Premium threat > score leader). */
 function pickHammerTarget(state: JokerGameState, mySeat: JokerSeat): JokerSeat {
   const pulkaRows = state.history.filter((r) => r.pulkaIndex === state.pulkaIndex);
+  const myTeam = getTeamIndex(mySeat);
   let bestSeat: JokerSeat = ((mySeat + 1) % 4) as JokerSeat;
   let bestPriority = Number.NEGATIVE_INFINITY;
 
   for (let s = 0; s < 4; s++) {
     if (s === mySeat) continue;
-    const isPerfectSoFar = pulkaRows.length > 0 && pulkaRows.every((r) => r.bids[s] === r.taken[s]);
+    if (state.teamMode === "pairs" && getTeamIndex(s as JokerSeat) === myTeam) continue;
+    const isPerfectSoFar =
+      pulkaRows.length > 0 &&
+      (state.teamMode === "pairs"
+        ? pulkaRows.every((r) => {
+            const t = getTeamIndex(s as JokerSeat);
+            return r.bids[t]! + r.bids[t + 2]! === r.taken[t]! + r.taken[t + 2]!;
+          })
+        : pulkaRows.every((r) => r.bids[s] === r.taken[s]));
     const priority = (isPerfectSoFar ? 10_000 : 0) + (state.totals[s] ?? 0);
     if (priority > bestPriority) {
       bestPriority = priority;
@@ -1212,8 +1376,18 @@ export function chooseBotPlay(
   const jokers = legalCards.filter((c) => c.isJoker);
   const isLeading = state.currentTrick.length === 0;
   const tricksLeft = state.cardsDealt - state.trickNumber + 1;
-  const myNeeded = (state.bids[seat] ?? 0) - (state.tricksTaken[seat] ?? 0);
+  const isPairs = state.teamMode === "pairs";
+  const partnerSeat = getPartnerSeat(seat);
+  // In 2v2 Pairs, every bot EXCEPT "selfish" plays for the combined team target!
+  const effectiveNeeded =
+    isPairs && profile !== "selfish"
+      ? (state.bids[seat] ?? 0) +
+        (state.bids[partnerSeat] ?? 0) -
+        ((state.tricksTaken[seat] ?? 0) + (state.tricksTaken[partnerSeat] ?? 0))
+      : (state.bids[seat] ?? 0) - (state.tricksTaken[seat] ?? 0);
+  const myNeeded = effectiveNeeded;
   const wantToWin = myNeeded > 0;
+  const partnerWinning = isPartnerCurrentlyWinningTrick(state, seat);
 
   // Helper: pick best declared suit when leading with a Joker
   const pickJokerLeadSuit = (mode: JokerPlayMode): JokerSuit => {
@@ -1264,20 +1438,62 @@ export function chooseBotPlay(
   }
 
   // =========================================================================
+  // 1.5. 2v2 PAIRS PARTNER COORDINATION (Anti-Friendly-Fire!)
+  // If partner is ALREADY winning the trick and our team needs tricks, DO NOT
+  // waste a High Joker or overtake partner's strong winning card!
+  // ("Selfish Guru" ignores this and still plays purely for itself.)
+  // =========================================================================
+  if (isPairs && profile !== "selfish" && partnerWinning && wantToWin) {
+    const partnerPlay = state.currentTrick.find((p) => p.seat === partnerSeat);
+    const partnerCardStrong =
+      state.currentTrick.length === 3 ||
+      (partnerPlay !== undefined &&
+        (partnerPlay.card.isJoker ||
+          (state.trumpSuit !== null && partnerPlay.card.suit === state.trumpSuit) ||
+          partnerPlay.card.value >= 13));
+
+    if (partnerCardStrong) {
+      const safeDuckNonJokers = nonJokers.filter((c) => !wouldWinCurrentTrick(c));
+      if (safeDuckNonJokers.length > 0) {
+        safeDuckNonJokers.sort(
+          (a, b) => cardPower(a, state.trumpSuit) - cardPower(b, state.trumpSuit),
+        );
+        return { cardId: safeDuckNonJokers[0]!.id };
+      }
+      if (nonJokers.length > 0) {
+        const sortedLow = [...nonJokers].sort(
+          (a, b) => cardPower(a, state.trumpSuit) - cardPower(b, state.trumpSuit),
+        );
+        return { cardId: sortedLow[0]!.id };
+      }
+      // Only Jokers left in hand: play LOW so partner keeps the trick instead of wasting High Joker!
+      return { cardId: jokers[0]!.id, jokerMode: "low" };
+    }
+  }
+
+  // =========================================================================
   // 2. THE HAMMER (🔨): Dedicated Master Saboteur — Ruins Rivals' Bids/Premiums!
   // =========================================================================
   if (profile === "hammer") {
     const targetSeat = pickHammerTarget(state, seat);
-    const targetBid = state.bids[targetSeat] ?? 0;
-    const targetTaken = state.tricksTaken[targetSeat] ?? 0;
+    const targetPartner = getPartnerSeat(targetSeat);
+    const targetBid = isPairs
+      ? (state.bids[targetSeat] ?? 0) + (state.bids[targetPartner] ?? 0)
+      : (state.bids[targetSeat] ?? 0);
+    const targetTaken = isPairs
+      ? (state.tricksTaken[targetSeat] ?? 0) + (state.tricksTaken[targetPartner] ?? 0)
+      : (state.tricksTaken[targetSeat] ?? 0);
     const targetNeedsMore = targetTaken < targetBid;
     const targetAlreadyFull = targetTaken >= targetBid;
 
     if (!isLeading) {
       const currentWinner = evaluateTrickWinner(state.currentTrick, state.trumpSuit);
+      const isTargetWinning = isPairs
+        ? getTeamIndex(currentWinner) === getTeamIndex(targetSeat)
+        : currentWinner === targetSeat;
 
       // CASE A: Target is currently winning and ALREADY FULL -> let them get stuck with an Over-trick!
-      if (currentWinner === targetSeat && targetAlreadyFull) {
+      if (isTargetWinning && targetAlreadyFull) {
         const losingNonJokers = nonJokers.filter((c) => !wouldWinCurrentTrick(c));
         if (losingNonJokers.length > 0) {
           losingNonJokers.sort(
@@ -1291,7 +1507,7 @@ export function chooseBotPlay(
       }
 
       // CASE B: Target is currently winning and NEEDS this trick -> CRUSH THEM! Steal it at all costs!
-      if (currentWinner === targetSeat && targetNeedsMore) {
+      if (isTargetWinning && targetNeedsMore) {
         const winningNonJokers = nonJokers.filter((c) => wouldWinCurrentTrick(c));
         if (winningNonJokers.length > 0) {
           winningNonJokers.sort(

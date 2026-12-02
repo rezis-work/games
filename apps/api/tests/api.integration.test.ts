@@ -979,5 +979,42 @@ describe("@casino/api integration (PostgreSQL + Fastify)", () => {
     expect(p1Lb).toBeDefined();
     expect(p1Lb.wins).toBe(1);
     expect(p1Lb.netProfit).toBe(4000);
+
+    // 10. Create & configure a 2v2 Pairs ("პარაში") table with +50/+100 Double-Pass toggle & bots
+    const pairsCreate = await app.inject({
+      method: "POST",
+      url: "/api/joker/matches",
+      headers: auth1,
+      payload: {
+        fillBots: true,
+        botProfile: "guru",
+        variant: "nines",
+        teamMode: "pairs",
+        doublePassBonus: 100,
+      },
+    });
+    expect(pairsCreate.statusCode).toBe(201);
+    const pairsId = pairsCreate.json().match.id as string;
+    expect(pairsCreate.json().match.teamMode).toBe("pairs");
+    expect(pairsCreate.json().match.doublePassBonus).toBe(100);
+
+    const pairsCfg = await app.inject({
+      method: "POST",
+      url: `/api/joker/matches/${pairsId}/config`,
+      headers: auth1,
+      payload: { doublePassBonus: 50 },
+    });
+    expect(pairsCfg.statusCode).toBe(200);
+    expect(pairsCfg.json().match.doublePassBonus).toBe(50);
+
+    const pairsReady = await app.inject({
+      method: "POST",
+      url: `/api/joker/matches/${pairsId}/ready`,
+      headers: auth1,
+    });
+    expect(pairsReady.statusCode).toBe(200);
+    expect(pairsReady.json().match.status).toBe("playing");
+    expect(pairsReady.json().match.view.teamMode).toBe("pairs");
+    expect(pairsReady.json().match.view.doublePassBonus).toBe(50);
   });
 });

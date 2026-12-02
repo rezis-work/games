@@ -18,10 +18,12 @@ import {
 import {
   DEFAULT_JOKER_WAGER,
   type JokerBotProfile,
+  type JokerDoublePassBonus,
   type JokerGameState,
   type JokerPlayerView,
   type JokerSeat,
   type JokerSuit,
+  type JokerTeamMode,
   type JokerVariant,
   type KhishtiMode,
   applyBid,
@@ -33,6 +35,7 @@ import {
   chooseBotPlay,
   chooseBotTrump,
   createInitialJokerState,
+  getPartnerSeat,
   pickRandomJokerBotProfile,
 } from "@casino/game-joker/logic";
 import { JOKER_MANIFEST } from "@casino/game-joker/manifest";
@@ -79,6 +82,8 @@ const createMatchSchema = z.object({
   botProfiles: z.array(botProfileInputSchema).max(3).optional(),
   wager: z.number().int().min(JOKER_MANIFEST.minBet).max(JOKER_MANIFEST.maxBet).optional(),
   variant: z.enum(["standard", "nines"]).optional(),
+  teamMode: z.enum(["solo", "pairs"]).optional(),
+  doublePassBonus: z.union([z.literal(50), z.literal(100)]).optional(),
   khishtiMode: z.enum(["fixed", "per_trick"]).optional(),
 });
 
@@ -96,6 +101,8 @@ const botSchema = z.object({
 const configSchema = z.object({
   wager: z.number().int().min(JOKER_MANIFEST.minBet).max(JOKER_MANIFEST.maxBet).optional(),
   variant: z.enum(["standard", "nines"]).optional(),
+  teamMode: z.enum(["solo", "pairs"]).optional(),
+  doublePassBonus: z.union([z.literal(50), z.literal(100)]).optional(),
   khishtiMode: z.enum(["fixed", "per_trick"]).optional(),
 });
 
@@ -250,6 +257,8 @@ export interface SerializedJokerMatch {
   hostUserId: string;
   status: string;
   variant: JokerVariant;
+  teamMode: JokerTeamMode;
+  doublePassBonus: JokerDoublePassBonus;
   khishtiMode: KhishtiMode;
   wager: number;
   escrowPot: number;
@@ -353,6 +362,8 @@ async function serializeJokerMatchForViewer(
     hostUserId: row.hostUserId,
     status: row.status,
     variant: row.variant as JokerVariant,
+    teamMode: (row.teamMode as JokerTeamMode) ?? "solo",
+    doublePassBonus: (row.doublePassBonus === 50 ? 50 : 100) as JokerDoublePassBonus,
     khishtiMode: row.khishtiMode as KhishtiMode,
     wager: row.wager,
     escrowPot: row.escrowPot,
@@ -431,6 +442,8 @@ async function startOrRestartJokerGame(
     matchRow.khishtiMode as KhishtiMode,
     secureRandomFloat,
     initialDealer,
+    (matchRow.teamMode as JokerTeamMode) ?? "solo",
+    (matchRow.doublePassBonus === 50 ? 50 : 100) as JokerDoublePassBonus,
   );
   nextState = runPendingBotTurns(matchRow, nextState);
 
@@ -519,23 +532,43 @@ async function settleCompletedJokerMatch(
   const escrowPot = matchRow.escrowPot;
 
   // Determine overall table winner seat(s)
+  const isPairs = matchRow.teamMode === "pairs";
   let topSeats: JokerSeat[] = finalState.winnerSeats;
-  let winReason: string = topSeats.length > 1 ? "tie" : "score";
+  let winReason: string = isPairs
+    ? topSeats.length > 2
+      ? "tie"
+      : "score"
+    : topSeats.length > 1
+      ? "tie"
+      : "score";
 
   if (forfeitBySeat !== null) {
     winReason = "forfeit";
-    const others = rawSeats
-      .filter((s) => s.seat !== forfeitBySeat)
-      .sort((a, b) => (finalState.totals[b.seat] ?? 0) - (finalState.totals[a.seat] ?? 0));
-    topSeats = others.length > 0 ? [others[0]!.seat] : [0];
+    if (isPairs) {
+      const forfeitPartner = getPartnerSeat(forfeitBySeat);
+      topSeats = rawSeats
+        .filter((s) => s.seat !== forfeitBySeat && s.seat !== forfeitPartner)
+        .map((s) => s.seat);
+    } else {
+      const others = rawSeats
+        .filter((s) => s.seat !== forfeitBySeat)
+        .sort((a, b) => (finalState.totals[b.seat] ?? 0) - (finalState.totals[a.seat] ?? 0));
+      topSeats = others.length > 0 ? [others[0]!.seat] : [0];
+    }
   }
 
   const primaryWinnerSeat = topSeats[0] ?? 0;
   const primaryWinnerUserId = rawSeats[primaryWinnerSeat]?.userId ?? null;
 
   // Determine pot recipients among escrowed human players
+  const forfeitedTeamSeats =
+    forfeitBySeat !== null
+      ? isPairs
+        ? new Set<JokerSeat>([forfeitBySeat, getPartnerSeat(forfeitBySeat)])
+        : new Set<JokerSeat>([forfeitBySeat])
+      : new Set<JokerSeat>();
   const eligibleHumanSeats = humanSeats.filter(
-    (s) => s.userId && escrowedIds.includes(s.userId) && s.seat !== forfeitBySeat,
+    (s) => s.userId && escrowedIds.includes(s.userId) && !forfeitedTeamSeats.has(s.seat),
   );
   let potWinnerSeats: RawSeatInfo[] = [];
   if (escrowPot > 0 && eligibleHumanSeats.length > 0) {
@@ -611,6 +644,9 @@ async function settleCompletedJokerMatch(
     const rankingTotals: [number, number, number, number] = [...finalState.totals];
     if (forfeitBySeat !== null) {
       rankingTotals[forfeitBySeat] = -999_999;
+      if (isPairs) {
+        rankingTotals[getPartnerSeat(forfeitBySeat)] = -999_999;
+      }
     }
     const nextElos = calculateJokerEloUpdates(currentElos, rankingTotals);
     const applyElo = humanSeats.length >= 2;
@@ -663,7 +699,13 @@ async function settleCompletedJokerMatch(
         escrowPot: 0,
         escrowedUserIds: [],
         gameState: finalState,
-        winnerSeat: topSeats.length === 1 ? primaryWinnerSeat : null,
+        winnerSeat: isPairs
+          ? topSeats.length === 2
+            ? primaryWinnerSeat
+            : null
+          : topSeats.length === 1
+            ? primaryWinnerSeat
+            : null,
         winnerUserId: topSeats.length === 1 ? primaryWinnerUserId : null,
         winReason,
         seat0Rematch: false,
@@ -795,6 +837,8 @@ export function registerJokerRoutes(
 
     const wager = parsed.data.wager ?? DEFAULT_JOKER_WAGER;
     const variant: JokerVariant = parsed.data.variant ?? "standard";
+    const teamMode: JokerTeamMode = parsed.data.teamMode ?? "solo";
+    const doublePassBonus: JokerDoublePassBonus = parsed.data.doublePassBonus ?? 100;
     const khishtiMode: KhishtiMode = parsed.data.khishtiMode ?? "fixed";
     const friendIds = [...new Set(parsed.data.friendUserIds ?? [])].filter((id) => id !== user.id);
 
@@ -867,6 +911,8 @@ export function registerJokerRoutes(
         hostUserId: user.id,
         status: "lobby",
         variant,
+        teamMode,
+        doublePassBonus,
         khishtiMode,
         wager,
         proposedByUserId: user.id,
@@ -1172,6 +1218,8 @@ export function registerJokerRoutes(
       .set({
         wager: parsed.data.wager ?? row.wager,
         variant: parsed.data.variant ?? row.variant,
+        teamMode: parsed.data.teamMode ?? row.teamMode,
+        doublePassBonus: parsed.data.doublePassBonus ?? row.doublePassBonus,
         khishtiMode: parsed.data.khishtiMode ?? row.khishtiMode,
         proposedByUserId: user.id,
         // Reset human ready flags so everyone confirms the updated stake/rules

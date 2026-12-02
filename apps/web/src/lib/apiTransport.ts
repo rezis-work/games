@@ -6,10 +6,12 @@ import type {
 import type { DurakAction, DurakPlayerView, DurakVariant } from "@casino/game-durak/logic";
 import type {
   JokerBotProfile,
+  JokerDoublePassBonus,
   JokerPlayMode,
   JokerPlayerView,
   JokerSeat,
   JokerSuit,
+  JokerTeamMode,
   JokerVariant,
   KhishtiMode,
 } from "@casino/game-joker/logic";
@@ -573,6 +575,8 @@ export interface JokerMatchView {
   readonly hostUserId: string;
   readonly status: "lobby" | "playing" | "game_over" | "finished" | "cancelled";
   readonly variant: JokerVariant;
+  readonly teamMode: JokerTeamMode;
+  readonly doublePassBonus: JokerDoublePassBonus;
   readonly khishtiMode: KhishtiMode;
   readonly wager: MinorUnits;
   readonly escrowPot: MinorUnits;
@@ -618,6 +622,8 @@ export const jokerApi = {
     botProfiles?: Array<JokerBotProfile | "random">;
     wager?: MinorUnits;
     variant?: JokerVariant;
+    teamMode?: JokerTeamMode;
+    doublePassBonus?: JokerDoublePassBonus;
     khishtiMode?: KhishtiMode;
   }) =>
     apiFetch<{ match: JokerMatchView }>("/api/joker/matches", {
@@ -651,7 +657,13 @@ export const jokerApi = {
     }),
   setConfig: (
     id: string,
-    payload: { wager?: MinorUnits; variant?: JokerVariant; khishtiMode?: KhishtiMode },
+    payload: {
+      wager?: MinorUnits;
+      variant?: JokerVariant;
+      teamMode?: JokerTeamMode;
+      doublePassBonus?: JokerDoublePassBonus;
+      khishtiMode?: KhishtiMode;
+    },
   ) =>
     apiFetch<{ match: JokerMatchView }>(`/api/joker/matches/${id}/config`, {
       method: "POST",
