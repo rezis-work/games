@@ -398,8 +398,13 @@ export async function mountJokerRenderer(
   let prevRenderedTrickIds = new Set<string>();
   let prevWinnerKey: string | null = null;
   let prevSweeping = false;
-  let prevDealtKey = "";
+  let prevDealtHandIndex = -1;
+  let prevDealtHandLen = 0;
   let prevDealtCardIds = new Set<string>();
+  let lastRenderSig = "";
+  let lastTableW = 0;
+  let lastTableH = 0;
+  let lastTableLocale: "en" | "ka" | null = null;
   let activeTweens: CardTween[] = [];
   let dragState: DragState | null = null;
   const lastPlayedOrigin = new Map<string, { x: number; y: number }>();
@@ -665,8 +670,6 @@ export async function mountJokerRenderer(
     stageRef.app.stage.hitArea = new Rectangle(0, 0, W, H);
     dragState = null;
     activeTweens = [];
-    tableLayer.removeChildren();
-    dropZoneLayer.removeChildren();
     seatLayer.removeChildren();
     trickLayer.removeChildren();
     handLayer.removeChildren();
@@ -674,63 +677,71 @@ export async function mountJokerRenderer(
 
     const compact = W < 640;
     const pad = compact ? 5 : 12;
-
-    // 1. Royal Amethyst Velvet Table Felt
-    const felt = drawRoundedPanel({
-      width: W - pad * 2,
-      height: H - pad * 2,
-      radius: compact ? 16 : 24,
-      fill: 0x13162b,
-      stroke: 0xc49a45,
-      strokeWidth: compact ? 2 : 2.5,
-    });
-    felt.position.set(pad, pad);
-    tableLayer.addChild(felt);
-
-    const innerBorder = new Graphics();
-    innerBorder.roundRect(
-      pad + 7,
-      pad + 7,
-      W - (pad + 7) * 2,
-      H - (pad + 7) * 2,
-      compact ? 12 : 18,
-    );
-    innerBorder.stroke({ width: 1, color: 0xfbbf24, alpha: 0.22 });
-    tableLayer.addChild(innerBorder);
-
     const cx = W / 2;
     const cy = H * (compact ? 0.42 : 0.44);
-    const ovalRx = Math.min(W * 0.35, 220);
-    const ovalRy = Math.min(H * 0.22, 122);
-    const oval = new Graphics();
-    oval.ellipse(cx, cy, ovalRx, ovalRy);
-    oval.fill({ color: 0x1d1338, alpha: 0.58 });
-    oval.stroke({ width: 1.4, color: 0xa855f7, alpha: 0.32 });
-    tableLayer.addChild(oval);
 
-    // Interactive Drag-and-Drop Zone Highlight Ring (shown while dragging a card!)
-    const dzWrap = new Container();
-    dzWrap.visible = false;
-    const dzGlow = new Graphics();
-    dzGlow.ellipse(cx, cy, ovalRx - 6, ovalRy - 6);
-    dzGlow.fill({ color: 0x10b981, alpha: 0.14 });
-    dzGlow.stroke({ width: 2.5, color: 0x34d399, alpha: 0.9 });
-    const dzText = new Text({
-      text: locale === "ka" ? "⬇ ჩამოდი აქ ⬇" : "⬇ DROP CARD HERE ⬇",
-      style: new TextStyle({
-        fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-        fontSize: compact ? 11 : 13,
-        fontWeight: "900",
-        letterSpacing: 1.2,
-        fill: 0x6ee7b7,
-      }),
-    });
-    dzText.anchor.set(0.5);
-    dzText.position.set(cx, cy);
-    dzWrap.addChild(dzGlow, dzText);
-    dropZoneLayer.addChild(dzWrap);
-    dropZoneGraphic = dzWrap;
-    dropZoneGlowGraphic = dzGlow;
+    // 1. Royal Amethyst Velvet Table Felt (cached — only rebuilt on resize or locale change!)
+    if (lastTableW !== W || lastTableH !== H || lastTableLocale !== locale) {
+      lastTableW = W;
+      lastTableH = H;
+      lastTableLocale = locale;
+      tableLayer.removeChildren();
+      dropZoneLayer.removeChildren();
+
+      const felt = drawRoundedPanel({
+        width: W - pad * 2,
+        height: H - pad * 2,
+        radius: compact ? 16 : 24,
+        fill: 0x13162b,
+        stroke: 0xc49a45,
+        strokeWidth: compact ? 2 : 2.5,
+      });
+      felt.position.set(pad, pad);
+      tableLayer.addChild(felt);
+
+      const innerBorder = new Graphics();
+      innerBorder.roundRect(
+        pad + 7,
+        pad + 7,
+        W - (pad + 7) * 2,
+        H - (pad + 7) * 2,
+        compact ? 12 : 18,
+      );
+      innerBorder.stroke({ width: 1, color: 0xfbbf24, alpha: 0.22 });
+      tableLayer.addChild(innerBorder);
+
+      const ovalRx = Math.min(W * 0.35, 220);
+      const ovalRy = Math.min(H * 0.22, 122);
+      const oval = new Graphics();
+      oval.ellipse(cx, cy, ovalRx, ovalRy);
+      oval.fill({ color: 0x1d1338, alpha: 0.58 });
+      oval.stroke({ width: 1.4, color: 0xa855f7, alpha: 0.32 });
+      tableLayer.addChild(oval);
+
+      // Interactive Drag-and-Drop Zone Highlight Ring (shown while dragging a card!)
+      const dzWrap = new Container();
+      dzWrap.visible = false;
+      const dzGlow = new Graphics();
+      dzGlow.ellipse(cx, cy, ovalRx - 6, ovalRy - 6);
+      dzGlow.fill({ color: 0x10b981, alpha: 0.14 });
+      dzGlow.stroke({ width: 2.5, color: 0x34d399, alpha: 0.9 });
+      const dzText = new Text({
+        text: locale === "ka" ? "⬇ ჩამოდი აქ ⬇" : "⬇ DROP CARD HERE ⬇",
+        style: new TextStyle({
+          fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
+          fontSize: compact ? 11 : 13,
+          fontWeight: "900",
+          letterSpacing: 1.2,
+          fill: 0x6ee7b7,
+        }),
+      });
+      dzText.anchor.set(0.5);
+      dzText.position.set(cx, cy);
+      dzWrap.addChild(dzGlow, dzText);
+      dropZoneLayer.addChild(dzWrap);
+      dropZoneGraphic = dzWrap;
+      dropZoneGlowGraphic = dzGlow;
+    }
 
     if (!view) {
       const waitText = new Text({
@@ -829,21 +840,26 @@ export async function mountJokerRenderer(
       3: { x: rightX, y: sideY + 12 },
     };
 
-    // Detect fresh deal (new handIndex OR 3->9 card second deal on 9-card hand!)
+    // Detect fresh deal ONLY when a new hand starts OR hand grows (3->9 card second deal on 9-card hand)!
+    // Playing a card shrinks myHand and must NEVER trigger a fresh-deal animation!
     const visibleMyHand = playback?.hideMyHand
       ? []
       : v.myHand.filter((c) => !(playback?.hiddenMyCardIds ?? []).includes(c.id));
-    const dealtKey = `${v.handIndex}:${v.myHand.length}`;
-    const isFreshDeal = !playback?.hideMyHand && dealtKey !== prevDealtKey && v.myHand.length > 0;
+    const handChanged = v.handIndex !== prevDealtHandIndex;
+    const handGrew = v.myHand.length > prevDealtHandLen;
+    const isFreshDeal = !playback?.hideMyHand && v.myHand.length > 0 && (handChanged || handGrew);
     const newlyDealtIds = new Set<string>();
     if (isFreshDeal) {
       for (const c of visibleMyHand) {
-        if (!prevDealtCardIds.has(c.id) || v.handIndex !== Number(prevDealtKey.split(":")[0])) {
+        if (handChanged || !prevDealtCardIds.has(c.id)) {
           newlyDealtIds.add(c.id);
         }
       }
-      prevDealtKey = dealtKey;
+      prevDealtHandIndex = v.handIndex;
+      prevDealtHandLen = v.myHand.length;
       prevDealtCardIds = new Set(v.myHand.map((c) => c.id));
+    } else if (!playback?.hideMyHand) {
+      prevDealtHandLen = v.myHand.length;
     }
 
     const renderOppFan = (
@@ -1215,22 +1231,71 @@ export async function mountJokerRenderer(
 
   return {
     updateState(nextView, nextCanAct, seats, nextSelectedCardId, nextPlayback, nextLocale) {
-      if (seats && seats.length === 4) {
-        seatsMeta = seats;
+      const resolvedSeats = seats && seats.length === 4 ? seats : seatsMeta;
+      const resolvedSelected =
+        nextSelectedCardId !== undefined ? nextSelectedCardId : selectedCardId;
+      const resolvedPlayback = nextPlayback !== undefined ? nextPlayback : playback;
+      const resolvedLocale = nextLocale ?? locale;
+
+      const pbSig = resolvedPlayback
+        ? [
+            resolvedPlayback.trickPlays
+              .map((p) => `${p.seat}:${p.card.id}:${p.jokerMode ?? ""}:${p.declaredSuit ?? ""}`)
+              .join(","),
+            resolvedPlayback.trickWinnerSeat ?? "",
+            resolvedPlayback.sweepingToWinner ? 1 : 0,
+            resolvedPlayback.activeSeat ?? "",
+            resolvedPlayback.callout
+              ? `${resolvedPlayback.callout.seat}:${resolvedPlayback.callout.text}`
+              : "",
+            resolvedPlayback.bannerText ?? "",
+            resolvedPlayback.hideMyHand ? 1 : 0,
+            (resolvedPlayback.hiddenMyCardIds ?? []).join(","),
+          ].join("|")
+        : "";
+      const viewSig = nextView
+        ? [
+            nextView.handIndex,
+            nextView.phase,
+            resolvedPlayback?.activeSeat ?? nextView.activeSeat,
+            nextView.trumpSuit ?? "nt",
+            nextView.bids.join(","),
+            nextView.tricksTaken.join(","),
+            nextView.totals.join(","),
+            nextView.handCounts.join(","),
+            resolvedPlayback?.hideMyHand
+              ? ""
+              : nextView.myHand
+                  .filter((c) => !(resolvedPlayback?.hiddenMyCardIds ?? []).includes(c.id))
+                  .map((c) => c.id)
+                  .join(","),
+            nextCanAct && !resolvedPlayback ? nextView.legalCardIds.join(",") : "",
+            resolvedPlayback
+              ? ""
+              : nextView.currentTrick.map((p) => `${p.seat}:${p.card.id}`).join(","),
+          ].join("|")
+        : "null";
+      const seatsSig = resolvedSeats.map((s) => `${s.seat}:${s.label}`).join(",");
+      const sig = `${viewSig}#${nextCanAct ? 1 : 0}#${resolvedSelected ?? ""}#${resolvedLocale}#${seatsSig}#${pbSig}`;
+      if (sig === lastRenderSig) {
+        return;
       }
-      if (nextSelectedCardId !== undefined) {
-        selectedCardId = nextSelectedCardId;
-      }
-      if (nextPlayback !== undefined) {
-        playback = nextPlayback;
-      }
-      if (nextLocale) {
-        locale = nextLocale;
-      }
+      lastRenderSig = sig;
+
+      seatsMeta = resolvedSeats;
+      selectedCardId = resolvedSelected;
+      playback = resolvedPlayback;
+      locale = resolvedLocale;
+
       if (nextView && view && nextView.handIndex !== view.handIndex) {
         prevRenderedTrickIds = new Set<string>();
         prevWinnerKey = null;
         prevSweeping = false;
+        if (nextView.handIndex < view.handIndex) {
+          prevDealtHandIndex = -1;
+          prevDealtHandLen = 0;
+          prevDealtCardIds = new Set<string>();
+        }
       }
       if (nextView?.phase === "finished" && view?.phase !== "finished") {
         sound.bigWin();

@@ -255,9 +255,19 @@ export function JokerArena() {
   const activeView = activeMatch?.view ?? null;
   const activeSeats = activeMatch?.seats ?? null;
   const activeStatus = activeMatch?.status ?? "";
+  const optimisticPlayedCardRef = useRef<string | null>(null);
+
+  const pendingJokerPlayback =
+    activeView !== null &&
+    activeStatus !== "lobby" &&
+    seenTurnRef.current.matchId === activeMatchId &&
+    activeView.turnNumber > seenTurnRef.current.turn &&
+    (activeView.recentActions ?? []).some((e) => e.turnNumber > seenTurnRef.current.turn);
+
   useEffect(() => {
     if (!activeMatchId || !activeView || !activeSeats || activeStatus === "lobby") {
       seenTurnRef.current = { matchId: "", turn: -1 };
+      optimisticPlayedCardRef.current = null;
       clearPlayback();
       return;
     }
@@ -268,6 +278,7 @@ export function JokerArena() {
     ) {
       seenTurnRef.current = { matchId: activeMatchId, turn: activeView.turnNumber };
       prevViewSnapshotRef.current = activeView;
+      optimisticPlayedCardRef.current = null;
       clearPlayback();
       return;
     }
@@ -282,6 +293,9 @@ export function JokerArena() {
     const events: JokerReplayEvent[] = (activeView.recentActions ?? []).filter(
       (e) => e.turnNumber > prevTurn,
     );
+    const optimisticCardId = optimisticPlayedCardRef.current;
+    optimisticPlayedCardRef.current = null;
+
     if (events.length === 0) {
       setPlaybackOverlay(null);
       setHeldHandView(null);
@@ -321,7 +335,8 @@ export function JokerArena() {
       playbackTimersRef.current.push(id);
     };
 
-    for (const ev of events) {
+    for (let evIdx = 0; evIdx < events.length; evIdx++) {
+      const ev = events[evIdx]!;
       const belongsToOldHand =
         handAdvanced && prevSnap !== null && ev.handIndex === prevSnap.handIndex;
 
@@ -356,24 +371,36 @@ export function JokerArena() {
         offsetMs += Math.round(480 * mult);
       } else if (ev.type === "play") {
         const myCardJustPlayed = ev.play.seat === activeView.mySeat;
+        const alreadyFlyingOptimistically =
+          evIdx === 0 && myCardJustPlayed && ev.play.card.id === optimisticCardId;
+
         if (ev.trickWinner === undefined) {
-          const bannerText = formatTemplate(t.joker.playedCardBanner, {
-            name: seatName(ev.play.seat),
-            card: cardLabel(ev.play.card),
-          });
-          scheduleAt(offsetMs, () => {
-            setRoundSummary(null);
-            setHeldHandView(belongsToOldHand ? oldHandFrozenView : null);
-            setPlaybackOverlay({
-              trickPlays: ev.trickAfter,
-              activeSeat: ev.play.seat,
-              bannerText,
-              hideMyHand: belongsToOldHand,
+          if (alreadyFlyingOptimistically) {
+            // Card is ALREADY mid-flight from our 0ms optimistic drop — keep heldHandView untouched until it lands!
+            offsetMs += Math.round(320 * mult);
+          } else {
+            const bannerText = formatTemplate(t.joker.playedCardBanner, {
+              name: seatName(ev.play.seat),
+              card: cardLabel(ev.play.card),
             });
-          });
-          offsetMs += Math.round((myCardJustPlayed ? 300 : 580) * mult);
+            scheduleAt(offsetMs, () => {
+              setRoundSummary(null);
+              setHeldHandView(belongsToOldHand ? oldHandFrozenView : null);
+              setPlaybackOverlay({
+                trickPlays: ev.trickAfter,
+                activeSeat: ev.play.seat,
+                bannerText,
+                hideMyHand: belongsToOldHand,
+              });
+            });
+            offsetMs += Math.round((myCardJustPlayed ? 320 : 580) * mult);
+          }
         } else {
-          // 4th card completes trick: 1) Land + Golden Winner Burst -> 2) Sweep cards to winner -> 3) Clean Table!
+          // 4th card completes trick: if our card just started flying optimistically, let it land cleanly first!
+          if (alreadyFlyingOptimistically) {
+            offsetMs += Math.round(280 * mult);
+          }
+          // 1) Land + Golden Winner Burst -> 2) Sweep cards to winner -> 3) Clean Table!
           const winner = ev.trickWinner;
           const winnerBanner = formatTemplate(t.joker.wonTrickBanner, {
             name: seatName(winner),
@@ -532,7 +559,18 @@ export function JokerArena() {
     setError(null);
     try {
       const res = await fn();
-      setActiveMatch(res.match);
+      setActiveMatch((prev) => {
+        if (
+          prev &&
+          prev.id === res.match.id &&
+          prev.status === res.match.status &&
+          prev.view?.turnNumber === res.match.view?.turnNumber &&
+          prev.updatedAt === res.match.updatedAt
+        ) {
+          return prev;
+        }
+        return res.match;
+      });
       setMatches((prev) => prev.map((m) => (m.id === res.match.id ? res.match : m)));
       if (msg) showToast(msg);
       const statusChanged = prevStatus !== res.match.status;
@@ -569,12 +607,17 @@ export function JokerArena() {
     }
 
     // Instant 0ms optimistic card drop into center felt so there is ZERO perceived lag!
+    // Hold the pre-move view while the card flies so the server response NEVER interrupts its 280ms glide!
+    optimisticPlayedCardRef.current = card.id;
+    setHeldHandView(view);
     setPlaybackOverlay({
       trickPlays: [...view.currentTrick, { seat: view.mySeat, card }],
       activeSeat: view.mySeat,
       hiddenMyCardIds: [card.id],
     });
     void runMatchAction(() => jokerApi.play(activeMatch.id, { cardId: card.id })).catch(() => {
+      optimisticPlayedCardRef.current = null;
+      setHeldHandView(null);
       setPlaybackOverlay(null);
     });
   };
@@ -587,6 +630,8 @@ export function JokerArena() {
     const declaredSuit = isLeading ? jokerSuitChoice : undefined;
     setPendingJokerCard(null);
     // Instant 0ms optimistic Joker drop!
+    optimisticPlayedCardRef.current = card.id;
+    setHeldHandView(view);
     setPlaybackOverlay({
       trickPlays: [
         ...view.currentTrick,
@@ -602,6 +647,8 @@ export function JokerArena() {
         declaredSuit,
       }),
     ).catch(() => {
+      optimisticPlayedCardRef.current = null;
+      setHeldHandView(null);
       setPlaybackOverlay(null);
     });
   };
@@ -1317,12 +1364,18 @@ export function JokerArena() {
                   {activeMatch.view && (
                     <div className={isJokerFullscreen ? "relative min-h-0 flex-1" : "relative"}>
                       <JokerBoardCanvas
-                        view={heldHandView ?? activeMatch.view}
+                        view={
+                          heldHandView ??
+                          (pendingJokerPlayback && prevViewSnapshotRef.current
+                            ? prevViewSnapshotRef.current
+                            : activeMatch.view)
+                        }
                         canAct={
                           activeMatch.status === "playing" &&
                           activeMatch.view.activeSeat === activeMatch.view.mySeat &&
                           !busy &&
                           !playbackOverlay &&
+                          !pendingJokerPlayback &&
                           !roundSummary &&
                           !heldHandView
                         }
@@ -1475,14 +1528,15 @@ export function JokerArena() {
                     </div>
                   )}
 
-                  {/* Live Playback Progress Bar (zero layout shift while animations run) */}
+                  {/* Live Playback Progress Bar (matched min-height with Action Panel so zero jump!) */}
                   {activeMatch.status === "playing" &&
                     activeMatch.view &&
-                    playbackOverlay &&
+                    (playbackOverlay || pendingJokerPlayback) &&
                     !roundSummary && (
-                      <div className="flex items-center justify-between gap-2 rounded-2xl border border-purple-500/30 bg-[#11162a] px-3.5 py-2.5 text-xs font-bold text-purple-200 shadow-lg">
+                      <div className="flex min-h-[56px] items-center justify-between gap-2 rounded-2xl border border-purple-500/30 bg-[#11162a] px-3.5 py-2.5 text-xs font-bold text-purple-200 shadow-lg">
                         <span className="truncate">
-                          ✨ {playbackOverlay.bannerText ?? playbackOverlay.callout?.text ?? "..."}
+                          ✨{" "}
+                          {playbackOverlay?.bannerText ?? playbackOverlay?.callout?.text ?? "..."}
                         </span>
                         <button
                           type="button"
@@ -1498,8 +1552,9 @@ export function JokerArena() {
                   {activeMatch.status === "playing" &&
                     activeMatch.view &&
                     !playbackOverlay &&
+                    !pendingJokerPlayback &&
                     !roundSummary && (
-                      <div className="rounded-2xl border border-purple-500/30 bg-[#11162a] p-3 shadow-xl sm:p-4">
+                      <div className="min-h-[56px] rounded-2xl border border-purple-500/30 bg-[#11162a] p-3 shadow-xl sm:p-4">
                         {/* 1. Calling Trump Phase (9-card hands, first 3 cards dealt) */}
                         {activeMatch.view.phase === "calling_trump" ? (
                           activeMatch.view.activeSeat === activeMatch.view.mySeat ? (
