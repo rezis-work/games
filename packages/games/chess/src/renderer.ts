@@ -50,6 +50,7 @@ interface DragContext {
   readonly startX: number;
   readonly startY: number;
   readonly legalTargets: Map<number, ChessMove[]>;
+  readonly wasAlreadySelected: boolean;
   dragging: boolean;
 }
 
@@ -295,9 +296,13 @@ export async function mountChessRenderer(
   let prevPly = -1;
   let prevFinished = false;
   let lastRenderSig = "";
+  let lastBoardW = 0;
+  let lastBoardH = 0;
+  let lastBoardColor: ChessColor | null = null;
   let activeTweens: PieceTween[] = [];
   let dragCtx: DragContext | null = null;
   let boardGeom = { originX: 0, originY: 0, sqSize: 60 };
+  const pieceNodes = new Map<number, Container>();
 
   const root = new Container();
   const boardLayer = new Container();
@@ -370,197 +375,12 @@ export async function mountChessRenderer(
     return map;
   }
 
-  function renderLegalHints(targets: Map<number, ChessMove[]>) {
-    hintLayer.removeChildren();
-    if (!state) return;
-    for (const [toSq, moves] of targets.entries()) {
-      const { x, y } = squareToCenter(toSq);
-      const isCap = moves.some((m) => m.isCapture) || Boolean(state.board[toSq]);
-      const g = new Graphics();
-      if (isCap) {
-        g.circle(x, y, boardGeom.sqSize * 0.44);
-        g.stroke({ width: Math.max(3, boardGeom.sqSize * 0.08), color: 0x10b981, alpha: 0.78 });
-      } else {
-        g.circle(x, y, boardGeom.sqSize * 0.17);
-        g.fill({ color: 0x10b981, alpha: 0.65 });
-      }
-      hintLayer.addChild(g);
-    }
-  }
-
-  function emitMove(from: number, to: number, moves: ChessMove[]) {
-    const needsPromotion = moves.some((m) => m.promotion !== undefined);
-    selectedSq = null;
-    hintLayer.removeChildren();
-    sound.click();
-    options.onMove?.({ from, to, needsPromotion });
-  }
-
-  function handlePointerMove(e: FederatedPointerEvent) {
-    if (!dragCtx || dragCtx.node.destroyed) return;
-    const pos = e.getLocalPosition(root);
-    const dist = Math.hypot(pos.x - dragCtx.startX, pos.y - dragCtx.startY);
-    if (!dragCtx.dragging && dist > 6) {
-      dragCtx.dragging = true;
-      dragCtx.node.zIndex = 500;
-      dragCtx.node.scale.set(1.16);
-      selectedSq = dragCtx.fromSq;
-      renderLegalHints(dragCtx.legalTargets);
-    }
-    if (dragCtx.dragging) {
-      dragCtx.node.position.set(pos.x, pos.y);
-    }
-  }
-
-  function handlePointerUp(e: FederatedPointerEvent) {
-    if (!dragCtx) return;
-    const ctx = dragCtx;
-    dragCtx = null;
-    if (ctx.node.destroyed) return;
-
-    const pos = e.getLocalPosition(root);
-    const dropSq = pointToSquare(pos.x, pos.y);
-
-    if (ctx.dragging) {
-      ctx.node.scale.set(1);
-      ctx.node.zIndex = 10;
-      if (dropSq !== null && ctx.legalTargets.has(dropSq)) {
-        const targetCenter = squareToCenter(dropSq);
-        ctx.node.position.set(targetCenter.x, targetCenter.y);
-        emitMove(ctx.fromSq, dropSq, ctx.legalTargets.get(dropSq)!);
-        return;
-      }
-      // Spring back cleanly to home square
-      activeTweens.push({
-        node: ctx.node,
-        fromX: ctx.node.x,
-        fromY: ctx.node.y,
-        toX: ctx.homeX,
-        toY: ctx.homeY,
-        elapsed: 0,
-        duration: 0.16,
-      });
-      return;
-    }
-
-    // It was a tap (not a drag): toggle selection of this piece
-    if (selectedSq === ctx.fromSq) {
-      selectedSq = null;
-      render();
-    } else {
-      selectedSq = ctx.fromSq;
-      render();
-    }
-  }
-
-  stage.app.stage.on("pointermove", handlePointerMove);
-  stage.app.stage.on("pointerup", handlePointerUp);
-  stage.app.stage.on("pointerupoutside", handlePointerUp);
-
-  function render(animateLastMove = false) {
-    if (!stageRef) return;
-    const W = stageRef.width;
-    const H = stageRef.height;
-
-    stageRef.app.stage.hitArea = new Rectangle(0, 0, W, H);
-    dragCtx = null;
-    activeTweens = [];
-    boardLayer.removeChildren();
+  function renderHighlightsAndHints() {
     highlightLayer.removeChildren();
-    pieceLayer.removeChildren();
     hintLayer.removeChildren();
-
-    const pad = Math.max(8, Math.min(20, Math.min(W, H) * 0.032));
-    const boardSide = Math.max(200, Math.floor(Math.min(W - pad * 2, H - pad * 2)));
-    const sqSize = boardSide / 8;
-    const originX = Math.floor((W - boardSide) / 2);
-    const originY = Math.floor((H - boardSide) / 2);
-    boardGeom = { originX, originY, sqSize };
-
-    // 1. Luxury Walnut & Gold Outer Frame
-    const framePad = Math.max(6, Math.round(sqSize * 0.14));
-    const frame = drawRoundedPanel({
-      width: boardSide + framePad * 2,
-      height: boardSide + framePad * 2,
-      radius: 14,
-      fill: 0x261810,
-      stroke: 0xc59a45,
-      strokeWidth: 2,
-    });
-    frame.position.set(originX - framePad, originY - framePad);
-    boardLayer.addChild(frame);
-
-    // 2. 8x8 Classic Walnut & Ivory Squares (h1 bottom-right for White / a8 bottom-right for Black = LIGHT!)
-    const files = ["a", "b", "c", "d", "e", "f", "g", "h"];
-    const coordFontSize = Math.max(9, Math.round(sqSize * 0.18));
-
-    for (let visRow = 0; visRow < 8; visRow++) {
-      for (let visCol = 0; visCol < 8; visCol++) {
-        const row = myColor === "white" ? visRow : 7 - visRow;
-        const col = myColor === "white" ? visCol : 7 - visCol;
-        const sq = row * 8 + col;
-        const light = isLightSquare(sq);
-        const x = originX + visCol * sqSize;
-        const y = originY + visRow * sqSize;
-
-        const sqG = new Graphics();
-        sqG.rect(x, y, sqSize, sqSize);
-        sqG.fill({ color: light ? 0xf0d9b5 : 0xb58863 });
-        sqG.eventMode = "static";
-        sqG.cursor = "pointer";
-        sqG.on("pointerdown", () => {
-          if (!state || !canAct) return;
-          if (selectedSq !== null) {
-            const targets = getLegalTargetsForSquare(selectedSq);
-            if (targets.has(sq)) {
-              emitMove(selectedSq, sq, targets.get(sq)!);
-              return;
-            }
-          }
-          // Clicking an empty/invalid square clears selection
-          if (selectedSq !== null) {
-            selectedSq = null;
-            render();
-          }
-        });
-        boardLayer.addChild(sqG);
-
-        // Rank labels on left column
-        if (visCol === 0) {
-          const rankTxt = new Text({
-            text: String(8 - row),
-            style: new TextStyle({
-              fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-              fontSize: coordFontSize,
-              fontWeight: "800",
-              fill: light ? 0x8b6240 : 0xf0d9b5,
-            }),
-          });
-          rankTxt.position.set(x + 3, y + 2);
-          boardLayer.addChild(rankTxt);
-        }
-
-        // File labels on bottom row
-        if (visRow === 7) {
-          const fileTxt = new Text({
-            text: files[col]!,
-            style: new TextStyle({
-              fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-              fontSize: coordFontSize,
-              fontWeight: "800",
-              fill: light ? 0x8b6240 : 0xf0d9b5,
-            }),
-          });
-          fileTxt.anchor.set(1, 1);
-          fileTxt.position.set(x + sqSize - 3, y + sqSize - 2);
-          boardLayer.addChild(fileTxt);
-        }
-      }
-    }
-
     if (!state) return;
+    const sqSize = boardGeom.sqSize;
 
-    // 3. Last-Move Highlight, Selected Square, and King-in-Check Crimson Halo
     if (state.lastMove) {
       for (const hlSq of [state.lastMove.from, state.lastMove.to]) {
         const c = squareToCenter(hlSq);
@@ -591,6 +411,298 @@ export async function mountChessRenderer(
       }
     }
 
+    if (selectedSq !== null) {
+      const targets = getLegalTargetsForSquare(selectedSq);
+      for (const [toSq, moves] of targets.entries()) {
+        const { x, y } = squareToCenter(toSq);
+        const isCap = moves.some((m) => m.isCapture) || Boolean(state.board[toSq]);
+        const g = new Graphics();
+        if (isCap) {
+          g.circle(x, y, sqSize * 0.44);
+          g.stroke({ width: Math.max(3, sqSize * 0.08), color: 0x10b981, alpha: 0.78 });
+        } else {
+          g.circle(x, y, sqSize * 0.17);
+          g.fill({ color: 0x10b981, alpha: 0.65 });
+        }
+        hintLayer.addChild(g);
+      }
+    }
+  }
+
+  function resolveTargetWithCastleShortcut(
+    fromSq: number,
+    clickedSq: number,
+    targets: Map<number, ChessMove[]>,
+  ): { toSq: number; moves: ChessMove[] } | null {
+    if (targets.has(clickedSq)) {
+      return { toSq: clickedSq, moves: targets.get(clickedSq)! };
+    }
+    // Convenience: if player selected their King and clicked their own Rook to castle!
+    if (state && state.board[fromSq]?.type === "k") {
+      const clickedPiece = state.board[clickedSq];
+      if (clickedPiece && clickedPiece.color === state.turn && clickedPiece.type === "r") {
+        const kingRow = Math.floor(fromSq / 8);
+        const rookRow = Math.floor(clickedSq / 8);
+        if (kingRow === rookRow) {
+          const castleTo = clickedSq > fromSq ? fromSq + 2 : fromSq - 2;
+          if (targets.has(castleTo)) {
+            return { toSq: castleTo, moves: targets.get(castleTo)! };
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  function emitMove(from: number, to: number, moves: ChessMove[]) {
+    const needsPromotion = moves.some((m) => m.promotion !== undefined);
+    selectedSq = null;
+    dragCtx = null;
+    renderHighlightsAndHints();
+    sound.click();
+    options.onMove?.({ from, to, needsPromotion });
+  }
+
+  // Unified board coordinate pointer controller:
+  // Eliminates hit-test occlusion (labels, dots, highlights, mid-glide enemy pieces)
+  // AND guarantees both click-to-move AND drag-and-drop work 100% reliably on mouse & touch!
+  function handlePointerDown(e: FederatedPointerEvent) {
+    if (!state || !canAct || state.phase !== "playing") return;
+    const pos = e.getLocalPosition(root);
+    const sq = pointToSquare(pos.x, pos.y);
+
+    if (sq === null) {
+      if (selectedSq !== null) {
+        selectedSq = null;
+        renderHighlightsAndHints();
+      }
+      return;
+    }
+
+    // 1. If a piece is already selected and this square is a legal destination (or castle Rook), move immediately!
+    if (selectedSq !== null) {
+      const targets = getLegalTargetsForSquare(selectedSq);
+      const resolved = resolveTargetWithCastleShortcut(selectedSq, sq, targets);
+      if (resolved) {
+        emitMove(selectedSq, resolved.toSq, resolved.moves);
+        return;
+      }
+    }
+
+    // 2. If user pressed on one of their own movable pieces, select it immediately & arm drag!
+    const piece = state.board[sq] ?? null;
+    const isMine = piece !== null && piece.color === state.turn && piece.color === myColor;
+    if (isMine && piece) {
+      const legalTargets = getLegalTargetsForSquare(sq);
+      if (legalTargets.size > 0) {
+        const wasAlreadySelected = selectedSq === sq;
+        selectedSq = sq;
+        renderHighlightsAndHints();
+
+        const node = pieceNodes.get(sq);
+        const center = squareToCenter(sq);
+        if (node && !node.destroyed) {
+          dragCtx = {
+            fromSq: sq,
+            piece,
+            node,
+            homeX: center.x,
+            homeY: center.y,
+            startX: pos.x,
+            startY: pos.y,
+            legalTargets,
+            wasAlreadySelected,
+            dragging: false,
+          };
+        }
+        return;
+      }
+    }
+
+    // 3. Clicked an empty non-target or non-movable square -> clear selection
+    if (selectedSq !== null) {
+      selectedSq = null;
+      renderHighlightsAndHints();
+    }
+  }
+
+  function handlePointerMove(e: FederatedPointerEvent) {
+    const pos = e.getLocalPosition(root);
+    if (!dragCtx || dragCtx.node.destroyed) {
+      // Update cursor cleanly on desktop hover
+      if (state && canAct && state.phase === "playing") {
+        const sq = pointToSquare(pos.x, pos.y);
+        if (sq !== null) {
+          const piece = state.board[sq] ?? null;
+          const isMyPiece = piece !== null && piece.color === state.turn && piece.color === myColor;
+          const isTarget = selectedSq !== null && getLegalTargetsForSquare(selectedSq).has(sq);
+          stage.app.stage.cursor = isMyPiece ? "grab" : isTarget ? "pointer" : "default";
+        } else {
+          stage.app.stage.cursor = "default";
+        }
+      } else {
+        stage.app.stage.cursor = "default";
+      }
+      return;
+    }
+
+    const dist = Math.hypot(pos.x - dragCtx.startX, pos.y - dragCtx.startY);
+    if (!dragCtx.dragging && dist > 10) {
+      dragCtx.dragging = true;
+      dragCtx.node.zIndex = 500;
+      dragCtx.node.scale.set(1.16);
+      stage.app.stage.cursor = "grabbing";
+      // Cancel any residual tween on this piece
+      activeTweens = activeTweens.filter((tw) => tw.node !== dragCtx?.node);
+    }
+    if (dragCtx.dragging) {
+      dragCtx.node.position.set(pos.x, pos.y);
+    }
+  }
+
+  function handlePointerUp(e: FederatedPointerEvent) {
+    if (!dragCtx) return;
+    const ctx = dragCtx;
+    dragCtx = null;
+    stage.app.stage.cursor = "default";
+    if (ctx.node.destroyed) return;
+
+    const pos = e.getLocalPosition(root);
+    const dropSq = pointToSquare(pos.x, pos.y);
+
+    if (ctx.dragging) {
+      ctx.node.scale.set(1);
+      ctx.node.zIndex = 10;
+      if (dropSq !== null) {
+        const resolved = resolveTargetWithCastleShortcut(ctx.fromSq, dropSq, ctx.legalTargets);
+        if (resolved) {
+          const targetCenter = squareToCenter(resolved.toSq);
+          ctx.node.position.set(targetCenter.x, targetCenter.y);
+          emitMove(ctx.fromSq, resolved.toSq, resolved.moves);
+          return;
+        }
+      }
+      // Spring back cleanly to home square — and KEEP the piece selected so micro-dragged clicks still work!
+      activeTweens.push({
+        node: ctx.node,
+        fromX: ctx.node.x,
+        fromY: ctx.node.y,
+        toX: ctx.homeX,
+        toY: ctx.homeY,
+        elapsed: 0,
+        duration: 0.16,
+      });
+      selectedSq = ctx.fromSq;
+      renderHighlightsAndHints();
+      return;
+    }
+
+    // Clean click/tap: if user tapped a piece that was ALREADY selected, toggle selection off;
+    // otherwise keep it selected (already highlighted on pointerdown!).
+    if (ctx.wasAlreadySelected) {
+      selectedSq = null;
+      renderHighlightsAndHints();
+    }
+  }
+
+  stage.app.stage.on("pointerdown", handlePointerDown);
+  stage.app.stage.on("pointermove", handlePointerMove);
+  stage.app.stage.on("pointerup", handlePointerUp);
+  stage.app.stage.on("pointerupoutside", handlePointerUp);
+
+  function render(animateLastMove = false) {
+    if (!stageRef) return;
+    const W = stageRef.width;
+    const H = stageRef.height;
+
+    stageRef.app.stage.hitArea = new Rectangle(0, 0, W, H);
+    dragCtx = null;
+    activeTweens = [];
+    pieceNodes.clear();
+    highlightLayer.removeChildren();
+    pieceLayer.removeChildren();
+    hintLayer.removeChildren();
+
+    const pad = Math.max(8, Math.min(20, Math.min(W, H) * 0.032));
+    const boardSide = Math.max(200, Math.floor(Math.min(W - pad * 2, H - pad * 2)));
+    const sqSize = boardSide / 8;
+    const originX = Math.floor((W - boardSide) / 2);
+    const originY = Math.floor((H - boardSide) / 2);
+    boardGeom = { originX, originY, sqSize };
+
+    // 1 & 2. Luxury Walnut & Gold Outer Frame + 8x8 Squares (cached — only rebuilt on resize or color flip!)
+    if (lastBoardW !== W || lastBoardH !== H || lastBoardColor !== myColor) {
+      lastBoardW = W;
+      lastBoardH = H;
+      lastBoardColor = myColor;
+      boardLayer.removeChildren();
+
+      const framePad = Math.max(6, Math.round(sqSize * 0.14));
+      const frame = drawRoundedPanel({
+        width: boardSide + framePad * 2,
+        height: boardSide + framePad * 2,
+        radius: 14,
+        fill: 0x261810,
+        stroke: 0xc59a45,
+        strokeWidth: 2,
+      });
+      frame.position.set(originX - framePad, originY - framePad);
+      boardLayer.addChild(frame);
+
+      const files = ["a", "b", "c", "d", "e", "f", "g", "h"];
+      const coordFontSize = Math.max(9, Math.round(sqSize * 0.18));
+
+      for (let visRow = 0; visRow < 8; visRow++) {
+        for (let visCol = 0; visCol < 8; visCol++) {
+          const row = myColor === "white" ? visRow : 7 - visRow;
+          const col = myColor === "white" ? visCol : 7 - visCol;
+          const sq = row * 8 + col;
+          const light = isLightSquare(sq);
+          const x = originX + visCol * sqSize;
+          const y = originY + visRow * sqSize;
+
+          const sqG = new Graphics();
+          sqG.rect(x, y, sqSize, sqSize);
+          sqG.fill({ color: light ? 0xf0d9b5 : 0xb58863 });
+          boardLayer.addChild(sqG);
+
+          if (visCol === 0) {
+            const rankTxt = new Text({
+              text: String(8 - row),
+              style: new TextStyle({
+                fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
+                fontSize: coordFontSize,
+                fontWeight: "800",
+                fill: light ? 0x8b6240 : 0xf0d9b5,
+              }),
+            });
+            rankTxt.position.set(x + 3, y + 2);
+            boardLayer.addChild(rankTxt);
+          }
+
+          if (visRow === 7) {
+            const fileTxt = new Text({
+              text: files[col]!,
+              style: new TextStyle({
+                fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
+                fontSize: coordFontSize,
+                fontWeight: "800",
+                fill: light ? 0x8b6240 : 0xf0d9b5,
+              }),
+            });
+            fileTxt.anchor.set(1, 1);
+            fileTxt.position.set(x + sqSize - 3, y + sqSize - 2);
+            boardLayer.addChild(fileTxt);
+          }
+        }
+      }
+    }
+
+    if (!state) return;
+
+    // 3 & 5. Highlights, Check Halo, and Legal Move Dots/Rings
+    renderHighlightsAndHints();
+
     // 4. Render All Pieces (with smooth glide animation for the last move!)
     const last = animateLastMove ? state.lastMove : null;
     for (let sq = 0; sq < 64; sq++) {
@@ -618,63 +730,8 @@ export async function mountChessRenderer(
         node.position.set(center.x, center.y);
       }
 
-      const isMine =
-        canAct &&
-        state.phase === "playing" &&
-        piece.color === state.turn &&
-        piece.color === myColor;
-      if (isMine) {
-        const legalTargets = getLegalTargetsForSquare(sq);
-        if (legalTargets.size > 0) {
-          node.eventMode = "static";
-          node.cursor = "grab";
-          node.hitArea = new Rectangle(
-            -sqSize * 0.48,
-            -sqSize * 0.48,
-            sqSize * 0.96,
-            sqSize * 0.96,
-          );
-          node.on("pointerdown", (e: FederatedPointerEvent) => {
-            e.stopPropagation();
-            const pos = e.getLocalPosition(root);
-            dragCtx = {
-              fromSq: sq,
-              piece,
-              node,
-              homeX: center.x,
-              homeY: center.y,
-              startX: pos.x,
-              startY: pos.y,
-              legalTargets,
-              dragging: false,
-            };
-          });
-        }
-      } else if (canAct && selectedSq !== null) {
-        // Clicking an enemy piece while our own piece is selected attempts to capture it!
-        const targets = getLegalTargetsForSquare(selectedSq);
-        if (targets.has(sq)) {
-          node.eventMode = "static";
-          node.cursor = "pointer";
-          node.hitArea = new Rectangle(
-            -sqSize * 0.48,
-            -sqSize * 0.48,
-            sqSize * 0.96,
-            sqSize * 0.96,
-          );
-          node.on("pointerdown", (e: FederatedPointerEvent) => {
-            e.stopPropagation();
-            emitMove(selectedSq!, sq, targets.get(sq)!);
-          });
-        }
-      }
-
+      pieceNodes.set(sq, node);
       pieceLayer.addChild(node);
-    }
-
-    // 5. Render Legal Move Dots/Rings when a piece is selected
-    if (selectedSq !== null) {
-      renderLegalHints(getLegalTargetsForSquare(selectedSq));
     }
   }
 
