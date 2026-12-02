@@ -692,6 +692,11 @@ export async function mountChessRenderer(
       }
       lastRenderSig = sig;
 
+      if (nextState !== null && prevPly > 0 && nextPly < prevPly) {
+        prevPly = 0;
+        prevFinished = false;
+      }
+
       const plyAdvanced = nextState !== null && prevPly >= 0 && nextPly > prevPly;
       const justFinished = nextState !== null && nextState.phase === "finished" && !prevFinished;
 

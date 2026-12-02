@@ -193,6 +193,8 @@ export function DurakArena() {
               incoming.view &&
               prev.status === "playing" &&
               incoming.status === "playing" &&
+              prev.gamesPlayed === incoming.gamesPlayed &&
+              incoming.view.boutNumber >= prev.view.boutNumber &&
               incoming.view.turnNumber < prev.view.turnNumber
             ) {
               return prev;
@@ -314,11 +316,15 @@ export function DurakArena() {
       !activeView ||
       (activeStatus !== "playing" && activeStatus !== "game_over")
     ) {
+      seenTurnRef.current = { matchId: "", turn: -1 };
       clearPlayback();
       return;
     }
 
-    if (seenTurnRef.current.matchId !== activeMatchId) {
+    if (
+      seenTurnRef.current.matchId !== activeMatchId ||
+      activeTurnNumber < seenTurnRef.current.turn
+    ) {
       seenTurnRef.current = { matchId: activeMatchId, turn: activeTurnNumber };
       clearPlayback();
       return;
@@ -738,11 +744,21 @@ export function DurakArena() {
     setBusy(true);
     try {
       const res = await durakApi.rematch(activeMatch.id);
+      if (res.match.status === "playing") {
+        clearPlayback();
+        seenTurnRef.current = {
+          matchId: res.match.id,
+          turn: res.match.view?.turnNumber ?? 0,
+        };
+        prevStableViewRef.current = res.match.view ?? null;
+      }
       setActiveMatch(res.match);
       flashNotice(
         res.match.status === "negotiating"
           ? "Both players voted Retry — agree on stakes for the next game!"
-          : "Rematch requested — waiting for opponent...",
+          : res.match.status === "playing"
+            ? "New rematch started!"
+            : "Rematch requested — waiting for opponent...",
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not request rematch");

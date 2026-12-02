@@ -688,6 +688,11 @@ export async function mountBackgammonRenderer(
       }
       lastRenderSig = sig;
 
+      if (nextBoard !== null && prevMoveCount > 0 && nextBoard.moveCount < prevMoveCount) {
+        prevMoveCount = 0;
+        prevWinner = null;
+      }
+
       const moved = nextBoard !== null && prevMoveCount >= 0 && nextBoard.moveCount > prevMoveCount;
       const justHit = moved && nextBoard?.lastMove?.hit === true;
       const justFinished = nextBoard !== null && nextBoard.winner !== null && prevWinner === null;

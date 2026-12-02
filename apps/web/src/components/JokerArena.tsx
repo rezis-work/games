@@ -257,11 +257,15 @@ export function JokerArena() {
   const activeStatus = activeMatch?.status ?? "";
   useEffect(() => {
     if (!activeMatchId || !activeView || !activeSeats || activeStatus === "lobby") {
+      seenTurnRef.current = { matchId: "", turn: -1 };
       clearPlayback();
       return;
     }
 
-    if (seenTurnRef.current.matchId !== activeMatchId) {
+    if (
+      seenTurnRef.current.matchId !== activeMatchId ||
+      activeView.turnNumber < seenTurnRef.current.turn
+    ) {
       seenTurnRef.current = { matchId: activeMatchId, turn: activeView.turnNumber };
       prevViewSnapshotRef.current = activeView;
       clearPlayback();

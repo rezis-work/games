@@ -1386,6 +1386,17 @@ export async function mountDurakRenderer(
       }
       lastRenderSig = sig;
 
+      const isNewGameReset =
+        nextView !== null && prevTurnNumber > 0 && nextView.turnNumber < prevTurnNumber;
+      if (isNewGameReset) {
+        prevHandCardIds = new Set();
+        prevTableCardIds = new Set();
+        prevOppCount = 0;
+        heldMyHand = [];
+        heldOppCount = 0;
+        lastPlayedOrigin.clear();
+      }
+
       const turnChanged = nextView !== null && nextView.turnNumber !== prevTurnNumber;
       const justFinished =
         nextView !== null && nextView.phase === "finished" && prevPhase !== "finished";

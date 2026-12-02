@@ -273,11 +273,12 @@ export function BackgammonArena() {
 
   useEffect(() => {
     if (!bgMatchId || !bgBoard || (bgStatus !== "playing" && bgStatus !== "finished")) {
+      seenBgSeqRef.current = { matchId: "", seq: -1 };
       clearPlayback();
       return;
     }
 
-    if (seenBgSeqRef.current.matchId !== bgMatchId) {
+    if (seenBgSeqRef.current.matchId !== bgMatchId || bgSeq < seenBgSeqRef.current.seq) {
       seenBgSeqRef.current = { matchId: bgMatchId, seq: bgSeq };
       clearPlayback();
       return;
