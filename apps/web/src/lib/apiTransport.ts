@@ -50,6 +50,16 @@ export interface RevealedSeedRecord {
   readonly revealedAt: string | null;
 }
 
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = {};
   if (init?.body !== undefined) {
@@ -67,7 +77,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 
   const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
   if (!res.ok) {
-    throw new Error(data.error ?? `Request failed (${res.status})`);
+    throw new ApiError(data.error ?? `Request failed (${res.status})`, res.status);
   }
   return data;
 }

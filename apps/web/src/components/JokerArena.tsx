@@ -144,11 +144,23 @@ export function JokerArena() {
             ? prev.map((m) => (m.id === incoming.id ? incoming : m))
             : [incoming, ...prev];
         });
-        setActiveMatch((cur) => (cur && cur.id === incoming.id ? incoming : cur));
-        if (incoming.status === "game_over" || incoming.status === "playing") {
-          void refreshUser();
-          void loadLeaderboard();
-        }
+        setActiveMatch((cur) => {
+          if (cur && cur.id === incoming.id) {
+            // Only sync balance/leaderboard when transitioning into/out of a game, NEVER on every card play!
+            const statusChanged = cur.status !== incoming.status;
+            if (
+              statusChanged &&
+              (incoming.status === "game_over" || incoming.status === "playing")
+            ) {
+              void refreshUser();
+              if (incoming.status === "game_over") {
+                void loadLeaderboard();
+              }
+            }
+            return incoming;
+          }
+          return cur;
+        });
       } else if (event.type === "friend:updated" || event.type === "friend:request") {
         void loadSocialData();
       }
@@ -230,6 +242,7 @@ export function JokerArena() {
 
   const runMatchAction = async (fn: () => Promise<{ match: JokerMatchView }>, msg?: string) => {
     if (busy) return;
+    const prevStatus = activeMatch?.status;
     setBusy(true);
     setError(null);
     try {
@@ -237,11 +250,18 @@ export function JokerArena() {
       setActiveMatch(res.match);
       setMatches((prev) => prev.map((m) => (m.id === res.match.id ? res.match : m)));
       if (msg) showToast(msg);
-      if (res.match.status === "playing" || res.match.status === "game_over") {
-        void refreshUser();
-        void loadLeaderboard();
+      const statusChanged = prevStatus !== res.match.status;
+      if (statusChanged) {
+        if (res.match.status === "playing" || res.match.status === "game_over") {
+          void refreshUser();
+        }
+        if (res.match.status === "game_over") {
+          void loadLeaderboard();
+        }
+        if (res.match.status !== "playing") {
+          void refreshPendingCounts();
+        }
       }
-      void refreshPendingCounts();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Action failed");
     } finally {

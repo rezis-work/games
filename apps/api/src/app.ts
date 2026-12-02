@@ -41,7 +41,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   await app.register(rateLimit, {
-    max: options.rateLimitMax ?? 240,
+    max: options.rateLimitMax ?? 600,
     timeWindow: "1 minute",
     errorResponseBuilder: (_req, context) => ({
       statusCode: 429,

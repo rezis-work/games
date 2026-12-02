@@ -25,7 +25,7 @@ const envSchema = z
     COOKIE_SECURE: booleanString.optional(),
     TRUST_PROXY: booleanString.optional(),
     FAUCET_COOLDOWN_SECONDS: z.coerce.number().int().min(0).max(86_400).default(10),
-    RATE_LIMIT_MAX: z.coerce.number().int().min(10).max(10_000).default(240),
+    RATE_LIMIT_MAX: z.coerce.number().int().min(10).max(10_000).default(600),
     AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(1_000).default(20),
     AUTO_MIGRATE: booleanString.default(true),
   })

@@ -2,6 +2,7 @@
 
 import {
   ApiCasinoTransport,
+  ApiError,
   type AuthUser,
   type BackgammonMatchView,
   type DurakMatchView,
@@ -149,10 +150,13 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
       setUser(data.user);
       setBalance(data.balance);
       setWsToken(data.wsToken ?? null);
-    } catch {
-      setUser(null);
-      setWsToken(null);
-      setBalance(0);
+    } catch (err) {
+      // Only clear the session on an explicit 401 Unauthorized — never log out on 429 or transient network blips!
+      if (err instanceof ApiError && err.status === 401) {
+        setUser(null);
+        setWsToken(null);
+        setBalance(0);
+      }
     } finally {
       setLoadingAuth(false);
     }
@@ -217,11 +221,12 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
                 fromUsername: parsed.fromUsername,
               });
               void refreshPendingCounts();
+            } else if (parsed.type === "friend:updated") {
+              void refreshPendingCounts();
             } else if (
-              parsed.type === "friend:updated" ||
-              parsed.type === "bg:match" ||
-              parsed.type === "durak:update" ||
-              parsed.type === "joker:update"
+              (parsed.type === "bg:match" && parsed.match.status !== "playing") ||
+              (parsed.type === "durak:update" && parsed.match.status !== "playing") ||
+              (parsed.type === "joker:update" && parsed.match.status !== "playing")
             ) {
               void refreshPendingCounts();
             }
