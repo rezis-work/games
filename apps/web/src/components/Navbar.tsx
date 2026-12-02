@@ -4,9 +4,21 @@ import { useI18n } from "@/lib/i18n";
 import { formatMoney } from "@casino/game-sdk";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { NeonVaultLogo, NeonVaultMark } from "./BrandLogo";
 import { useCasino } from "./CasinoProvider";
+import { GameIcon } from "./GameIcon";
 import { usePwa } from "./PwaInstallPrompt";
+
+interface ArenaNavItem {
+  readonly href: string;
+  readonly slug: "joker" | "durak" | "backgammon" | "chess";
+  readonly label: string;
+  readonly sub: string;
+  readonly pending: number;
+  readonly activePill: string;
+  readonly badgeBg: string;
+}
 
 export function Navbar() {
   const pathname = usePathname();
@@ -29,156 +41,451 @@ export function Navbar() {
     pendingJokerCount,
   } = useCasino();
 
-  const navLinkClass = (active: boolean) =>
-    `inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
-      active
-        ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30"
-        : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
-    }`;
+  const [arenasOpen, setArenasOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const arenasRef = useRef<HTMLDivElement | null>(null);
+  const profileRef = useRef<HTMLDivElement | null>(null);
+
+  // Close menus on route navigation
+  useEffect(() => {
+    void pathname;
+    setArenasOpen(false);
+    setProfileOpen(false);
+  }, [pathname]);
+
+  // Close popovers on outside click or Escape
+  useEffect(() => {
+    if (!arenasOpen && !profileOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (arenasOpen && arenasRef.current && !arenasRef.current.contains(target)) {
+        setArenasOpen(false);
+      }
+      if (profileOpen && profileRef.current && !profileRef.current.contains(target)) {
+        setProfileOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setArenasOpen(false);
+        setProfileOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [arenasOpen, profileOpen]);
+
+  const arenas: ArenaNavItem[] = [
+    {
+      href: "/chess",
+      slug: "chess",
+      label: t.common.chessShort,
+      sub: "8×8 FIDE • 1v1 & NPC",
+      pending: pendingChessCount,
+      activePill:
+        "bg-gradient-to-r from-amber-500/25 to-yellow-500/15 text-amber-200 ring-1 ring-amber-400/45 shadow-[0_0_18px_rgba(251,191,36,0.16)]",
+      badgeBg: "bg-amber-400 text-slate-950",
+    },
+    {
+      href: "/joker",
+      slug: "joker",
+      label: t.common.jokerShort,
+      sub: "4P Solo & 2v2 Pairs",
+      pending: pendingJokerCount,
+      activePill:
+        "bg-gradient-to-r from-purple-500/25 to-fuchsia-500/15 text-purple-200 ring-1 ring-purple-400/45 shadow-[0_0_18px_rgba(168,85,247,0.18)]",
+      badgeBg: "bg-purple-500 text-white",
+    },
+    {
+      href: "/durak",
+      slug: "durak",
+      label: t.common.durakShort,
+      sub: "36-Card • 1v1 & NPC",
+      pending: pendingDurakCount,
+      activePill:
+        "bg-gradient-to-r from-rose-500/25 to-pink-500/15 text-rose-200 ring-1 ring-rose-400/45 shadow-[0_0_18px_rgba(244,63,94,0.18)]",
+      badgeBg: "bg-rose-500 text-white",
+    },
+    {
+      href: "/backgammon",
+      slug: "backgammon",
+      label: t.common.backgammonShort,
+      sub: "Classic Board • 1v1 & NPC",
+      pending: pendingNoticeCount,
+      activePill:
+        "bg-gradient-to-r from-orange-500/25 to-amber-500/15 text-amber-200 ring-1 ring-amber-500/45 shadow-[0_0_18px_rgba(245,158,11,0.18)]",
+      badgeBg: "bg-amber-400 text-slate-950",
+    },
+  ];
+
+  const activeArena = arenas.find((a) => pathname === a.href) ?? null;
+  const totalArenaPending =
+    pendingChessCount + pendingJokerCount + pendingDurakCount + pendingNoticeCount;
+  const userInitial = (user?.username?.[0] ?? "P").toUpperCase();
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#0b1120]/90 backdrop-blur-md">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-4 sm:px-6 sm:py-3">
-        <div className="flex min-w-0 items-center gap-4 sm:gap-6">
-          <Link href="/" className="group flex shrink-0 items-center transition hover:opacity-95">
-            <span className="flex items-center gap-1.5 sm:hidden">
-              <NeonVaultMark className="h-8 w-8" />
-              <span className="text-xs font-black tracking-tight text-white">NV</span>
-            </span>
-            <span className="hidden sm:inline-flex">
-              <NeonVaultLogo size="md" />
-            </span>
+    <header className="sticky top-0 z-40 border-b border-white/[0.07] bg-[#070c18]/85 shadow-[0_8px_30px_rgba(0,0,0,0.45)] backdrop-blur-xl">
+      {/* Subtle luminous top edge */}
+      <div className="pointer-events-none h-[1.5px] w-full bg-gradient-to-r from-transparent via-emerald-400/60 to-transparent" />
+
+      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-5">
+        {/* LEFT: Brand Mark */}
+        <Link
+          href="/"
+          className="group flex shrink-0 items-center gap-2 transition hover:opacity-95"
+        >
+          <span className="flex items-center gap-1.5 sm:hidden">
+            <NeonVaultMark className="h-8 w-8 drop-shadow-[0_0_10px_rgba(16,185,129,0.4)]" />
+            <span className="text-xs font-black tracking-[0.14em] text-white">NV</span>
+          </span>
+          <span className="hidden sm:inline-flex xl:hidden">
+            <NeonVaultLogo size="sm" showSubtitle={false} />
+          </span>
+          <span className="hidden xl:inline-flex">
+            <NeonVaultLogo size="md" />
+          </span>
+        </Link>
+
+        {/* CENTER (Desktop lg+): Sleek Floating Frosted Glass Nav Dock */}
+        <nav
+          aria-label="Primary navigation"
+          className="hidden items-center gap-1 rounded-2xl border border-white/[0.08] bg-slate-900/70 p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] lg:flex"
+        >
+          <Link
+            href="/"
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+              pathname === "/"
+                ? "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/40 shadow-[0_0_16px_rgba(16,185,129,0.18)]"
+                : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
+            }`}
+          >
+            <svg
+              className="h-3.5 w-3.5 opacity-90"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="3" y="3" width="7" height="7" rx="1.5" />
+              <rect x="14" y="3" width="7" height="7" rx="1.5" />
+              <rect x="3" y="14" width="7" height="7" rx="1.5" />
+              <rect x="14" y="14" width="7" height="7" rx="1.5" />
+            </svg>
+            <span>{t.common.lobby}</span>
           </Link>
 
-          <nav className="hidden items-center gap-1.5 md:flex">
-            <Link href="/" className={navLinkClass(pathname === "/")}>
-              {t.common.lobby}
-            </Link>
-            <Link href="/joker" className={navLinkClass(pathname === "/joker")}>
-              <span>{t.common.jokerPvp}</span>
-              {pendingJokerCount > 0 ? (
-                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-purple-500 px-1 font-mono text-[10px] font-black text-white">
-                  {pendingJokerCount}
-                </span>
-              ) : (
-                <span className="rounded bg-purple-500/25 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-purple-300">
-                  {t.common.newBadge}
-                </span>
-              )}
-            </Link>
-            <Link href="/durak" className={navLinkClass(pathname === "/durak")}>
-              <span>{t.common.durakPvp}</span>
-              {pendingDurakCount > 0 ? (
-                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[10px] font-black text-white">
-                  {pendingDurakCount}
-                </span>
-              ) : (
-                <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-rose-300">
-                  {t.common.pvpBadge}
-                </span>
-              )}
-            </Link>
-            <Link href="/backgammon" className={navLinkClass(pathname === "/backgammon")}>
-              <span>{t.common.backgammonPvp}</span>
-              {pendingNoticeCount > 0 ? (
-                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 font-mono text-[10px] font-black text-slate-950">
-                  {pendingNoticeCount}
-                </span>
-              ) : (
-                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-300">
-                  {t.common.pvpBadge}
-                </span>
-              )}
-            </Link>
-            <Link href="/chess" className={navLinkClass(pathname === "/chess")}>
-              <span>{t.common.chessPvp}</span>
-              {pendingChessCount > 0 ? (
-                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 font-mono text-[10px] font-black text-slate-950">
-                  {pendingChessCount}
-                </span>
-              ) : (
-                <span className="rounded bg-amber-400/25 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-200">
-                  {t.common.newBadge}
-                </span>
-              )}
-            </Link>
-            <Link href="/account" className={navLinkClass(pathname === "/account")}>
-              <span className="xl:hidden">{t.common.walletShort}</span>
-              <span className="hidden xl:inline">{t.common.walletHistory}</span>
-            </Link>
-          </nav>
-        </div>
+          <span className="mx-0.5 h-4 w-px bg-white/10" aria-hidden="true" />
 
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          {faucetMessage && (
-            <span className="hidden rounded-lg border border-emerald-500/40 bg-emerald-950/60 px-2.5 py-1 text-xs font-semibold text-emerald-300 2xl:inline">
-              {faucetMessage}
-            </span>
-          )}
+          {arenas.map((arena) => {
+            const active = pathname === arena.href;
+            return (
+              <Link
+                key={arena.href}
+                href={arena.href}
+                className={`group inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold transition xl:px-3 ${
+                  active
+                    ? arena.activePill
+                    : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
+                }`}
+              >
+                <GameIcon
+                  slug={arena.slug}
+                  className="h-4 w-4 shrink-0 transition-transform group-hover:scale-110"
+                />
+                <span>{arena.label}</span>
+                {arena.pending > 0 && (
+                  <span
+                    className={`inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 font-mono text-[10px] font-black ${arena.badgeBg}`}
+                  >
+                    {arena.pending}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
+        </nav>
 
-          {/* Language Switcher (English / ქართული) */}
-          <button
-            type="button"
-            onClick={toggleLocale}
-            title={locale === "en" ? "გადართე ქართულზე" : "Switch to English"}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-900 px-2 py-1.5 text-[11px] font-black text-slate-200 transition hover:border-emerald-400/50 hover:bg-slate-800 sm:px-2.5 sm:text-xs"
+        {/* CENTER (Tablet md only): Compact Lobby + Interactive PvP Arenas Mega-Dropdown */}
+        <nav
+          aria-label="Tablet navigation"
+          className="hidden items-center gap-1 rounded-2xl border border-white/[0.08] bg-slate-900/70 p-1 md:flex lg:hidden"
+        >
+          <Link
+            href="/"
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+              pathname === "/"
+                ? "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/40"
+                : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
+            }`}
           >
-            <span>{locale === "en" ? "🇬🇪" : "🇬🇧"}</span>
-            <span>{locale === "en" ? "ქარ" : "EN"}</span>
-          </button>
+            {t.common.lobby}
+          </Link>
 
-          {/* Install PWA Trigger (Desktop) */}
-          {!isStandalone && (
+          <div ref={arenasRef} className="relative">
             <button
               type="button"
-              onClick={openInstallPrompt}
-              title={t.common.installApp}
-              className="hidden cursor-pointer items-center gap-1 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/20 xl:inline-flex"
+              onClick={() => setArenasOpen((v) => !v)}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                activeArena
+                  ? activeArena.activePill
+                  : "text-slate-200 hover:bg-white/[0.06] hover:text-white"
+              }`}
             >
-              <span>📲</span>
-              <span>{t.common.installShort}</span>
+              {activeArena && <GameIcon slug={activeArena.slug} className="h-4 w-4" />}
+              <span>{activeArena ? activeArena.label : t.common.arenas}</span>
+              {totalArenaPending > 0 && (
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 font-mono text-[10px] font-black text-slate-950">
+                  {totalArenaPending}
+                </span>
+              )}
+              <svg
+                className={`h-3.5 w-3.5 opacity-70 transition-transform ${arenasOpen ? "rotate-180" : ""}`}
+                viewBox="0 0 20 20"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path
+                  fillRule="evenodd"
+                  d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
+                  clipRule="evenodd"
+                />
+              </svg>
             </button>
+
+            {arenasOpen && (
+              <div className="absolute left-1/2 top-full z-50 mt-2.5 w-[340px] -translate-x-1/2 rounded-2xl border border-white/10 bg-[#0b1222]/95 p-2 shadow-2xl shadow-black/70 backdrop-blur-xl">
+                <div className="grid grid-cols-2 gap-1.5">
+                  {arenas.map((arena) => {
+                    const active = pathname === arena.href;
+                    return (
+                      <Link
+                        key={arena.href}
+                        href={arena.href}
+                        className={`flex items-center gap-2.5 rounded-xl p-2.5 transition ${
+                          active
+                            ? arena.activePill
+                            : "bg-white/[0.03] text-slate-200 hover:bg-white/[0.08]"
+                        }`}
+                      >
+                        <GameIcon slug={arena.slug} className="h-8 w-8 shrink-0" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="truncate text-xs font-black text-white">
+                              {arena.label}
+                            </span>
+                            {arena.pending > 0 && (
+                              <span
+                                className={`inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 font-mono text-[10px] font-black ${arena.badgeBg}`}
+                              >
+                                {arena.pending}
+                              </span>
+                            )}
+                          </div>
+                          <div className="truncate text-[10px] text-slate-400">{arena.sub}</div>
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </nav>
+
+        {/* RIGHT: Wallet Capsule, Compact Utility Capsule & Profile Popover */}
+        <div className="relative flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {/* Faucet toast floats cleanly below right controls without widening navbar */}
+          {faucetMessage && (
+            <div className="pointer-events-none absolute right-0 top-full mt-2 whitespace-nowrap rounded-xl border border-emerald-400/40 bg-emerald-950/95 px-3 py-1.5 text-xs font-bold text-emerald-200 shadow-xl backdrop-blur-md">
+              {faucetMessage}
+            </div>
           )}
 
+          {/* Unified Quick-Controls Capsule (Language + Sound) */}
+          <div className="hidden items-center rounded-xl border border-white/[0.08] bg-slate-900/75 p-0.5 sm:inline-flex">
+            <button
+              type="button"
+              onClick={toggleLocale}
+              title={locale === "en" ? "გადართე ქართულზე" : "Switch to English"}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-black text-slate-200 transition hover:bg-white/[0.08] hover:text-white"
+            >
+              <span>{locale === "en" ? "🇬🇪" : "🇬🇧"}</span>
+              <span>{locale === "en" ? "ქარ" : "EN"}</span>
+            </button>
+            <span className="h-3.5 w-px bg-white/10" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={toggleMuted}
+              title={muted ? t.common.unmuteTitle : t.common.muteTitle}
+              className="cursor-pointer rounded-lg px-2 py-1 text-xs text-slate-300 transition hover:bg-white/[0.08] hover:text-white"
+            >
+              {muted ? "🔇" : "🔊"}
+            </button>
+          </div>
+
           {loadingAuth ? (
-            <div className="h-9 w-24 animate-pulse rounded-xl bg-slate-800/80 sm:w-36" />
+            <div className="h-9 w-28 animate-pulse rounded-xl bg-slate-800/80 sm:w-36" />
           ) : user ? (
             <>
-              <div className="flex items-center overflow-hidden rounded-xl border border-slate-700/80 bg-slate-900/95">
-                <div className="px-2 py-1.5 font-mono text-xs font-bold text-emerald-400 sm:px-3 sm:text-sm">
-                  {formatMoney(balance)}
-                </div>
+              {/* Unified Wallet Pill (Clicking balance opens Wallet & History directly!) */}
+              <div className="flex items-center overflow-hidden rounded-xl border border-emerald-500/25 bg-slate-900/90 shadow-[0_0_20px_rgba(16,185,129,0.08)]">
+                <Link
+                  href="/account"
+                  title={t.common.walletHistory}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 font-mono text-xs font-extrabold transition sm:px-3 sm:text-[13px] ${
+                    pathname === "/account"
+                      ? "bg-emerald-500/15 text-emerald-300"
+                      : "text-emerald-400 hover:bg-white/[0.05] hover:text-emerald-300"
+                  }`}
+                >
+                  <span className="hidden h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399] sm:inline-block" />
+                  <span>{formatMoney(balance)}</span>
+                </Link>
                 <button
                   type="button"
                   onClick={() => void claimFaucet()}
-                  className="cursor-pointer bg-emerald-500 px-2 py-1.5 text-[11px] font-black text-slate-950 transition hover:bg-emerald-400 sm:px-3 sm:text-xs"
+                  className="cursor-pointer bg-gradient-to-r from-emerald-500 to-teal-400 px-2.5 py-1.5 text-[11px] font-black text-slate-950 transition hover:brightness-110 sm:px-3 sm:text-xs"
                 >
                   {t.common.faucetClaim}
                 </button>
               </div>
 
-              <Link
-                href="/account"
-                className="hidden items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 2xl:inline-flex"
-              >
-                <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                {user.username}
-              </Link>
+              {/* Sleek User Profile Popover Trigger */}
+              <div ref={profileRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setProfileOpen((v) => !v)}
+                  aria-expanded={profileOpen}
+                  aria-label="Account menu"
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-1.5 py-1 transition sm:px-2 ${
+                    profileOpen
+                      ? "border-emerald-400/50 bg-slate-800/90 text-white"
+                      : "border-white/[0.09] bg-slate-900/80 text-slate-200 hover:border-white/20 hover:bg-slate-800/80"
+                  }`}
+                >
+                  <span className="relative flex h-6 w-6 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-400 to-cyan-500 text-[11px] font-black text-slate-950 shadow-inner">
+                    {userInitial}
+                    <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-slate-950 bg-emerald-400" />
+                  </span>
+                  <span className="hidden max-w-[84px] truncate text-xs font-bold xl:inline">
+                    {user.username}
+                  </span>
+                  <svg
+                    className={`h-3.5 w-3.5 text-slate-400 transition-transform ${profileOpen ? "rotate-180" : ""}`}
+                    viewBox="0 0 20 20"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path
+                      fillRule="evenodd"
+                      d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
+                      clipRule="evenodd"
+                    />
+                  </svg>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => void logout()}
-                className="cursor-pointer rounded-xl border border-slate-800 px-2 py-1.5 text-[11px] font-semibold text-slate-400 hover:bg-slate-800 hover:text-white sm:px-2.5 sm:text-xs"
-              >
-                {t.common.logout}
-              </button>
+                {profileOpen && (
+                  <div className="absolute right-0 top-full z-50 mt-2 w-60 overflow-hidden rounded-2xl border border-white/10 bg-[#0b1222]/95 p-1.5 shadow-2xl shadow-black/75 backdrop-blur-xl">
+                    {/* User Identity Summary */}
+                    <div className="mb-1 rounded-xl bg-white/[0.04] px-3 py-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-black text-white">
+                          @{user.username}
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-emerald-300">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                          {t.common.online}
+                        </span>
+                      </div>
+                      <div className="mt-1 font-mono text-sm font-black text-emerald-400">
+                        {formatMoney(balance)}
+                      </div>
+                    </div>
+
+                    <Link
+                      href="/account"
+                      className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-bold text-slate-200 transition hover:bg-white/[0.07] hover:text-white"
+                    >
+                      <span className="flex items-center gap-2">
+                        <span>💳</span>
+                        <span>{t.common.walletHistory}</span>
+                      </span>
+                      <span className="text-slate-500">→</span>
+                    </Link>
+
+                    {/* Mobile quick controls (Language + Sound) */}
+                    <div className="my-1 grid grid-cols-2 gap-1 sm:hidden">
+                      <button
+                        type="button"
+                        onClick={toggleLocale}
+                        className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-white/[0.04] px-2.5 py-2 text-xs font-bold text-slate-200 hover:bg-white/[0.08]"
+                      >
+                        <span>{locale === "en" ? "🇬🇪" : "🇬🇧"}</span>
+                        <span>{locale === "en" ? "ქართული" : "English"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={toggleMuted}
+                        className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-white/[0.04] px-2.5 py-2 text-xs font-bold text-slate-200 hover:bg-white/[0.08]"
+                      >
+                        <span>{muted ? "🔇" : "🔊"}</span>
+                        <span>{muted ? t.common.soundOff : t.common.soundOn}</span>
+                      </button>
+                    </div>
+
+                    {!isStandalone && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileOpen(false);
+                          openInstallPrompt();
+                        }}
+                        className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/10"
+                      >
+                        <span>📲</span>
+                        <span>{t.common.installApp}</span>
+                      </button>
+                    )}
+
+                    <div className="my-1 h-px bg-white/[0.07]" />
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileOpen(false);
+                        void logout();
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-rose-300 transition hover:bg-rose-500/15 hover:text-rose-200"
+                    >
+                      <span>🚪</span>
+                      <span>{t.common.logout}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </>
           ) : (
             <>
+              {/* Mobile Language & Sound quick icons when signed out */}
+              <button
+                type="button"
+                onClick={toggleLocale}
+                title={locale === "en" ? "გადართე ქართულზე" : "Switch to English"}
+                className="inline-flex cursor-pointer items-center rounded-xl border border-white/[0.08] bg-slate-900/80 px-2 py-1.5 text-xs font-black text-slate-200 sm:hidden"
+              >
+                {locale === "en" ? "🇬🇪" : "🇬🇧"}
+              </button>
               <button
                 type="button"
                 onClick={() => void loginAsGuest()}
-                className="cursor-pointer rounded-xl bg-emerald-500 px-2.5 py-2 text-[11px] font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 sm:px-3.5 sm:text-xs"
+                className="cursor-pointer rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 px-3 py-1.5 text-[11px] font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:brightness-110 sm:px-3.5 sm:py-2 sm:text-xs"
               >
                 <span className="sm:hidden">{t.common.instantPlayShort}</span>
                 <span className="hidden sm:inline">{t.common.instantPlay}</span>
@@ -186,74 +493,65 @@ export function Navbar() {
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
-                className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-[11px] font-bold text-white transition hover:bg-slate-800 sm:px-3.5 sm:text-xs"
+                className="cursor-pointer rounded-xl border border-white/10 bg-slate-900/80 px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-slate-800 sm:px-3.5 sm:py-2 sm:text-xs"
               >
                 {t.common.signIn}
               </button>
             </>
           )}
-
-          <button
-            type="button"
-            onClick={toggleMuted}
-            title={muted ? t.common.unmuteTitle : t.common.muteTitle}
-            className="cursor-pointer rounded-xl border border-slate-700/80 bg-slate-900 px-2 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800 sm:px-2.5"
-          >
-            {muted ? "🔇" : "🔊"}
-          </button>
         </div>
       </div>
 
-      {/* Compact mobile navigation */}
-      <nav className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-800/60 px-3 py-2 md:hidden">
-        <Link href="/" className={navLinkClass(pathname === "/")}>
-          {t.common.lobby}
+      {/* MOBILE (< md): Sleek Scroll-Hidden Glass Arena Dock */}
+      <nav
+        aria-label="Mobile navigation"
+        className="flex items-center gap-1.5 overflow-x-auto border-t border-white/[0.05] bg-[#060a14]/70 px-3 py-1.5 [scrollbar-width:none] md:hidden [&::-webkit-scrollbar]:hidden"
+      >
+        <Link
+          href="/"
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
+            pathname === "/"
+              ? "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/40"
+              : "bg-white/[0.03] text-slate-300 hover:text-white"
+          }`}
+        >
+          <span>{t.common.lobby}</span>
         </Link>
-        <Link href="/joker" className={navLinkClass(pathname === "/joker")}>
-          <span>{t.common.jokerPvp}</span>
-          {pendingJokerCount > 0 && (
-            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-purple-500 px-1 font-mono text-[10px] font-black text-white">
-              {pendingJokerCount}
-            </span>
-          )}
+
+        {arenas.map((arena) => {
+          const active = pathname === arena.href;
+          return (
+            <Link
+              key={arena.href}
+              href={arena.href}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
+                active ? arena.activePill : "bg-white/[0.03] text-slate-300 hover:text-white"
+              }`}
+            >
+              <GameIcon slug={arena.slug} className="h-4 w-4 shrink-0" />
+              <span>{arena.label}</span>
+              {arena.pending > 0 && (
+                <span
+                  className={`inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 font-mono text-[10px] font-black ${arena.badgeBg}`}
+                >
+                  {arena.pending}
+                </span>
+              )}
+            </Link>
+          );
+        })}
+
+        <Link
+          href="/account"
+          className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
+            pathname === "/account"
+              ? "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/40"
+              : "bg-white/[0.03] text-slate-300 hover:text-white"
+          }`}
+        >
+          <span>💳</span>
+          <span>{t.common.walletShort}</span>
         </Link>
-        <Link href="/durak" className={navLinkClass(pathname === "/durak")}>
-          <span>{t.common.durakPvp}</span>
-          {pendingDurakCount > 0 && (
-            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[10px] font-black text-white">
-              {pendingDurakCount}
-            </span>
-          )}
-        </Link>
-        <Link href="/backgammon" className={navLinkClass(pathname === "/backgammon")}>
-          <span>{t.common.backgammonPvp}</span>
-          {pendingNoticeCount > 0 && (
-            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 font-mono text-[10px] font-black text-slate-950">
-              {pendingNoticeCount}
-            </span>
-          )}
-        </Link>
-        <Link href="/chess" className={navLinkClass(pathname === "/chess")}>
-          <span>{t.common.chessPvp}</span>
-          {pendingChessCount > 0 && (
-            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 font-mono text-[10px] font-black text-slate-950">
-              {pendingChessCount}
-            </span>
-          )}
-        </Link>
-        <Link href="/account" className={navLinkClass(pathname === "/account")}>
-          {t.common.walletShort}
-        </Link>
-        {!isStandalone && (
-          <button
-            type="button"
-            onClick={openInstallPrompt}
-            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-bold text-emerald-300"
-          >
-            <span>📲</span>
-            <span>{t.common.installShort}</span>
-          </button>
-        )}
       </nav>
     </header>
   );
