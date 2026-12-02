@@ -174,6 +174,46 @@ export function DurakArena() {
     });
   }, [subscribeRealtime, loadSocialAndMatches, loadLeaderboard, refreshUser]);
 
+  // Resilient sync fallback while inside an active match (prevents stale state if mobile Safari sleeps WS)
+  const liveMatchId =
+    activeMatch && (activeMatch.status === "playing" || activeMatch.status === "negotiating")
+      ? activeMatch.id
+      : null;
+  useEffect(() => {
+    if (!user || !liveMatchId) return;
+    let cancelled = false;
+    const syncNow = async () => {
+      try {
+        const res = await durakApi.getMatch(liveMatchId);
+        if (!cancelled && activeMatchIdRef.current === liveMatchId) {
+          setActiveMatch((prev) => {
+            if (
+              prev &&
+              prev.status === res.match.status &&
+              prev.view?.turnNumber === res.match.view?.turnNumber &&
+              prev.updatedAt === res.match.updatedAt
+            ) {
+              return prev;
+            }
+            return res.match;
+          });
+        }
+      } catch {
+        // ignore transient network glitches
+      }
+    };
+    const interval = window.setInterval(() => void syncNow(), 3500);
+    const onVis = () => {
+      if (document.visibilityState === "visible") void syncNow();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [user, liveMatchId]);
+
   // Live friend search debounce
   useEffect(() => {
     if (!user || searchQuery.trim().length < 2) {
@@ -822,6 +862,51 @@ export function DurakArena() {
             {/* PHASE 3 & 4: LIVE DURAK TABLE + GAME OVER OVERLAY */}
             {(activeMatch.status === "playing" || activeMatch.status === "game_over") && view && (
               <div className="relative space-y-3">
+                {/* Prominent Always-Visible Turn & Optional Throw-In Banner (Above Table — Zero Scroll!) */}
+                {activeMatch.status === "playing" && view.phase === "taking" && (
+                  <div
+                    className={`flex flex-col gap-2.5 rounded-2xl border px-4 py-3 shadow-lg sm:flex-row sm:items-center sm:justify-between ${
+                      view.legalActions.canPass
+                        ? "border-emerald-400/60 bg-emerald-950/60 shadow-emerald-500/15"
+                        : "border-amber-400/50 bg-amber-950/40"
+                    }`}
+                  >
+                    <div className="text-xs font-bold text-white">
+                      {view.legalActions.canPass
+                        ? `🃏 ${formatTemplate(t.durak.takingBannerAttacker, { name: opp.username })}`
+                        : `⏳ ${formatTemplate(t.durak.takingBannerDefender, { name: opp.username })}`}
+                    </div>
+                    {view.legalActions.canPass && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleDurakAction({ type: "pass" })}
+                        className="min-h-[44px] shrink-0 cursor-pointer rounded-xl bg-emerald-400 px-4 py-2 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/30 transition hover:bg-emerald-300 active:scale-[0.98] disabled:opacity-50"
+                      >
+                        {t.durak.doneThrowingIn}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {activeMatch.status === "playing" &&
+                  view.phase === "bout" &&
+                  view.legalActions.canPass && (
+                    <div className="flex flex-col gap-2.5 rounded-2xl border border-emerald-400/50 bg-emerald-950/45 px-4 py-3 shadow-lg sm:flex-row sm:items-center sm:justify-between">
+                      <div className="text-xs font-bold text-emerald-100">
+                        ✓ {formatTemplate(t.durak.bitaBannerAttacker, { name: opp.username })}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleDurakAction({ type: "pass" })}
+                        className="min-h-[44px] shrink-0 cursor-pointer rounded-xl bg-emerald-400 px-4 py-2 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-300 active:scale-[0.98] disabled:opacity-50"
+                      >
+                        {t.durak.endBoutBita}
+                      </button>
+                    </div>
+                  )}
+
                 {/* PixiJS 60fps Durak Card Table */}
                 <div className="relative">
                   <DurakBoardCanvas

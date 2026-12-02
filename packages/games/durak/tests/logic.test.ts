@@ -144,6 +144,54 @@ describe("Durak PvP Engine (36-Card Podkidnoy & Perevodnoy)", () => {
     expect(s.attacker).toBe("p1");
   });
 
+  it("keeps extra throw-in optional when defender takes so attacker can save another Ace for next bout", () => {
+    const state: DurakGameState = {
+      variant: "podkidnoy",
+      deck: [card("7", "hearts"), card("8", "diamonds")],
+      trumpSuit: "hearts",
+      trumpCard: card("8", "diamonds"),
+      hands: {
+        p1: [card("A", "spades"), card("A", "clubs"), card("9", "diamonds")],
+        p2: [card("6", "spades"), card("7", "clubs"), card("8", "spades")],
+      },
+      table: [],
+      discardCount: 0,
+      attacker: "p1",
+      defender: "p2",
+      phase: "bout",
+      maxAttacksForBout: 3,
+      boutNumber: 1,
+      turnNumber: 1,
+      winnerSeat: null,
+      isDraw: false,
+      winReason: null,
+      lastEvent: "",
+    };
+
+    // p1 plays A♠ while holding A♣
+    let s = applyDurakAction(state, "p1", { type: "attack", cardId: "A_spades" });
+    // p2 cannot beat A♠ and chooses to take
+    s = applyDurakAction(s, "p2", { type: "take" });
+    expect(s.phase).toBe("taking");
+
+    // Throwing in A♣ is strictly OPTIONAL: p1 can pass immediately to keep A♣
+    const p1Legal = getLegalActionsForSeat(s, "p1");
+    expect(p1Legal.canAttackCardIds).toEqual(["A_clubs"]);
+    expect(p1Legal.canPass).toBe(true);
+
+    // p1 chooses NOT to give A♣ (clicks Pass / Let Opponent Take)
+    s = applyDurakAction(s, "p1", { type: "pass" });
+    expect(s.phase).toBe("bout");
+    expect(s.table).toHaveLength(0);
+    // p2 picked up ONLY A♠ (not A♣!)
+    expect(s.hands.p2.some((c) => c.id === "A_spades")).toBe(true);
+    expect(s.hands.p2.some((c) => c.id === "A_clubs")).toBe(false);
+    // p1 STILL holds A♣ for the next round!
+    expect(s.hands.p1.some((c) => c.id === "A_clubs")).toBe(true);
+    // Same attacker keeps attacking!
+    expect(s.attacker).toBe("p1");
+  });
+
   it("supports Perevodnoy (Transfer) swapping attacker and defender", () => {
     const state: DurakGameState = {
       variant: "perevodnoy",

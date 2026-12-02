@@ -370,7 +370,13 @@ export const DICTIONARY = {
       defender: "DEFENDER",
       trump: "Trump",
       endBoutBita: "✓ End Bout (Bita)",
-      doneThrowingIn: "✓ Done Throwing In (Let Take)",
+      doneThrowingIn: "✓ Let Opponent Take (Keep Cards)",
+      takingBannerAttacker:
+        "{name} is picking up — throwing in matching cards is optional. Keep your cards anytime:",
+      takingBannerDefender:
+        "Picking up cards — waiting for {name} to optionally throw in or let you take...",
+      bitaBannerAttacker:
+        "{name} beat your cards — throw in matching ranks (optional) or finish the bout:",
       takeCards: "📥 Take Cards",
       victory: "VICTORY!",
       draw: "DRAW!",
@@ -784,7 +790,11 @@ export const DICTIONARY = {
       defender: "დამცველი",
       trump: "კოზირი",
       endBoutBita: "✓ ბიტა (დასრულება)",
-      doneThrowingIn: "✓ ჩაგდება დავასრულე",
+      doneThrowingIn: "✓ აიღოს (არ ვუგდებ)",
+      takingBannerAttacker:
+        "{name} იღებს კარტებს — დამატება სურვილისამებრ. შეგიძლია შეინახო შენი კარტები:",
+      takingBannerDefender: "იღებ ბანქოს — ველოდებით {name}-ს (დაამატებს თუ აგაღებინებს)...",
+      bitaBannerAttacker: "{name}-მა გაჭრა — ჩაგდება სურვილისამებრ ან დაასრულე ხელი ბიტათი:",
       takeCards: "📥 ბანქოს აღება",
       victory: "გამარჯვება!",
       draw: "ფრე!",

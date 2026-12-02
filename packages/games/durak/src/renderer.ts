@@ -604,7 +604,7 @@ export async function mountDurakRenderer(
       }
     }
 
-    // 6. On-board Perevodnoy Transfer button when selected card can transfer
+    // 6. On-board Action Buttons (Perevodnoy Transfer OR Optional Throw-In / Bita)
     if (selectedCardId && canAct && legal.canTransferCardIds.includes(selectedCardId)) {
       const btnW = 178;
       const btnH = 32;
@@ -638,6 +638,73 @@ export async function mountDurakRenderer(
         options.onAction?.({ type: "transfer", cardId: transferId });
       });
       hudLayer.addChild(btn);
+    } else if (canAct && legal.canPass) {
+      const isTaking = v.phase === "taking";
+      const btnLabel = isTaking
+        ? compact
+          ? "✓ LET TAKE (KEEP CARDS)"
+          : "✓ LET OPPONENT TAKE (KEEP MY CARDS)"
+        : "✓ END BOUT (BITA)";
+      const label = new Text({
+        text: btnLabel,
+        style: new TextStyle({
+          fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
+          fontSize: compact ? 10.5 : 11.5,
+          fontWeight: "900",
+          fill: 0x052e16,
+        }),
+      });
+      label.anchor.set(0.5);
+      const btnW = Math.max(compact ? 186 : 244, label.width + 28);
+      const btnH = 34;
+      const btn = new Container();
+      const bg = drawRoundedPanel({
+        width: btnW,
+        height: btnH,
+        radius: 11,
+        fill: 0x10b981,
+        stroke: 0x6ee7b7,
+        strokeWidth: 2,
+      });
+      label.position.set(btnW / 2, btnH / 2);
+      btn.addChild(bg, label);
+      btn.position.set(W / 2 - btnW / 2, H - handCardH - 66);
+      btn.eventMode = "static";
+      btn.cursor = "pointer";
+      btn.on("pointertap", () => {
+        selectedCardId = null;
+        sound.click();
+        options.onAction?.({ type: "pass" });
+      });
+      hudLayer.addChild(btn);
+    } else if (v.phase === "taking" && v.defender === v.mySeat) {
+      const waitTxt = new Text({
+        text: compact
+          ? "TAKING — WAITING FOR OPPONENT..."
+          : "PICKING UP — WAITING FOR OPPONENT TO PASS OR THROW IN...",
+        style: new TextStyle({
+          fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
+          fontSize: compact ? 9.5 : 10.5,
+          fontWeight: "800",
+          fill: 0xfde68a,
+        }),
+      });
+      waitTxt.anchor.set(0.5);
+      const pillW = waitTxt.width + 24;
+      const pillH = 26;
+      const pill = new Container();
+      const bg = drawRoundedPanel({
+        width: pillW,
+        height: pillH,
+        radius: 9,
+        fill: 0x1e293b,
+        stroke: 0xf59e0b,
+        strokeWidth: 1.4,
+      });
+      waitTxt.position.set(pillW / 2, pillH / 2);
+      pill.addChild(bg, waitTxt);
+      pill.position.set(W / 2 - pillW / 2, H - handCardH - 60);
+      hudLayer.addChild(pill);
     }
 
     // 7. Bottom Zone: Player's Interactive Fanned Hand
