@@ -45,8 +45,36 @@ export function Navbar() {
 
   const [arenasOpen, setArenasOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [balanceDelta, setBalanceDelta] = useState<number | null>(null);
   const arenasRef = useRef<HTMLDivElement | null>(null);
   const profileRef = useRef<HTMLDivElement | null>(null);
+  const prevBalanceRef = useRef<{ userId: string | null; value: number }>({
+    userId: null,
+    value: 0,
+  });
+
+  // Live win/bet balance pulse & delta feedback in the Navbar wallet pill
+  useEffect(() => {
+    const uid = user?.id ?? null;
+    if (!uid) {
+      prevBalanceRef.current = { userId: null, value: 0 };
+      setBalanceDelta(null);
+      return;
+    }
+    if (prevBalanceRef.current.userId !== uid) {
+      prevBalanceRef.current = { userId: uid, value: balance };
+      return;
+    }
+    const diff = balance - prevBalanceRef.current.value;
+    prevBalanceRef.current = { userId: uid, value: balance };
+    if (diff === 0) return;
+
+    setBalanceDelta(diff);
+    const timer = window.setTimeout(() => {
+      setBalanceDelta((cur) => (cur === diff ? null : cur));
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, [balance, user?.id]);
 
   // Close menus on route navigation
   useEffect(() => {
@@ -362,26 +390,42 @@ export function Navbar() {
           ) : user ? (
             <>
               {/* Unified Wallet Pill (Clicking balance opens Wallet & History directly!) */}
-              <div className="flex items-center overflow-hidden rounded-xl border border-emerald-500/25 bg-slate-900/90 shadow-[0_0_20px_rgba(16,185,129,0.08)]">
-                <Link
-                  href="/account"
-                  title={t.common.walletHistory}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 font-mono text-xs font-extrabold transition sm:px-3 sm:text-[13px] ${
-                    pathname === "/account"
-                      ? "bg-emerald-500/15 text-emerald-300"
-                      : "text-emerald-400 hover:bg-white/[0.05] hover:text-emerald-300"
+              <div className="relative">
+                <div
+                  className={`flex items-center overflow-hidden rounded-xl border bg-slate-900/90 transition-all duration-300 ${
+                    balanceDelta !== null && balanceDelta > 0
+                      ? "border-emerald-400 shadow-[0_0_24px_rgba(52,211,153,0.45)]"
+                      : "border-emerald-500/25 shadow-[0_0_20px_rgba(16,185,129,0.08)]"
                   }`}
                 >
-                  <span className="hidden h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399] sm:inline-block" />
-                  <span>{formatMoney(balance)}</span>
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => void claimFaucet()}
-                  className="cursor-pointer bg-gradient-to-r from-emerald-500 to-teal-400 px-2.5 py-1.5 text-[11px] font-black text-slate-950 transition hover:brightness-110 sm:px-3 sm:text-xs"
-                >
-                  {t.common.faucetClaim}
-                </button>
+                  <Link
+                    href="/account"
+                    title={t.common.walletHistory}
+                    className={`flex items-center gap-1.5 px-2.5 py-1.5 font-mono text-xs font-extrabold transition sm:px-3 sm:text-[13px] ${
+                      pathname === "/account"
+                        ? "bg-emerald-500/15 text-emerald-300"
+                        : balanceDelta !== null && balanceDelta > 0
+                          ? "bg-emerald-500/20 text-emerald-200"
+                          : "text-emerald-400 hover:bg-white/[0.05] hover:text-emerald-300"
+                    }`}
+                  >
+                    <span className="hidden h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399] sm:inline-block" />
+                    <span>{formatMoney(balance)}</span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => void claimFaucet()}
+                    className="cursor-pointer bg-gradient-to-r from-emerald-500 to-teal-400 px-2.5 py-1.5 text-[11px] font-black text-slate-950 transition hover:brightness-110 sm:px-3 sm:text-xs"
+                  >
+                    {t.common.faucetClaim}
+                  </button>
+                </div>
+
+                {balanceDelta !== null && balanceDelta > 0 && (
+                  <span className="nv-fade-slide pointer-events-none absolute -bottom-6 left-1 z-50 rounded-full border border-emerald-400/50 bg-emerald-950/95 px-2 py-0.5 font-mono text-[10px] font-black text-emerald-300 shadow-lg">
+                    +{formatMoney(balanceDelta)}
+                  </span>
+                )}
               </div>
 
               {/* Sleek User Profile Popover Trigger */}

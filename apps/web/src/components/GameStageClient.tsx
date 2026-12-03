@@ -114,7 +114,16 @@ const QUICK_PVP_LINKS = [
 ] as const;
 
 export function GameStageClient({ game }: { game: CatalogGame }) {
-  const { user, balance, transport, muted, loginAsGuest, setAuthModalOpen } = useCasino();
+  const {
+    user,
+    balance,
+    transport,
+    muted,
+    loginAsGuest,
+    setAuthModalOpen,
+    commitRoundPayout,
+    flushPendingPayouts,
+  } = useCasino();
   const { locale, t, gameInfo } = useI18n();
   const [sessionBets, setSessionBets] = useState<RoundOutcome[]>([]);
   const [showGuide, setShowGuide] = useState(false);
@@ -127,12 +136,16 @@ export function GameStageClient({ game }: { game: CatalogGame }) {
   const currentGame = gameInfo(game.slug, game.name, game.tagline);
   const { isFullscreen, toggleFullscreen } = useFullscreenMode();
 
-  // Reset session stats when navigating to a different game
+  // Reset session stats when navigating to a different game & flush any held win payouts on switch/unmount
   useEffect(() => {
     void game.slug;
+    flushPendingPayouts();
     setSessionBets([]);
     setShowGuide(false);
-  }, [game.slug]);
+    return () => {
+      flushPendingPayouts();
+    };
+  }, [game.slug, flushPendingPayouts]);
 
   useEffect(() => {
     const root = stageWrapRef.current;
@@ -161,11 +174,15 @@ export function GameStageClient({ game }: { game: CatalogGame }) {
     return () => observer.disconnect();
   }, [locale]);
 
-  const handleRound = useCallback((round: RoundOutcome) => {
-    if (round.status !== "active") {
-      setSessionBets((prev) => [round, ...prev].slice(0, 20));
-    }
-  }, []);
+  const handleRound = useCallback(
+    (round: RoundOutcome) => {
+      commitRoundPayout(round.roundId);
+      if (round.status !== "active") {
+        setSessionBets((prev) => [round, ...prev].slice(0, 20));
+      }
+    },
+    [commitRoundPayout],
+  );
 
   const categoryLabel =
     game.category === "originals"

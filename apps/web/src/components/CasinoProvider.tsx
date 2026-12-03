@@ -114,6 +114,8 @@ interface CasinoContextValue {
   logout: () => Promise<void>;
   claimFaucet: () => Promise<void>;
   setBalance: (balance: MinorUnits) => void;
+  commitRoundPayout: (roundId: string) => void;
+  flushPendingPayouts: () => void;
   setSession: (user: AuthUser, balance: MinorUnits, token?: string | null) => void;
 }
 
@@ -122,7 +124,39 @@ const CasinoContext = createContext<CasinoContextValue | null>(null);
 export function CasinoProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [wsToken, setWsToken] = useState<string | null>(null);
-  const [balance, setBalance] = useState<MinorUnits>(0);
+  const [balance, setBalanceState] = useState<MinorUnits>(0);
+  const serverBalanceRef = useRef<MinorUnits>(0);
+  const pendingPayoutsRef = useRef<Map<string, MinorUnits>>(new Map());
+
+  const syncDisplayedBalance = useCallback(() => {
+    let held = 0;
+    for (const amt of pendingPayoutsRef.current.values()) {
+      held += amt;
+    }
+    setBalanceState(Math.max(0, serverBalanceRef.current - held));
+  }, []);
+
+  const setBalance = useCallback((next: MinorUnits) => {
+    pendingPayoutsRef.current.clear();
+    serverBalanceRef.current = next;
+    setBalanceState(next);
+  }, []);
+
+  const commitRoundPayout = useCallback(
+    (roundId: string) => {
+      if (pendingPayoutsRef.current.delete(roundId)) {
+        syncDisplayedBalance();
+      }
+    },
+    [syncDisplayedBalance],
+  );
+
+  const flushPendingPayouts = useCallback(() => {
+    if (pendingPayoutsRef.current.size > 0) {
+      pendingPayoutsRef.current.clear();
+      setBalanceState(serverBalanceRef.current);
+    }
+  }, []);
   const [loadingAuth, setLoadingAuth] = useState(true);
   const [muted, setMuted] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -207,7 +241,7 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoadingAuth(false);
     }
-  }, []);
+  }, [setBalance]);
 
   useEffect(() => {
     void refreshUser();
@@ -328,7 +362,7 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       ws?.close();
     };
-  }, [user, wsToken, refreshPendingCounts]);
+  }, [user, wsToken, refreshPendingCounts, setBalance]);
 
   const setSession = useCallback(
     (nextUser: AuthUser, nextBalance: MinorUnits, token?: string | null) => {
@@ -337,7 +371,7 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
       if (token !== undefined) setWsToken(token);
       setAuthModalOpen(false);
     },
-    [],
+    [setBalance],
   );
 
   const loginAsGuest = useCallback(async () => {
@@ -350,7 +384,7 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setWsToken(null);
     setBalance(0);
-  }, []);
+  }, [setBalance]);
 
   const claimFaucet = useCallback(async () => {
     if (!user) {
@@ -366,15 +400,27 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
       setFaucetMessage(err instanceof Error ? err.message : "Faucet unavailable");
       window.setTimeout(() => setFaucetMessage(null), 3200);
     }
-  }, [user, loginAsGuest]);
+  }, [user, loginAsGuest, setBalance]);
 
   const transport = useMemo(
     () =>
       new ApiCasinoTransport({
         onBalanceChange: (next) => setBalance(next),
+        onRoundBalance: ({ roundId, status, payout, balance: nextServerBalance }) => {
+          serverBalanceRef.current = nextServerBalance;
+          if (status !== "active" && payout > 0) {
+            // Hold the win payout until the game's spin/drop/flight/reveal animation finishes so
+            // the Navbar shows wager deduction on bet and credits the win LIVE at the moment of win!
+            pendingPayoutsRef.current.set(roundId, payout);
+            syncDisplayedBalance();
+          } else {
+            pendingPayoutsRef.current.delete(roundId);
+            syncDisplayedBalance();
+          }
+        },
         onUnauthorized: () => setAuthModalOpen(true),
       }),
-    [],
+    [setBalance, syncDisplayedBalance],
   );
 
   const toggleMuted = useCallback(() => setMuted((m) => !m), []);
@@ -424,6 +470,8 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
     logout,
     claimFaucet,
     setBalance,
+    commitRoundPayout,
+    flushPendingPayouts,
     setSession,
   };
 

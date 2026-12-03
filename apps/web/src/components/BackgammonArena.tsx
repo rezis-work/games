@@ -54,6 +54,7 @@ export function BackgammonArena() {
     loginAsGuest,
     setAuthModalOpen,
     setBalance,
+    refreshUser,
     subscribeRealtime,
     refreshPendingCounts,
   } = useCasino();
@@ -205,6 +206,7 @@ export function BackgammonArena() {
           });
           setCustomStakeDollars((m.wager / 100).toFixed(0));
           if (m.status === "finished") {
+            void refreshUser();
             void backgammonApi.leaderboard().then((r) => setLeaderboard(r.leaderboard));
           }
           if (m.status === "closed") {
@@ -232,7 +234,15 @@ export function BackgammonArena() {
         }
       }
     });
-  }, [subscribeRealtime, loadHubData, loadPlayersSearch, tab, searchQuery, showNotice]);
+  }, [
+    subscribeRealtime,
+    loadHubData,
+    loadPlayersSearch,
+    tab,
+    searchQuery,
+    showNotice,
+    refreshUser,
+  ]);
 
   // Light fallback polling while inside a live human PvP room (keeps state synced even across flaky networks)
   useEffect(() => {
@@ -563,6 +573,7 @@ export function BackgammonArena() {
       setActiveMatch(res.match);
       if (res.balance !== undefined) setBalance(res.balance);
       if (res.match.status === "finished") {
+        void refreshUser();
         void backgammonApi.leaderboard().then((r) => setLeaderboard(r.leaderboard));
       }
     } catch (err) {
@@ -579,6 +590,7 @@ export function BackgammonArena() {
     try {
       const res = await backgammonApi.forfeit(activeMatch.id);
       setActiveMatch(res.match);
+      void refreshUser();
       void backgammonApi.leaderboard().then((r) => setLeaderboard(r.leaderboard));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to resign match");

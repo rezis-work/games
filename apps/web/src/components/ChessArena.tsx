@@ -112,6 +112,7 @@ export function ChessArena() {
     loginAsGuest,
     setAuthModalOpen,
     setBalance,
+    refreshUser,
     subscribeRealtime,
     refreshPendingCounts,
   } = useCasino();
@@ -269,6 +270,7 @@ export function ChessArena() {
           setOptimisticBoard(null);
           setCustomStakeDollars((m.wager / 100).toFixed(0));
           if (m.status === "finished") {
+            void refreshUser();
             void chessApi.leaderboard().then((r) => setLeaderboard(r.leaderboard));
           }
           if (m.status === "closed") {
@@ -296,7 +298,15 @@ export function ChessArena() {
         }
       }
     });
-  }, [subscribeRealtime, loadHubData, loadPlayersSearch, tab, searchQuery, showNotice]);
+  }, [
+    subscribeRealtime,
+    loadHubData,
+    loadPlayersSearch,
+    tab,
+    searchQuery,
+    showNotice,
+    refreshUser,
+  ]);
 
   // Fallback polling for human PvP rooms
   useEffect(() => {
@@ -561,6 +571,7 @@ export function ChessArena() {
           setOptimisticBoard(null);
           setActiveMatch(res.match);
           if (res.match.status === "finished") {
+            void refreshUser();
             void chessApi.leaderboard().then((r) => setLeaderboard(r.leaderboard));
           }
           setBusy(false);
@@ -571,7 +582,7 @@ export function ChessArena() {
         setBusy(false);
       }
     },
-    [activeMatch, busy],
+    [activeMatch, busy, refreshUser],
   );
 
   const handleBoardMove = useCallback(
@@ -594,6 +605,7 @@ export function ChessArena() {
       const res = await chessApi.forfeit(activeMatch.id);
       setOptimisticBoard(null);
       setActiveMatch(res.match);
+      void refreshUser();
       void chessApi.leaderboard().then((r) => setLeaderboard(r.leaderboard));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to resign");

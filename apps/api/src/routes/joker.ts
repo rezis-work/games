@@ -429,6 +429,7 @@ function runPendingBotTurns(row: JokerMatchRow, initialState: JokerGameState): J
 /** Atomically escrow stakes from >=2 human players (or free $0 practice when 1 human + 3 bots) and start a new game. */
 async function startOrRestartJokerGame(
   db: CasinoDatabase,
+  hub: LiveBetHub,
   matchRow: JokerMatchRow,
   initialDealer: JokerSeat,
 ): Promise<JokerMatchRow> {
@@ -446,6 +447,8 @@ async function startOrRestartJokerGame(
     (matchRow.doublePassBonus === 50 ? 50 : 100) as JokerDoublePassBonus,
   );
   nextState = runPendingBotTurns(matchRow, nextState);
+
+  const updatedBalances: Array<{ userId: string; balance: number }> = [];
 
   const updated = await db.transaction(async (tx) => {
     let escrowPot = 0;
@@ -481,6 +484,7 @@ async function startOrRestartJokerGame(
           amount: -matchRow.wager,
           balanceAfter: newBal,
         });
+        updatedBalances.push({ userId: uid, balance: newBal });
       }
 
       escrowPot = matchRow.wager * sortedIds.length;
@@ -512,6 +516,10 @@ async function startOrRestartJokerGame(
 
     return saved!;
   });
+
+  for (const item of updatedBalances) {
+    hub.sendToUser(item.userId, { type: "wallet:update", balance: item.balance });
+  }
 
   return updated;
 }
@@ -587,6 +595,8 @@ async function settleCompletedJokerMatch(
     if (s.userId) await ensureJokerStatsRow(db, s.userId);
   }
 
+  const settledBalances: Array<{ userId: string; balance: number }> = [];
+
   const updatedRow = await db.transaction(async (tx) => {
     const payoutByUser = new Map<string, number>();
 
@@ -622,6 +632,7 @@ async function settleCompletedJokerMatch(
             amount: amt,
             balanceAfter: newBal,
           });
+          settledBalances.push({ userId: uid, balance: newBal });
         }
       }
     }
@@ -719,6 +730,10 @@ async function settleCompletedJokerMatch(
 
     return saved!;
   });
+
+  for (const item of settledBalances) {
+    hub.sendToUser(item.userId, { type: "wallet:update", balance: item.balance });
+  }
 
   // Publish live win ticker event for paid multi-human matches
   if (escrowPot > 0 && potWinnerSeats.length === 1 && potWinnerSeats[0]?.userId) {
@@ -1269,7 +1284,7 @@ export function registerJokerRoutes(
     let finalRow = withReady!;
     if (allFilled && allHumansReady) {
       try {
-        finalRow = await startOrRestartJokerGame(db, withReady!, 0);
+        finalRow = await startOrRestartJokerGame(db, hub, withReady!, 0);
       } catch (err) {
         return reply
           .code(400)
@@ -1463,7 +1478,7 @@ export function registerJokerRoutes(
     if (allHumansRematch) {
       const nextDealer = (withVote!.gamesPlayed % 4) as JokerSeat;
       try {
-        finalRow = await startOrRestartJokerGame(db, withVote!, nextDealer);
+        finalRow = await startOrRestartJokerGame(db, hub, withVote!, nextDealer);
       } catch (err) {
         return reply
           .code(400)

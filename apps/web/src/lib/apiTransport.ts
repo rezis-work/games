@@ -111,15 +111,25 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   return data;
 }
 
+export interface RoundBalanceUpdate {
+  readonly roundId: string;
+  readonly status: RoundOutcome["status"];
+  readonly payout: MinorUnits;
+  readonly balance: MinorUnits;
+}
+
 export class ApiCasinoTransport implements GameTransport {
   private readonly onBalanceChange?: (balance: MinorUnits) => void;
+  private readonly onRoundBalance?: (update: RoundBalanceUpdate) => void;
   private readonly onUnauthorized?: () => void;
 
   constructor(callbacks?: {
     onBalanceChange?: (balance: MinorUnits) => void;
+    onRoundBalance?: (update: RoundBalanceUpdate) => void;
     onUnauthorized?: () => void;
   }) {
     this.onBalanceChange = callbacks?.onBalanceChange;
+    this.onRoundBalance = callbacks?.onRoundBalance;
     this.onUnauthorized = callbacks?.onUnauthorized;
   }
 
@@ -166,7 +176,16 @@ export class ApiCasinoTransport implements GameTransport {
         body: JSON.stringify({ wager, config, idempotencyKey }),
       },
     );
-    this.onBalanceChange?.(res.balance);
+    if (this.onRoundBalance) {
+      this.onRoundBalance({
+        roundId: res.round.roundId,
+        status: res.round.status,
+        payout: res.round.payout,
+        balance: res.balance,
+      });
+    } else {
+      this.onBalanceChange?.(res.balance);
+    }
     return res.round;
   }
 
@@ -182,7 +201,16 @@ export class ApiCasinoTransport implements GameTransport {
         body: JSON.stringify({ roundId, action }),
       },
     );
-    this.onBalanceChange?.(res.balance);
+    if (this.onRoundBalance) {
+      this.onRoundBalance({
+        roundId: res.round.roundId,
+        status: res.round.status,
+        payout: res.round.payout,
+        balance: res.balance,
+      });
+    } else {
+      this.onBalanceChange?.(res.balance);
+    }
     return res.round;
   }
 
