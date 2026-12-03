@@ -19,20 +19,21 @@ function card(rank: BuraCard["rank"], suit: BuraCard["suit"]): BuraCard {
   return found;
 }
 
-describe("@casino/game-bura official 3-Card Bura rules & 3-tier NPC engine", () => {
-  it("builds a 36-card deck totaling 120 points, deals 3 each, and puts trump at the bottom of stock", () => {
+describe("@casino/game-bura official 20-card 3-Card Bura rules & 3-tier NPC engine", () => {
+  it("builds a 20-card deck (J, Q, K, 10, A — NO 6/7/8/9) totaling 120 points, deals 3 each, and puts trump at the bottom of stock", () => {
     const deck = createBuraDeck();
-    expect(deck).toHaveLength(36);
+    expect(deck).toHaveLength(20);
     expect(sumBuraPoints(deck)).toBe(120);
+    expect(deck.some((c) => ["6", "7", "8", "9"].includes(c.rank))).toBe(false);
 
     const state = createInitialBuraState(11);
     expect(state.hands.p1).toHaveLength(3);
     expect(state.hands.p2).toHaveLength(3);
-    expect(state.deck).toHaveLength(30);
+    expect(state.deck).toHaveLength(14);
     expect(state.deck[state.deck.length - 1]?.id).toBe(state.trumpCard.id);
     expect(state.trumpSuit).toBe(state.trumpCard.suit);
 
-    // 10 beats King, Ace beats 10
+    // 10 beats King, Ace beats 10, King beats Queen, Queen beats Jack
     expect(canDefenseBeatAttack([card("K", "hearts")], [card("10", "hearts")], "spades")).toBe(
       true,
     );
@@ -42,17 +43,18 @@ describe("@casino/game-bura official 3-Card Bura rules & 3-tier NPC engine", () 
     expect(canDefenseBeatAttack([card("10", "hearts")], [card("A", "hearts")], "spades")).toBe(
       true,
     );
+    expect(canDefenseBeatAttack([card("J", "hearts")], [card("Q", "hearts")], "spades")).toBe(true);
   });
 
   it("enforces exact multi-card bipartite defense matching & sloughing", () => {
-    // Attack with 10♥ + 7♥ (trump = ♠)
-    const atk = [card("10", "hearts"), card("7", "hearts")];
-    // Defense with 6♠ (trump) + A♥ -> 6♠ beats 10♥ AND A♥ beats 7♥ (or A♥ beats 10♥ & 6♠ beats 7♥)
-    expect(canDefenseBeatAttack(atk, [card("6", "spades"), card("A", "hearts")], "spades")).toBe(
+    // Attack with 10♥ + Q♥ (trump = ♠)
+    const atk = [card("10", "hearts"), card("Q", "hearts")];
+    // Defense with J♠ (trump) + A♥ -> J♠ beats 10♥ AND A♥ beats Q♥ (or A♥ beats 10♥ & J♠ beats Q♥)
+    expect(canDefenseBeatAttack(atk, [card("J", "spades"), card("A", "hearts")], "spades")).toBe(
       true,
     );
-    // Defense with A♥ + 6♣ -> A♥ beats 10♥, but 6♣ cannot beat 7♥ -> Attacker wins!
-    expect(canDefenseBeatAttack(atk, [card("A", "hearts"), card("6", "clubs")], "spades")).toBe(
+    // Defense with A♥ + J♣ -> A♥ beats 10♥, but J♣ cannot beat Q♥ -> Attacker wins!
+    expect(canDefenseBeatAttack(atk, [card("A", "hearts"), card("J", "clubs")], "spades")).toBe(
       false,
     );
 
@@ -61,25 +63,25 @@ describe("@casino/game-bura official 3-Card Bura rules & 3-tier NPC engine", () 
       ...base,
       trumpSuit: "spades",
       hands: {
-        p1: [card("10", "hearts"), card("7", "hearts"), card("6", "clubs")],
-        p2: [card("6", "diamonds"), card("7", "diamonds"), card("8", "diamonds")],
+        p1: [card("10", "hearts"), card("Q", "hearts"), card("J", "clubs")],
+        p2: [card("J", "diamonds"), card("Q", "diamonds"), card("K", "diamonds")],
       },
       leader: "p1",
       phase: "lead",
     };
 
-    // P1 attacks with 2 hearts; P2 sloughs 2 diamonds -> P1 wins all 4 cards and keeps lead!
+    // P1 attacks with 2 hearts (10+3=13 pts); P2 sloughs J♦+Q♦ (2+3=5 pts) -> P1 wins all 4 cards (18 pts) and keeps lead!
     const afterAtk = applyBuraAction(custom, "p1", {
       type: "attack",
-      cardIds: ["10_hearts", "7_hearts"],
+      cardIds: ["10_hearts", "Q_hearts"],
     });
     expect(afterAtk.phase).toBe("defend");
     const afterDef = applyBuraAction(afterAtk, "p2", {
       type: "defend",
-      cardIds: ["6_diamonds", "7_diamonds"],
+      cardIds: ["J_diamonds", "Q_diamonds"],
     });
     expect(afterDef.leader).toBe("p1");
-    expect(sumBuraPoints(afterDef.wonCards.p1)).toBe(10);
+    expect(sumBuraPoints(afterDef.wonCards.p1)).toBe(18);
     expect(afterDef.hands.p1).toHaveLength(3);
     expect(afterDef.hands.p2).toHaveLength(3);
   });
@@ -123,8 +125,8 @@ describe("@casino/game-bura official 3-Card Bura rules & 3-tier NPC engine", () 
       leader: "p1",
       phase: "lead",
       hands: {
-        p1: [card("A", "spades"), card("10", "spades"), card("6", "spades")], // BURA!
-        p2: [card("K", "hearts"), card("Q", "clubs"), card("7", "diamonds")],
+        p1: [card("A", "spades"), card("10", "spades"), card("J", "spades")], // BURA!
+        p2: [card("K", "hearts"), card("Q", "clubs"), card("J", "diamonds")],
       },
     };
 
@@ -158,7 +160,7 @@ describe("@casino/game-bura official 3-Card Bura rules & 3-tier NPC engine", () 
       leader: "p1",
       phase: "lead",
       hands: {
-        p1: [card("6", "hearts"), card("7", "clubs"), card("8", "diamonds")],
+        p1: [card("J", "hearts"), card("Q", "clubs"), card("K", "diamonds")],
         p2: [card("A", "hearts"), card("10", "hearts"), card("K", "hearts")], // Malutka!
       },
     };
@@ -168,14 +170,16 @@ describe("@casino/game-bura official 3-Card Bura rules & 3-tier NPC engine", () 
     expect(afterSteal.phase).toBe("defend");
     expect(afterSteal.tableAttack).toHaveLength(3);
 
-    // Counter-Bura: P1 declares lower Bura (6,7,8♠), P2 holds higher Bura (A,10,K♠) -> P2 wins!
+    // Counter-Bura: P1 declares lower Bura (J,Q,K♠), P2 holds higher Bura (A,10♠ + ...) -> test strict 3-trump Counter-Bura
+    // Note: in a 20-card deck there are 5 trumps total, so two players cannot both hold 3 trumps simultaneously in a live deal,
+    // but counter-bura protection stays valid for custom states.
     const counterState: BuraGameState = {
       ...base,
       trumpSuit: "spades",
       leader: "p1",
       phase: "lead",
       hands: {
-        p1: [card("6", "spades"), card("7", "spades"), card("8", "spades")],
+        p1: [card("J", "spades"), card("Q", "spades"), card("K", "spades")],
         p2: [card("A", "spades"), card("10", "spades"), card("K", "spades")],
       },
     };
@@ -220,8 +224,8 @@ describe("@casino/game-bura official 3-Card Bura rules & 3-tier NPC engine", () 
       phase: "defend",
       tableAttack: [card("10", "spades")],
       hands: {
-        p1: [card("6", "clubs"), card("7", "clubs")],
-        p2: [aceHearts, card("6", "diamonds"), card("8", "clubs")],
+        p1: [card("J", "clubs"), card("Q", "clubs")],
+        p2: [aceHearts, card("J", "diamonds"), card("K", "clubs")],
       },
     };
     // Even though p2 has Ace of Trumps (could cut!), choosing faceDown=true concedes the trick secretly

@@ -338,7 +338,10 @@ export async function mountBuraRenderer(options: BuraRendererOptions): Promise<B
     container: options.container,
     backgroundColor: 0x12070c,
     signal: options.signal,
-    onResize: () => render(),
+    onResize: (w, h) => {
+      if (Math.abs(w - lastTableW) < 2 && Math.abs(h - lastTableH) < 2) return;
+      render();
+    },
     onTick: (deltaMs) => stepTweens(deltaMs),
   });
   stageRef = stage;
@@ -1322,14 +1325,14 @@ export async function mountBuraRenderer(options: BuraRendererOptions): Promise<B
           cardSprite.eventMode = "static";
           cardSprite.cursor = "grab";
 
-          cardSprite.on("pointerover", () => {
-            if (dragState) return;
+          cardSprite.on("pointerover", (e: FederatedPointerEvent) => {
+            if (dragState || e.pointerType !== "mouse") return;
             cardSprite.y = homeY - 12;
             cardSprite.scale.set(1.04);
             cardSprite.zIndex = 100 + i;
           });
-          cardSprite.on("pointerout", () => {
-            if (dragState?.node === cardSprite) return;
+          cardSprite.on("pointerout", (e: FederatedPointerEvent) => {
+            if (dragState?.node === cardSprite || e.pointerType !== "mouse") return;
             cardSprite.y = homeY;
             cardSprite.scale.set(1);
             cardSprite.zIndex = isSelected ? 50 + i : i;
@@ -1431,6 +1434,17 @@ export async function mountBuraRenderer(options: BuraRendererOptions): Promise<B
         nextView !== null && nextView.phase === "finished" && prevPhase !== "finished";
 
       const turnAdvanced = nextView === null || nextView.turnNumber !== prevTurnNumber;
+      // Avoid redundant full-scene re-render while an optimistic play is in-flight and only canAct flipped true -> false!
+      if (
+        optimisticHiddenIds.size > 0 &&
+        !turnAdvanced &&
+        nextPlayback === null &&
+        !nextCanAct &&
+        resolvedLocale === locale
+      ) {
+        canAct = false;
+        return;
+      }
       if (turnAdvanced || nextPlayback !== null || nextCanAct) {
         optimisticHiddenIds = new Set();
       }

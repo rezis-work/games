@@ -126,7 +126,7 @@ export class PixiStage {
         if (!entry) return;
         const nextW = Math.max(320, Math.floor(entry.contentRect.width));
         const nextH = Math.max(240, Math.floor(entry.contentRect.height));
-        if (nextW !== this.width || nextH !== this.height) {
+        if (Math.abs(nextW - this.width) >= 2 || Math.abs(nextH - this.height) >= 2) {
           this.app.renderer.resize(nextW, nextH);
           this.onResizeCallback?.(nextW, nextH);
         }

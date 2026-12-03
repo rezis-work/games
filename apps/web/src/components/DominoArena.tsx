@@ -819,27 +819,29 @@ export function DominoArena() {
 
   if (!loadingAuth && !user) {
     return (
-      <div className="mx-auto max-w-2xl rounded-3xl border border-emerald-500/30 bg-[#081915]/90 p-8 text-center shadow-2xl">
-        <div className="mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-2xl border border-emerald-400/40 bg-slate-950/80 shadow-lg">
-          <GameIcon slug="domino" className="h-16 w-16" />
-        </div>
-        <h1 className="text-2xl font-black text-white">{t.domino.signInTitle}</h1>
-        <p className="mt-2 text-sm text-slate-300">{t.domino.signInSub}</p>
-        <div className="mt-6 flex flex-wrap justify-center gap-3">
-          <button
-            type="button"
-            onClick={() => void loginAsGuest()}
-            className="cursor-pointer rounded-xl bg-gradient-to-r from-emerald-400 to-teal-300 px-6 py-3 text-sm font-black text-slate-950 shadow-lg transition hover:brightness-110"
-          >
-            {t.common.instantPlay}
-          </button>
-          <button
-            type="button"
-            onClick={() => setAuthModalOpen(true)}
-            className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-5 py-3 text-sm font-bold text-slate-200 transition hover:bg-slate-800"
-          >
-            {t.common.signInRegister}
-          </button>
+      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        <div className="mx-auto max-w-2xl rounded-3xl border border-emerald-500/30 bg-[#081915]/90 p-8 text-center shadow-2xl">
+          <div className="mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-2xl border border-emerald-400/40 bg-slate-950/80 shadow-lg">
+            <GameIcon slug="domino" className="h-16 w-16" />
+          </div>
+          <h1 className="text-2xl font-black text-white">{t.domino.signInTitle}</h1>
+          <p className="mt-2 text-sm text-slate-300">{t.domino.signInSub}</p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => void loginAsGuest()}
+              className="cursor-pointer rounded-xl bg-gradient-to-r from-emerald-400 to-teal-300 px-6 py-3 text-sm font-black text-slate-950 shadow-lg transition hover:brightness-110"
+            >
+              {t.common.instantPlay}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAuthModalOpen(true)}
+              className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-5 py-3 text-sm font-bold text-slate-200 transition hover:bg-slate-800"
+            >
+              {t.common.signInRegister}
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -854,11 +856,19 @@ export function DominoArena() {
     const opp = isP1 ? activeMatch.p2 : activeMatch.p1;
     const mySeat = isP1 ? "p1" : "p2";
     const liveView = activeMatch.view;
-    const boardView = displayView ?? liveView;
-    const hudView = activeRoundSummary || playback ? (boardView ?? liveView) : liveView;
     const isPlaying = activeMatch.status === "playing";
     const isGameOver = activeMatch.status === "game_over";
     const isFinished = isGameOver || activeMatch.status === "finished";
+    const pendingPlayback = Boolean(
+      liveView &&
+        (isPlaying || isFinished) &&
+        seenTurnRef.current.matchId === activeMatch.id &&
+        seenTurnRef.current.turn >= 0 &&
+        liveView.turnNumber > seenTurnRef.current.turn,
+    );
+    const isAnimating = Boolean(playback) || pendingPlayback;
+    const boardView = displayView ?? liveView;
+    const hudView = activeRoundSummary || isAnimating ? (boardView ?? liveView) : liveView;
     const isBotMatch = activeMatch.isBotMatch;
     const botInfo = activeMatch.botProfile ? getDominoBotProfileInfo(activeMatch.botProfile) : null;
 
@@ -870,7 +880,7 @@ export function DominoArena() {
     const canActOnCanvas =
       isPlaying &&
       !busyAction &&
-      !playback &&
+      !isAnimating &&
       !activeRoundSummary &&
       Boolean(legal?.isMyTurn && (legal.plays.length > 0 || legal.canDraw));
 
@@ -891,7 +901,7 @@ export function DominoArena() {
     })();
 
     return (
-      <div className="space-y-4">
+      <div className="mx-auto max-w-7xl space-y-4 px-3 py-4 pb-20 sm:px-6 sm:py-6 lg:pb-6">
         {/* Top Breadcrumb Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
@@ -1216,33 +1226,41 @@ export function DominoArena() {
             className={`grid grid-cols-1 gap-4 ${isBotMatch ? "lg:grid-cols-1" : "lg:grid-cols-4"}`}
           >
             <div
-              className={`flex flex-col gap-3 ${
+              className={`flex flex-col ${
                 isFullscreen
-                  ? "fixed inset-0 z-50 h-[100dvh] w-screen overflow-y-auto bg-[#061310] p-2 sm:p-4"
+                  ? "fixed inset-0 z-50 h-[100dvh] w-screen gap-1.5 overflow-hidden bg-[#061310] p-1.5 sm:gap-2.5 sm:p-3"
                   : isBotMatch
-                    ? ""
-                    : "lg:col-span-3"
+                    ? "gap-3"
+                    : "gap-3 lg:col-span-3"
               }`}
             >
               {/* Fixed-Height Match Scoreboard HUD */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/30 bg-[#0a211c]/95 px-3.5 py-2.5 shadow-lg">
+              <div
+                className={`flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-emerald-500/30 bg-[#0a211c]/95 shadow-lg ${
+                  isFullscreen
+                    ? "flex-nowrap px-2.5 py-1.5 sm:px-3.5 sm:py-2"
+                    : "flex-wrap px-3.5 py-2.5"
+                }`}
+              >
                 {/* Left: My Score */}
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-9 min-w-[2.5rem] items-center justify-center rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-2 font-mono text-sm font-black text-emerald-300">
+                <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex h-8 min-w-[2.25rem] shrink-0 items-center justify-center rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-1.5 font-mono text-xs font-black text-emerald-300 sm:h-9 sm:min-w-[2.5rem] sm:px-2 sm:text-sm">
                     {myMatchPts}
                   </div>
-                  <div>
-                    <div className="flex items-center gap-1.5 text-xs font-black text-white">
-                      <span>{me.username}</span>
-                      <span className="rounded bg-emerald-500/20 px-1 py-0.5 text-[9px] text-emerald-300">
-                        {t.common.you}
-                      </span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1 text-xs font-black text-white">
+                      <span className="max-w-[78px] truncate sm:max-w-none">{me.username}</span>
+                      {!isFullscreen && (
+                        <span className="rounded bg-emerald-500/20 px-1 py-0.5 text-[9px] text-emerald-300">
+                          {t.common.you}
+                        </span>
+                      )}
                     </div>
-                    <div className="text-[10px] text-slate-400">
-                      {myMatchPts} / {targetPts} {t.domino.pointsShort}
+                    <div className="truncate text-[10px] text-slate-400">
+                      {myMatchPts}/{targetPts}
                       {hudView && (
-                        <span className="ml-2 text-emerald-300/90">
-                          • {hudView.myHand.length} {t.domino.tilesLeft}
+                        <span className="ml-1.5 text-emerald-300/90">
+                          • {hudView.myHand.length}
                         </span>
                       )}
                     </div>
@@ -1250,11 +1268,11 @@ export function DominoArena() {
                 </div>
 
                 {/* Center: Round & Boneyard */}
-                <div className="flex items-center gap-2">
+                <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                   {hudView && (
                     <>
-                      <span className="rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-1.5 font-mono text-xs font-black text-amber-200">
-                        {t.domino.roundLabel} #{hudView.roundNumber}
+                      <span className="rounded-xl border border-amber-400/40 bg-amber-500/10 px-2 py-1 font-mono text-[11px] font-black text-amber-200 sm:px-3 sm:py-1.5 sm:text-xs">
+                        #{hudView.roundNumber}
                       </span>
                       <span className="hidden rounded-xl border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5 font-mono text-[11px] font-bold text-slate-200 sm:inline-flex">
                         {t.domino.boneyardLabel}: {hudView.boneyardCount}
@@ -1264,19 +1282,21 @@ export function DominoArena() {
                 </div>
 
                 {/* Right: Opponent Score + Fullscreen */}
-                <div className="flex items-center gap-2.5">
-                  <div className="text-right">
-                    <div className="text-xs font-black text-white">{opp.username}</div>
-                    <div className="text-[10px] text-slate-400">
-                      {oppMatchPts} / {targetPts} {t.domino.pointsShort}
+                <div className="flex min-w-0 items-center gap-2">
+                  <div className="min-w-0 text-right">
+                    <div className="max-w-[78px] truncate text-xs font-black text-white sm:max-w-none">
+                      {opp.username}
+                    </div>
+                    <div className="truncate text-[10px] text-slate-400">
+                      {oppMatchPts}/{targetPts}
                       {hudView && (
-                        <span className="ml-2 text-rose-300/90">
-                          • {hudView.opponentTileCount} {t.domino.tilesLeft}
+                        <span className="ml-1.5 text-rose-300/90">
+                          • {hudView.opponentTileCount}
                         </span>
                       )}
                     </div>
                   </div>
-                  <div className="flex h-9 min-w-[2.5rem] items-center justify-center rounded-xl border border-rose-400/40 bg-rose-500/15 px-2 font-mono text-sm font-black text-rose-300">
+                  <div className="flex h-8 min-w-[2.25rem] shrink-0 items-center justify-center rounded-xl border border-rose-400/40 bg-rose-500/15 px-1.5 font-mono text-xs font-black text-rose-300 sm:h-9 sm:min-w-[2.5rem] sm:px-2 sm:text-sm">
                     {oppMatchPts}
                   </div>
                   <FullscreenButton
@@ -1468,7 +1488,7 @@ export function DominoArena() {
                 )}
 
                 {/* Full-Viewport Scrollable Match Finished Overlay */}
-                {isFinished && !playback && (
+                {isFinished && !isAnimating && (
                   <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/80 p-4 backdrop-blur-sm">
                     <div className="my-auto max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-3xl border border-emerald-400/55 bg-[#091c17]/95 p-6 text-center shadow-2xl">
                       <div className="text-4xl">
@@ -1562,21 +1582,31 @@ export function DominoArena() {
                 )}
               </div>
 
-              {/* Fixed-Height Action Dock (Zero Board Jump!) */}
-              <div className="min-h-[78px] rounded-2xl border border-emerald-500/25 bg-[#091c17]/95 px-3.5 py-2.5 shadow-lg">
-                <div className="flex flex-col gap-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xs font-bold text-emerald-100/95">
+              {/* Fixed-Height Action Dock (Zero Board Jump / Zero Mobile Resize!) */}
+              <div
+                className={`shrink-0 rounded-2xl border border-emerald-500/25 bg-[#091c17]/95 shadow-lg ${
+                  isFullscreen
+                    ? "flex h-[74px] flex-col justify-center overflow-hidden px-2.5 py-1.5 sm:h-[78px] sm:px-3.5 sm:py-2"
+                    : "min-h-[78px] px-3.5 py-2.5"
+                }`}
+              >
+                <div className="flex flex-col gap-1.5">
+                  <div
+                    className={`flex items-center justify-between gap-2 ${
+                      isFullscreen ? "flex-nowrap" : "flex-wrap"
+                    }`}
+                  >
+                    <div className="min-w-0 truncate text-xs font-bold text-emerald-100/95">
                       {statusLine ?? t.domino.tipControls}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      {isPlaying && legal?.canDraw && !playback && (
+                    <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                      {isPlaying && legal?.canDraw && !isAnimating && (
                         <button
                           type="button"
                           disabled={busyAction}
                           onClick={() => void handleGameAction({ type: "draw" })}
-                          className="animate-pulse cursor-pointer rounded-xl bg-gradient-to-r from-emerald-400 to-teal-300 px-4 py-2 text-xs font-black text-slate-950 shadow-lg hover:brightness-110 disabled:opacity-50"
+                          className="shrink-0 animate-pulse cursor-pointer rounded-xl bg-gradient-to-r from-emerald-400 to-teal-300 px-3 py-1.5 text-xs font-black text-slate-950 shadow-lg hover:brightness-110 disabled:opacity-50 sm:px-4 sm:py-2"
                         >
                           🁣{" "}
                           {formatTemplate(t.domino.drawBtn, {
@@ -1585,12 +1615,12 @@ export function DominoArena() {
                         </button>
                       )}
 
-                      {isPlaying && legal?.canPass && !playback && (
+                      {isPlaying && legal?.canPass && !isAnimating && (
                         <button
                           type="button"
                           disabled={busyAction}
                           onClick={() => void handleGameAction({ type: "pass" })}
-                          className="animate-pulse cursor-pointer rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950 shadow-lg hover:bg-amber-300 disabled:opacity-50"
+                          className="shrink-0 animate-pulse cursor-pointer rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-black text-slate-950 shadow-lg hover:bg-amber-300 disabled:opacity-50 sm:px-4 sm:py-2"
                         >
                           ✊ {t.domino.passBtn}
                         </button>
@@ -1601,7 +1631,7 @@ export function DominoArena() {
                           type="button"
                           disabled={busyAction}
                           onClick={() => void handleForfeit()}
-                          className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-slate-300 transition hover:border-rose-500/50 hover:text-rose-200"
+                          className="shrink-0 cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-slate-300 transition hover:border-rose-500/50 hover:text-rose-200 sm:px-3 sm:py-2"
                         >
                           {t.pvp.resign}
                         </button>
@@ -1609,12 +1639,14 @@ export function DominoArena() {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-1.5 text-[11px] text-slate-400">
-                    <span>{t.domino.tipControls}</span>
-                    <span className="font-mono text-[10px] text-emerald-300/80">
-                      {t.domino.rulesQuickNote}
-                    </span>
-                  </div>
+                  {!isFullscreen && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-1.5 text-[11px] text-slate-400">
+                      <span>{t.domino.tipControls}</span>
+                      <span className="font-mono text-[10px] text-emerald-300/80">
+                        {t.domino.rulesQuickNote}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -1638,7 +1670,7 @@ export function DominoArena() {
   // ARENA LOBBY VIEW (Play / Friends / Leaderboard)
   // ═════════════════════════════════════════════════════════════════════════
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
       {/* Arena Header */}
       <div className="relative overflow-hidden rounded-3xl border border-emerald-500/35 bg-gradient-to-br from-[#0a261f] via-[#0c1921] to-[#0a101d] p-6 shadow-2xl">
         <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-emerald-500/15 blur-3xl" />

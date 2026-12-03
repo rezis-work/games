@@ -383,7 +383,7 @@ export function BuraArena() {
       if (summary.kind === "declared_31") return loc === "ka" ? "31+ ქულა!" : "31+ POINTS!";
       if (summary.kind === "false_31") return loc === "ka" ? "ცრუ 31! (<31)" : "FALSE 31!";
       if (summary.kind === "fold") return loc === "ka" ? "დანებდა!" : "FOLDED!";
-      if (summary.kind === "draw") return loc === "ka" ? "ყაიმი (30–30)" : "DRAW (30–30)";
+      if (summary.kind === "draw") return loc === "ka" ? "ყაიმი (60–60)" : "DRAW (60–60)";
       return loc === "ka" ? "დასტა დასრულდა" : "SHOWDOWN";
     };
 
@@ -830,27 +830,29 @@ export function BuraArena() {
   // Guard: signed out
   if (!loadingAuth && !user) {
     return (
-      <div className="mx-auto max-w-2xl rounded-3xl border border-amber-500/30 bg-[#140a0e]/90 p-8 text-center shadow-2xl">
-        <div className="mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-2xl border border-amber-400/40 bg-slate-950/80 shadow-lg">
-          <GameIcon slug="bura" className="h-16 w-16" />
-        </div>
-        <h1 className="text-2xl font-black text-white">{t.bura.signInTitle}</h1>
-        <p className="mt-2 text-sm text-slate-300">{t.bura.signInSub}</p>
-        <div className="mt-6 flex flex-wrap justify-center gap-3">
-          <button
-            type="button"
-            onClick={() => void loginAsGuest()}
-            className="cursor-pointer rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 px-6 py-3 text-sm font-black text-slate-950 shadow-lg transition hover:brightness-110"
-          >
-            {t.common.instantPlay}
-          </button>
-          <button
-            type="button"
-            onClick={() => setAuthModalOpen(true)}
-            className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-5 py-3 text-sm font-bold text-slate-200 transition hover:bg-slate-800"
-          >
-            {t.common.signInRegister}
-          </button>
+      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        <div className="mx-auto max-w-2xl rounded-3xl border border-amber-500/30 bg-[#140a0e]/90 p-8 text-center shadow-2xl">
+          <div className="mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-2xl border border-amber-400/40 bg-slate-950/80 shadow-lg">
+            <GameIcon slug="bura" className="h-16 w-16" />
+          </div>
+          <h1 className="text-2xl font-black text-white">{t.bura.signInTitle}</h1>
+          <p className="mt-2 text-sm text-slate-300">{t.bura.signInSub}</p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => void loginAsGuest()}
+              className="cursor-pointer rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 px-6 py-3 text-sm font-black text-slate-950 shadow-lg transition hover:brightness-110"
+            >
+              {t.common.instantPlay}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAuthModalOpen(true)}
+              className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-5 py-3 text-sm font-bold text-slate-200 transition hover:bg-slate-800"
+            >
+              {t.common.signInRegister}
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -865,11 +867,20 @@ export function BuraArena() {
     const opp = isP1 ? activeMatch.p2 : activeMatch.p1;
     const mySeat = isP1 ? "p1" : "p2";
     const liveView = activeMatch.view;
-    const boardView = displayView ?? liveView;
-    const hudView = activeRoundSummary || playback ? (boardView ?? liveView) : liveView;
     const isPlaying = activeMatch.status === "playing";
     const isGameOver = activeMatch.status === "game_over";
     const isFinished = isGameOver || activeMatch.status === "finished";
+    // Synchronous guard: prevents 1-frame flash of old hand/canAct=true between setActiveMatch and playback useEffect!
+    const pendingPlayback = Boolean(
+      liveView &&
+        (isPlaying || isFinished) &&
+        seenTurnRef.current.matchId === activeMatch.id &&
+        seenTurnRef.current.turn >= 0 &&
+        liveView.turnNumber > seenTurnRef.current.turn,
+    );
+    const isAnimating = Boolean(playback) || pendingPlayback;
+    const boardView = displayView ?? liveView;
+    const hudView = activeRoundSummary || isAnimating ? (boardView ?? liveView) : liveView;
     const isBotMatch = activeMatch.isBotMatch;
     const botInfo = activeMatch.botProfile ? getBuraBotProfileInfo(activeMatch.botProfile) : null;
 
@@ -881,13 +892,13 @@ export function BuraArena() {
     const canActOnCanvas =
       isPlaying &&
       !busyAction &&
-      !playback &&
+      !isAnimating &&
       !activeRoundSummary &&
       Boolean(legal?.canAttack || legal?.canDefend);
 
     const isPendingRaiseForMe =
       isPlaying &&
-      !playback &&
+      !isAnimating &&
       !activeRoundSummary &&
       Boolean(legal?.canRespondRaise && liveView?.pendingRaise);
 
@@ -935,7 +946,7 @@ export function BuraArena() {
     })();
 
     return (
-      <div className="space-y-4">
+      <div className="mx-auto max-w-7xl space-y-4 px-3 py-4 pb-20 sm:px-6 sm:py-6 lg:pb-6">
         {/* Top Breadcrumb Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
@@ -1230,51 +1241,59 @@ export function BuraArena() {
           >
             {/* Fullscreen-capable Board + HUD Stage */}
             <div
-              className={`flex flex-col gap-3 ${
+              className={`flex flex-col ${
                 isFullscreen
-                  ? "fixed inset-0 z-50 h-[100dvh] w-screen overflow-y-auto bg-[#0c0609] p-2 sm:p-4"
+                  ? "fixed inset-0 z-50 h-[100dvh] w-screen gap-1.5 overflow-hidden bg-[#0c0609] p-1.5 sm:gap-2.5 sm:p-3"
                   : isBotMatch
-                    ? ""
-                    : "lg:col-span-3"
+                    ? "gap-3"
+                    : "gap-3 lg:col-span-3"
               }`}
             >
               {/* Fixed-Height Match Scoreboard + Doubling Cube HUD */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-[#1a0b11]/95 px-3.5 py-2.5 shadow-lg">
+              <div
+                className={`flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-[#1a0b11]/95 shadow-lg ${
+                  isFullscreen
+                    ? "flex-nowrap px-2.5 py-1.5 sm:px-3.5 sm:py-2"
+                    : "flex-wrap px-3.5 py-2.5"
+                }`}
+              >
                 {/* Left: My Score */}
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-400/40 bg-emerald-500/15 font-mono text-sm font-black text-emerald-300">
+                <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-emerald-400/40 bg-emerald-500/15 font-mono text-xs font-black text-emerald-300 sm:h-9 sm:w-9 sm:text-sm">
                     {myMatchPts}
                   </div>
-                  <div>
-                    <div className="flex items-center gap-1.5 text-xs font-black text-white">
-                      <span>{me.username}</span>
-                      <span className="rounded bg-emerald-500/20 px-1 py-0.5 text-[9px] text-emerald-300">
-                        {t.common.you}
-                      </span>
-                    </div>
-                    <div className="text-[10px] text-slate-400">
-                      {myMatchPts} / {targetPts} {t.bura.pointsShort}
-                      {hudView && (
-                        <span className="ml-2 text-amber-300/90">
-                          • {t.bura.wonCardsLabel}: {hudView.myWonCount}
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1 text-xs font-black text-white">
+                      <span className="max-w-[78px] truncate sm:max-w-none">{me.username}</span>
+                      {!isFullscreen && (
+                        <span className="rounded bg-emerald-500/20 px-1 py-0.5 text-[9px] text-emerald-300">
+                          {t.common.you}
                         </span>
+                      )}
+                    </div>
+                    <div className="truncate text-[10px] text-slate-400">
+                      {myMatchPts}/{targetPts}
+                      {hudView && (
+                        <span className="ml-1.5 text-amber-300/90">• {hudView.myWonCount}</span>
                       )}
                     </div>
                   </div>
                 </div>
 
                 {/* Center: Doubling Cube & Round */}
-                <div className="flex items-center gap-2">
+                <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                   {hudView && (
                     <>
-                      <div className="flex items-center gap-1.5 rounded-xl border border-amber-400/50 bg-gradient-to-b from-amber-500/20 to-red-950/60 px-3 py-1.5 shadow-inner">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300/80">
-                          {t.bura.cubeLabel}
-                        </span>
-                        <span className="font-mono text-xs font-black text-amber-200">
+                      <div className="flex items-center gap-1 rounded-xl border border-amber-400/50 bg-gradient-to-b from-amber-500/20 to-red-950/60 px-2 py-1 shadow-inner sm:gap-1.5 sm:px-3 sm:py-1.5">
+                        {!isFullscreen && (
+                          <span className="hidden text-[10px] font-bold uppercase tracking-wider text-amber-300/80 sm:inline">
+                            {t.bura.cubeLabel}
+                          </span>
+                        )}
+                        <span className="font-mono text-[11px] font-black text-amber-200 sm:text-xs">
                           {locale === "ka" ? currentStakeInfo.ka : currentStakeInfo.en}
                         </span>
-                        {hudView.cubeOwner && (
+                        {hudView.cubeOwner && !isFullscreen && (
                           <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
                             {hudView.cubeOwner === mySeat ? t.common.you : opp.username}
                           </span>
@@ -1295,19 +1314,19 @@ export function BuraArena() {
                 </div>
 
                 {/* Right: Opponent Score + Fullscreen */}
-                <div className="flex items-center gap-2.5">
-                  <div className="text-right">
-                    <div className="text-xs font-black text-white">{opp.username}</div>
-                    <div className="text-[10px] text-slate-400">
-                      {oppMatchPts} / {targetPts} {t.bura.pointsShort}
+                <div className="flex min-w-0 items-center gap-2">
+                  <div className="min-w-0 text-right">
+                    <div className="max-w-[78px] truncate text-xs font-black text-white sm:max-w-none">
+                      {opp.username}
+                    </div>
+                    <div className="truncate text-[10px] text-slate-400">
+                      {oppMatchPts}/{targetPts}
                       {hudView && (
-                        <span className="ml-2 text-rose-300/90">
-                          • {t.bura.wonCardsLabel}: {hudView.oppWonCount}
-                        </span>
+                        <span className="ml-1.5 text-rose-300/90">• {hudView.oppWonCount}</span>
                       )}
                     </div>
                   </div>
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-400/40 bg-rose-500/15 font-mono text-sm font-black text-rose-300">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-rose-400/40 bg-rose-500/15 font-mono text-xs font-black text-rose-300 sm:h-9 sm:w-9 sm:text-sm">
                     {oppMatchPts}
                   </div>
                   <FullscreenButton
@@ -1538,7 +1557,7 @@ export function BuraArena() {
                 )}
 
                 {/* Match Finished Overlay */}
-                {isFinished && !playback && (
+                {isFinished && !isAnimating && (
                   <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/80 p-4 backdrop-blur-sm">
                     <div className="my-auto max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-3xl border border-amber-400/55 bg-[#180a10]/95 p-6 text-center shadow-2xl">
                       <div className="text-4xl">
@@ -1640,13 +1659,19 @@ export function BuraArena() {
                 )}
               </div>
 
-              {/* Fixed-Height Tactical Action Dock (Zero Board Jump!) */}
-              <div className="min-h-[82px] rounded-2xl border border-amber-500/25 bg-[#160a0f]/95 px-3.5 py-2.5 shadow-lg">
+              {/* Fixed-Height Tactical Action Dock (Zero Board Jump / Zero Mobile Resize!) */}
+              <div
+                className={`shrink-0 rounded-2xl border border-amber-500/25 bg-[#160a0f]/95 shadow-lg ${
+                  isFullscreen
+                    ? "flex h-[82px] flex-col justify-center overflow-hidden px-2.5 py-1.5 sm:h-[86px] sm:px-3.5 sm:py-2"
+                    : "min-h-[82px] px-3.5 py-2.5"
+                }`}
+              >
                 {/* Incoming Raise Prompt (Accept or Fold) */}
                 {isPendingRaiseForMe && liveView?.pendingRaise ? (
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div className="text-xs font-black text-amber-300">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-black text-amber-300">
                         🔥{" "}
                         {formatTemplate(t.bura.raiseIncomingTitle, {
                           name: opp.username,
@@ -1657,19 +1682,19 @@ export function BuraArena() {
                           value: String(BURA_RAISE_INFO[liveView.pendingRaise.nextLevel].points),
                         })}
                       </div>
-                      <div className="text-[11px] text-slate-300">
+                      <div className="truncate text-[11px] text-slate-300">
                         {formatTemplate(t.bura.raiseIncomingSub, {
                           value: String(BURA_RAISE_INFO[liveView.pendingRaise.nextLevel].points),
                           fold: String(liveView.stakeLevel),
                         })}
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                       <button
                         type="button"
                         disabled={busyAction}
                         onClick={() => void handleGameAction({ type: "accept_raise" })}
-                        className="cursor-pointer rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950 shadow-lg hover:bg-emerald-400 disabled:opacity-50"
+                        className="cursor-pointer rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-black text-slate-950 shadow-lg hover:bg-emerald-400 disabled:opacity-50 sm:px-4 sm:py-2"
                       >
                         {formatTemplate(t.bura.acceptRaiseBtn, {
                           value: String(BURA_RAISE_INFO[liveView.pendingRaise.nextLevel].points),
@@ -1679,7 +1704,7 @@ export function BuraArena() {
                         type="button"
                         disabled={busyAction}
                         onClick={() => void handleGameAction({ type: "fold_raise" })}
-                        className="cursor-pointer rounded-xl border border-rose-500/50 bg-rose-500/20 px-4 py-2 text-xs font-black text-rose-200 hover:bg-rose-500/30 disabled:opacity-50"
+                        className="cursor-pointer rounded-xl border border-rose-500/50 bg-rose-500/20 px-3 py-1.5 text-xs font-black text-rose-200 hover:bg-rose-500/30 disabled:opacity-50 sm:px-4 sm:py-2"
                       >
                         {formatTemplate(t.bura.foldRaiseBtn, {
                           fold: String(liveView.stakeLevel),
@@ -1688,52 +1713,62 @@ export function BuraArena() {
                     </div>
                   </div>
                 ) : (
-                  <div className="flex flex-col gap-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-xs font-bold text-amber-100/95">
+                  <div className="flex flex-col gap-1.5">
+                    <div
+                      className={`flex items-center justify-between gap-2 ${
+                        isFullscreen
+                          ? "flex-col items-stretch sm:flex-row sm:items-center"
+                          : "flex-wrap"
+                      }`}
+                    >
+                      <div className="truncate text-xs font-bold text-amber-100/95">
                         {statusLine ?? t.bura.memoryHint}
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div
+                        className={`flex items-center gap-1.5 sm:gap-2 ${
+                          isFullscreen ? "no-scrollbar flex-nowrap overflow-x-auto" : "flex-wrap"
+                        }`}
+                      >
                         {/* Special Combos: Bura / Moscow / Malutka */}
-                        {legal?.canDeclareBura && isPlaying && !playback && (
+                        {legal?.canDeclareBura && isPlaying && !isAnimating && (
                           <button
                             type="button"
                             disabled={busyAction}
                             onClick={() => void handleGameAction({ type: "declare_bura" })}
-                            className="animate-pulse cursor-pointer rounded-xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 px-3.5 py-2 text-xs font-black text-slate-950 shadow-lg shadow-amber-500/30 hover:brightness-110"
+                            className="shrink-0 animate-pulse cursor-pointer rounded-xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 px-3 py-1.5 text-xs font-black text-slate-950 shadow-lg shadow-amber-500/30 hover:brightness-110 sm:px-3.5 sm:py-2"
                           >
                             {t.bura.declareBuraBtn}
                           </button>
                         )}
-                        {legal?.canDeclareMoscow && isPlaying && !playback && (
+                        {legal?.canDeclareMoscow && isPlaying && !isAnimating && (
                           <button
                             type="button"
                             disabled={busyAction}
                             onClick={() => void handleGameAction({ type: "declare_moscow" })}
-                            className="cursor-pointer rounded-xl bg-gradient-to-r from-purple-500 to-fuchsia-500 px-3.5 py-2 text-xs font-black text-white shadow-lg hover:brightness-110"
+                            className="shrink-0 cursor-pointer rounded-xl bg-gradient-to-r from-purple-500 to-fuchsia-500 px-3 py-1.5 text-xs font-black text-white shadow-lg hover:brightness-110 sm:px-3.5 sm:py-2"
                           >
                             {t.bura.declareMoscowBtn}
                           </button>
                         )}
-                        {legal?.canDeclareMalutka && isPlaying && !playback && (
+                        {legal?.canDeclareMalutka && isPlaying && !isAnimating && (
                           <button
                             type="button"
                             disabled={busyAction}
                             onClick={() => void handleGameAction({ type: "declare_malutka" })}
-                            className="cursor-pointer rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 px-3.5 py-2 text-xs font-black text-slate-950 shadow-lg hover:brightness-110"
+                            className="shrink-0 cursor-pointer rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 px-3 py-1.5 text-xs font-black text-slate-950 shadow-lg hover:brightness-110 sm:px-3.5 sm:py-2"
                           >
                             {t.bura.declareMalutkaBtn}
                           </button>
                         )}
 
                         {/* Doubling Cube Raise (Davi / Se / Chari / Panj / Shash) */}
-                        {legal?.canRaise && nextRaiseLevel && isPlaying && !playback && (
+                        {legal?.canRaise && nextRaiseLevel && isPlaying && !isAnimating && (
                           <button
                             type="button"
                             disabled={busyAction}
                             onClick={() => void handleGameAction({ type: "raise" })}
-                            className="cursor-pointer rounded-xl border border-amber-400/60 bg-amber-500/20 px-3.5 py-2 text-xs font-black text-amber-200 transition hover:bg-amber-500/30 disabled:opacity-50"
+                            className="shrink-0 cursor-pointer rounded-xl border border-amber-400/60 bg-amber-500/20 px-3 py-1.5 text-xs font-black text-amber-200 transition hover:bg-amber-500/30 disabled:opacity-50 sm:px-3.5 sm:py-2"
                           >
                             🎲 {t.bura.raiseBtnPrefix}{" "}
                             {locale === "ka"
@@ -1746,10 +1781,10 @@ export function BuraArena() {
                         {isPlaying && (
                           <button
                             type="button"
-                            disabled={busyAction || Boolean(playback) || !legal?.canDeclare31}
+                            disabled={busyAction || isAnimating || !legal?.canDeclare31}
                             title={t.bura.declare31Hint}
                             onClick={() => void handleGameAction({ type: "declare_31" })}
-                            className="cursor-pointer rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-3.5 py-2 text-xs font-black text-emerald-200 transition hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-40"
+                            className="shrink-0 cursor-pointer rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-3 py-1.5 text-xs font-black text-emerald-200 transition hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-40 sm:px-3.5 sm:py-2"
                           >
                             ✋ {t.bura.declare31Btn}
                           </button>
@@ -1761,7 +1796,7 @@ export function BuraArena() {
                             type="button"
                             disabled={busyAction}
                             onClick={() => void handleForfeit()}
-                            className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-slate-300 transition hover:border-rose-500/50 hover:text-rose-200"
+                            className="shrink-0 cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-slate-300 transition hover:border-rose-500/50 hover:text-rose-200 sm:px-3 sm:py-2"
                           >
                             {t.pvp.resign}
                           </button>
@@ -1769,12 +1804,14 @@ export function BuraArena() {
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-1.5 text-[11px] text-slate-400">
-                      <span>{t.bura.tipControls}</span>
-                      <span className="font-mono text-[10px] text-amber-300/80">
-                        {t.bura.rulesQuickPoints}
-                      </span>
-                    </div>
+                    {!isFullscreen && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-1.5 text-[11px] text-slate-400">
+                        <span>{t.bura.tipControls}</span>
+                        <span className="font-mono text-[10px] text-amber-300/80">
+                          {t.bura.rulesQuickPoints}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1800,7 +1837,7 @@ export function BuraArena() {
   // ARENA LOBBY VIEW (Play / Friends / Leaderboard)
   // ═════════════════════════════════════════════════════════════════════════
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
       {/* Arena Header */}
       <div className="relative overflow-hidden rounded-3xl border border-amber-500/35 bg-gradient-to-br from-[#2a0b15] via-[#150d17] to-[#0c111e] p-6 shadow-2xl">
         <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-amber-500/15 blur-3xl" />

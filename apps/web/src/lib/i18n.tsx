@@ -122,7 +122,7 @@ const GAME_TEXT_KA: Record<string, GameText> = {
   bura: {
     name: "3 კარტა ბურა",
     tagline:
-      "36-კარტიანი ქართული ბურა — 31 ქულა, დავი/სე გაორმაგება, ბურა/მალუტკა და 3 დონის ბოტები",
+      "20-კარტიანი ქართული ბურა (J–A) — 31 ქულა, დავი/სე გაორმაგება, ბურა/მალუტკა და 3 დონის ბოტები",
   },
   domino: {
     name: "დომინო PvP",
@@ -235,7 +235,7 @@ export const DICTIONARY = {
       buraStakeBadge: "$50 Default • Davi / Se Cube",
       buraTitle: "3-Card Bura Arena (31 Points)",
       buraDesc:
-        "Fast-paced 36-card Georgian Bura — 1–3 card attacks, memory-based 31 claims, instant Bura (3 Trumps), Malutka & Moscow, plus Davi–Shash doubling to 11 or 21!",
+        "Fast-paced 20-card Georgian 3-Card Bura (J–A) — 1–3 card attacks, memory-based 31 claims, instant Bura (3 Trumps), Malutka & Moscow, plus Davi–Shash doubling to 11 or 21!",
       buraCta: "Play 3-Card Bura",
       dominoBadge: "New • Double-Six 1v1",
       dominoStakeBadge: "$50 Default • Draw & Block",
@@ -710,7 +710,7 @@ export const DICTIONARY = {
       tipControls: "Drag & drop or tap a piece, then tap any highlighted target square.",
     },
     bura: {
-      eyebrow: "Georgian 36-Card Classic • 1v1 PvP & 3-Tier NPC Bots",
+      eyebrow: "Georgian 20-Card Classic (J–A) • 1v1 PvP & 3-Tier NPC Bots",
       title: "3-Card Bura Arena",
       subtitle:
         "Capture 31+ points from memory, hit instant Bura (3 Trumps), steal lead with Malutka or Moscow, and raise stakes with Davi, Se, Chari, Panj & Shash!",
@@ -768,7 +768,7 @@ export const DICTIONARY = {
       roundSummaryTitle: "Round {round} Complete",
       roundWonHeading: "🏆 You Won Round #{round}!",
       roundLostHeading: "{name} Won Round #{round}",
-      roundDrawHeading: "🤝 Round #{round} Draw (30–30)",
+      roundDrawHeading: "🤝 Round #{round} Draw (60–60)",
       matchScoreProgress: "Match Score (First to {target})",
       nextRoundContinue: "Start Round #{next}",
       reasonDeclared31: "31+ Points Declared!",
@@ -777,7 +777,7 @@ export const DICTIONARY = {
       reasonCounterBura: "★ COUNTER-BURA!",
       reasonFold: "Folded to Raise",
       reasonShowdown: "Deck Showdown",
-      reasonDraw: "Draw (30–30)",
+      reasonDraw: "Draw (60–60)",
       yourCaptured: "Your Captured Cards",
       oppCaptured: "{name}'s Captured Cards",
       matchWonTitle: "Match Victory!",
@@ -791,8 +791,8 @@ export const DICTIONARY = {
       noRoomsYet: "No Bura rooms yet — play a free NPC bot or challenge a friend!",
       tipControls:
         "Tap 1–3 same-suit cards (or drag) to attack. When defending, tap card(s) to Beat or Give Face-Down (hidden).",
-      rulesQuickTitle: "Card Points (120 Total)",
-      rulesQuickPoints: "A = 11 • 10 = 10 • K = 4 • Q = 3 • J = 2 • 9–6 = 0",
+      rulesQuickTitle: "20-Card Deck Points (120 Total)",
+      rulesQuickPoints: "A = 11 • 10 = 10 • K = 4 • Q = 3 • J = 2 (20 Cards)",
     },
     domino: {
       eyebrow: "Double-Six (28 Tiles) • Draw & Block • 1v1 PvP & 3-Tier NPC Bots",
@@ -1047,7 +1047,7 @@ export const DICTIONARY = {
       buraStakeBadge: "სტანდარტ. $50 • დავი / სე",
       buraTitle: "3 კარტა ბურა (31 ქულა)",
       buraDesc:
-        "სწრაფი 36-კარტიანი ქართული ბურა — 1–3 კარტით შეტევა, 31-ის დათვლა მეხსიერებით, ბურა (3 კოზირი), მალუტკა, მოსკოვი და დავი–შაში გაორმაგება 11 ან 21 ქულამდე!",
+        "სწრაფი 20-კარტიანი ქართული 3 კარტა ბურა (J–A) — 1–3 კარტით შეტევა, 31-ის დათვლა მეხსიერებით, ბურა (3 კოზირი), მალუტკა, მოსკოვი და დავი–შაში გაორმაგება 11 ან 21 ქულამდე!",
       buraCta: "ბურას თამაში",
       dominoBadge: "ახალი • Double-Six 1v1",
       dominoStakeBadge: "სტანდარტ. $50 • Draw და Block",
@@ -1513,7 +1513,7 @@ export const DICTIONARY = {
       tipControls: "გადაათრიე ფიგურა ან დააწკაპუნე მას, შემდეგ მონიშნულ უჯრაზე.",
     },
     bura: {
-      eyebrow: "ქართული 36-კარტიანი კლასიკა • 1v1 PvP და 3 დონის ბოტები",
+      eyebrow: "ქართული 20-კარტიანი კლასიკა (J–A) • 1v1 PvP და 3 დონის ბოტები",
       title: "3 კარტა ბურას არენა",
       subtitle:
         "დააგროვე 31+ ქულა მეხსიერებით, მოიგე მყისიერი ბურით (3 კოზირი), წაართვი სვლა მალუტკით ან მოსკოვით და აწიე ფსონი: დავი, სე, ჩარი, პანჯი და შაში!",
@@ -1571,7 +1571,7 @@ export const DICTIONARY = {
       roundSummaryTitle: "ხელი #{round} დასრულდა",
       roundWonHeading: "🏆 მოიგე #{round} ხელი!",
       roundLostHeading: "{name}-მა მოიგო #{round} ხელი",
-      roundDrawHeading: "🤝 #{round} ხელი ფრედ დასრულდა (30–30)",
+      roundDrawHeading: "🤝 #{round} ხელი ფრედ დასრულდა (60–60)",
       matchScoreProgress: "მატჩის ანგარიში (მიზანი: {target})",
       nextRoundContinue: "დაიწყე #{next} ხელი",
       reasonDeclared31: "31+ ქულა დადასტურდა!",
@@ -1580,7 +1580,7 @@ export const DICTIONARY = {
       reasonCounterBura: "★ კონტრ-ბურა!",
       reasonFold: "დანებდა აწევაზე",
       reasonShowdown: "დასტა დასრულდა — ქულების დათვლა",
-      reasonDraw: "ყაიმი (30–30)",
+      reasonDraw: "ყაიმი (60–60)",
       yourCaptured: "შენი მოგებული კარტები",
       oppCaptured: "{name}-ის მოგებული კარტები",
       matchWonTitle: "მატჩის გამარჯვება!",
@@ -1594,8 +1594,8 @@ export const DICTIONARY = {
       noRoomsYet: "ჯერ ბურას ოთახი არ გაქვს — ითამაშე უფასოდ ბოტთან ან გამოიწვიე მეგობარი!",
       tipControls:
         "მონიშნე 1–3 ერთმასტიანი კარტი შესატევად. დაცვისას აირჩიე კარტი და დააჭირე „გაჭრა“ ან „დაფარულად“ (გატანება).",
-      rulesQuickTitle: "კარტების ქულები (სულ 120)",
-      rulesQuickPoints: "ტუზი = 11 • 10 = 10 • მეფე = 4 • დამა = 3 • ვალეტი = 2 • 9–6 = 0",
+      rulesQuickTitle: "20 კარტის ქულები (სულ 120)",
+      rulesQuickPoints: "ტუზი = 11 • 10 = 10 • მეფე = 4 • დამა = 3 • ვალეტი = 2 (20 კარტი)",
     },
     domino: {
       eyebrow: "Double-Six (28 ქვა) • Draw და Block • 1v1 PvP და 3 დონის ბოტები",

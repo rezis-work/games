@@ -540,7 +540,10 @@ export async function mountDominoRenderer(
     container: options.container,
     backgroundColor: 0x071512,
     signal: options.signal,
-    onResize: () => render(),
+    onResize: (w, h) => {
+      if (Math.abs(w - lastTableW) < 2 && Math.abs(h - lastTableH) < 2) return;
+      render();
+    },
     onTick: (deltaMs) => stepTweens(deltaMs),
   });
   stageRef = stage;
@@ -1169,14 +1172,14 @@ export async function mountDominoRenderer(
           sprite.eventMode = "static";
           sprite.cursor = "grab";
 
-          sprite.on("pointerover", () => {
-            if (dragState) return;
+          sprite.on("pointerover", (e: FederatedPointerEvent) => {
+            if (dragState || e.pointerType !== "mouse") return;
             sprite.y = homeY - 10;
             sprite.scale.set(1.06);
             sprite.zIndex = 200 + i;
           });
-          sprite.on("pointerout", () => {
-            if (dragState?.node === sprite) return;
+          sprite.on("pointerout", (e: FederatedPointerEvent) => {
+            if (dragState?.node === sprite || e.pointerType !== "mouse") return;
             sprite.y = homeY;
             sprite.scale.set(1);
             sprite.zIndex = isSelected ? 100 + i : i;

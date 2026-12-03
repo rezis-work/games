@@ -1,5 +1,6 @@
 export type BuraSuit = "spades" | "hearts" | "diamonds" | "clubs";
-export type BuraRank = "6" | "7" | "8" | "9" | "J" | "Q" | "K" | "10" | "A";
+/** Official 3-Card Bura uses a 20-card deck ONLY: J, Q, K, 10, A (no 6, 7, 8, 9!) */
+export type BuraRank = "J" | "Q" | "K" | "10" | "A";
 export type BuraSeat = "p1" | "p2";
 export type BuraPhase = "lead" | "defend" | "responding_raise" | "finished";
 export type BuraTargetScore = 11 | 21;
@@ -18,9 +19,9 @@ export interface BuraCard {
   readonly id: string;
   readonly suit: BuraSuit;
   readonly rank: BuraRank;
-  /** Official Bura card points: A=11, 10=10, K=4, Q=3, J=2, 9/8/7/6=0 */
+  /** Official 3-Card Bura (20-card deck) points: A=11, 10=10, K=4, Q=3, J=2 (120 pts total) */
   readonly points: number;
-  /** Trick-taking strength: A=9, 10=8, K=7, Q=6, J=5, 9=4, 8=3, 7=2, 6=1 */
+  /** Trick-taking strength: A=5, 10=4, K=3, Q=2, J=1 */
   readonly strength: number;
 }
 
@@ -180,15 +181,11 @@ export const BURA_RANK_SPECS: readonly {
   readonly points: number;
   readonly strength: number;
 }[] = [
-  { rank: "6", points: 0, strength: 1 },
-  { rank: "7", points: 0, strength: 2 },
-  { rank: "8", points: 0, strength: 3 },
-  { rank: "9", points: 0, strength: 4 },
-  { rank: "J", points: 2, strength: 5 },
-  { rank: "Q", points: 3, strength: 6 },
-  { rank: "K", points: 4, strength: 7 },
-  { rank: "10", points: 10, strength: 8 },
-  { rank: "A", points: 11, strength: 9 },
+  { rank: "J", points: 2, strength: 1 },
+  { rank: "Q", points: 3, strength: 2 },
+  { rank: "K", points: 4, strength: 3 },
+  { rank: "10", points: 10, strength: 4 },
+  { rank: "A", points: 11, strength: 5 },
 ];
 
 export const BURA_RAISE_INFO: Record<
@@ -840,7 +837,7 @@ export function applyBuraAction(
 
     // Official End-of-Deck Draw Rule:
     // Winner draws first, loser draws second, up to 3 cards each — only draw if enough cards remain
-    // to replenish equally (in 2P 36-card Bura deckMut.length is always even; if < 2, leftover stays dead).
+    // to replenish equally (in 2P 20-card Bura deckMut.length starts at 14 and stays even; if < 2, leftover stays dead).
     const winnerHand = trickWinner === "p1" ? p1HandMut : p2HandMut;
     const loserHand = trickLoser === "p1" ? p1HandMut : p2HandMut;
     const needWinner = Math.max(0, 3 - winnerHand.length);
@@ -1030,9 +1027,9 @@ function evaluateHandPower(hand: readonly BuraCard[], trumpSuit: BuraSuit): numb
   let score = 0;
   for (const c of hand) {
     if (c.suit === trumpSuit) {
-      score += 18 + c.strength * 2.5 + c.points;
+      score += 18 + c.strength * 3.5 + c.points;
     } else {
-      score += c.points * 1.1 + c.strength * 0.6;
+      score += c.points * 1.1 + c.strength * 1.2;
     }
   }
   if (hasBuraCombo(hand, trumpSuit)) score += 120;
@@ -1147,10 +1144,10 @@ export function chooseBuraBotAction(
       return { type: "attack", cardIds: [pick.id] };
     }
 
-    // Professional & Guru attack selection:
+    // Professional & Guru attack selection (20-card deck: J=1, Q=2, K=3, 10=4, A=5):
     // - Prefer attacking with a 2-card trump pair or high trump+point pair to crush opponent
     // - Or lead a 2-card non-trump combo of low/medium cards to force opponent to burn trumps or give up the trick
-    // - Avoid leading a naked 10 or Ace of non-trump if we have safer bait (6/7/8/9/J) unless opponent is low on trumps
+    // - Avoid leading a naked 10 or Ace of non-trump if we have safer bait (J/Q/K) unless opponent is low on trumps
     const candidates: Array<{ cards: BuraCard[]; score: number }> = [];
     for (const [suit, cards] of bySuit.entries()) {
       const isTrump = suit === state.trumpSuit;
@@ -1161,19 +1158,18 @@ export function chooseBuraBotAction(
           let sc = 0;
 
           if (isTrump) {
-            // Leading multi-trumps or high trumps (A/10) is devastating!
+            // Leading multi-trumps or high trumps (A/10 -> strength >= 4) is devastating!
             if (size >= 2) sc += 32 + pts * 1.4;
-            else if (combo[0]!.strength >= 8) sc += 24 + pts;
-            else sc += 8 - combo[0]!.strength; // save small trumps for cutting opponent's Aces/10s!
+            else if (combo[0]!.strength >= 4) sc += 24 + pts;
+            else sc += 8 - combo[0]!.strength; // save small trumps (J/Q/K) for cutting opponent's Aces/10s!
           } else {
             // Non-trump multi-card attack forces opponent to beat ALL cards!
             if (size >= 2) {
-              sc += 26 + (combo.some((c) => c.strength >= 8) ? 10 : 6) - pts * 0.2;
+              sc += 26 + (combo.some((c) => c.strength >= 4) ? 10 : 6) - pts * 0.2;
             } else {
-              // Single non-trump: Guru prefers baiting with 0-point cards or K/Q/J rather than risking naked 10/A
+              // Single non-trump: Guru prefers baiting with cheaper J/Q/K (2-4 pts) rather than risking naked 10/A
               const c = combo[0]!;
-              if (c.points === 0) sc += 18 + (5 - c.strength);
-              else if (c.points <= 4) sc += 15 + c.strength;
+              if (c.points <= 4) sc += 17 + (4 - c.strength);
               else sc += profile === "guru" ? 11 + avgStr : 14;
             }
           }
@@ -1201,7 +1197,8 @@ export function chooseBuraBotAction(
 
     if (profile === "beginner" && rng() < 0.3) {
       const rnd = allCombos[Math.floor(rng() * allCombos.length)]!;
-      return { type: "defend", cardIds: rnd.map((c) => c.id) };
+      const wins = canDefenseBeatAttack(state.tableAttack, rnd, state.trumpSuit);
+      return { type: "defend", cardIds: rnd.map((c) => c.id), faceDown: !wins };
     }
 
     const attackPts = sumBuraPoints(state.tableAttack);
@@ -1244,9 +1241,9 @@ export function chooseBuraBotAction(
 
       if (
         profile === "guru" &&
-        attackPts === 0 &&
+        attackPts <= 3 &&
         winTrumps > 0 &&
-        cheapestSloughPts === 0 &&
+        cheapestSloughPts <= 3 &&
         cheapestSloughTrumps === 0 &&
         myPts + sumBuraPoints(bestWin.combo) < 31
       ) {
