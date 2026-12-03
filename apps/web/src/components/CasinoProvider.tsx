@@ -62,6 +62,12 @@ export type RealtimeEvent =
   | { readonly type: "friend:updated"; readonly kind?: string; readonly fromUsername?: string }
   | { readonly type: "presence:update"; readonly userId: string; readonly online: boolean }
   | { readonly type: "wallet:update"; readonly balance: MinorUnits }
+  | {
+      readonly type: "sports:settled";
+      readonly betId: string;
+      readonly status: "won" | "lost" | "void";
+      readonly payout: MinorUnits;
+    }
   | { readonly type: "auth:ok"; readonly userId: string; readonly onlineUserIds: string[] };
 
 export type RealtimeListener = (event: RealtimeEvent) => void;

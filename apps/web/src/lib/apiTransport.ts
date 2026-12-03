@@ -1190,3 +1190,144 @@ export const playLinksApi = {
       },
     ),
 };
+
+export type FootballMarket = "h2h" | "double_chance" | "totals" | "btts";
+
+export type FootballSelection =
+  | "home"
+  | "draw"
+  | "away"
+  | "1x"
+  | "x2"
+  | "12"
+  | "over_2.5"
+  | "under_2.5"
+  | "yes"
+  | "no";
+
+export interface FootballEventOdds {
+  readonly source: "odds-api" | "calibrated";
+  readonly bookmaker: string;
+  readonly updatedAt: string;
+  readonly h2h: { readonly home: number; readonly draw: number; readonly away: number };
+  readonly doubleChance: {
+    readonly homeDraw: number;
+    readonly drawAway: number;
+    readonly homeAway: number;
+  };
+  readonly totals: { readonly line: number; readonly over: number; readonly under: number };
+  readonly btts: { readonly yes: number; readonly no: number };
+}
+
+export interface SportsEventView {
+  readonly id: string;
+  readonly leagueCode: string;
+  readonly leagueName: string;
+  readonly leagueFlag: string;
+  readonly leagueEmblem: string | null;
+  readonly homeTeam: string;
+  readonly awayTeam: string;
+  readonly homeShortName: string;
+  readonly awayShortName: string;
+  readonly homeCrest: string | null;
+  readonly awayCrest: string | null;
+  readonly commenceTime: string;
+  readonly status: string;
+  readonly homeScore: number | null;
+  readonly awayScore: number | null;
+  readonly halfTimeHome: number | null;
+  readonly halfTimeAway: number | null;
+  readonly odds: FootballEventOdds;
+  readonly canBet: boolean;
+}
+
+export interface SportsLeaguePill {
+  readonly code: string;
+  readonly name: string;
+  readonly flag: string;
+  readonly country: string;
+  readonly count: number;
+}
+
+export interface SportsEventsResponse {
+  readonly events: SportsEventView[];
+  readonly leagues: SportsLeaguePill[];
+  readonly counts: { readonly upcoming: number; readonly live: number; readonly finished: number };
+  readonly sync: {
+    readonly lastFixturesSyncAt: string | null;
+    readonly lastOddsSyncAt: string | null;
+    readonly creditsRemaining: number | null;
+    readonly refreshIntervalHours: number | null;
+    readonly hasLiveFeed: boolean;
+  };
+}
+
+export interface SportsBetLegView {
+  readonly id: string;
+  readonly eventId: string;
+  readonly leagueCode: string;
+  readonly leagueName: string;
+  readonly leagueFlag: string;
+  readonly homeTeam: string;
+  readonly awayTeam: string;
+  readonly homeCrest: string | null;
+  readonly awayCrest: string | null;
+  readonly commenceTime: string;
+  readonly eventStatus: string;
+  readonly homeScore: number | null;
+  readonly awayScore: number | null;
+  readonly market: string;
+  readonly selection: string;
+  readonly line: number | null;
+  readonly odds: number;
+  readonly status: string;
+}
+
+export interface SportsBetView {
+  readonly id: string;
+  readonly ticketType: "single" | "parlay";
+  readonly stake: MinorUnits;
+  readonly totalOdds: number;
+  readonly potentialPayout: MinorUnits;
+  readonly payout: MinorUnits;
+  readonly status: "pending" | "won" | "lost" | "void";
+  readonly legsCount: number;
+  readonly createdAt: string;
+  readonly settledAt: string | null;
+  readonly legs: SportsBetLegView[];
+}
+
+export interface SportsBetsResponse {
+  readonly bets: SportsBetView[];
+  readonly stats: {
+    readonly pendingCount: number;
+    readonly wonCount: number;
+    readonly totalWagered: MinorUnits;
+    readonly totalReturned: MinorUnits;
+  };
+}
+
+export const sportsApi = {
+  getEvents: (params?: { league?: string; status?: string; search?: string }) => {
+    const sp = new URLSearchParams();
+    if (params?.league) sp.set("league", params.league);
+    if (params?.status) sp.set("status", params.status);
+    if (params?.search) sp.set("search", params.search);
+    const qs = sp.toString();
+    return apiFetch<SportsEventsResponse>(`/api/sports/football/events${qs ? `?${qs}` : ""}`);
+  },
+  placeBet: (payload: {
+    stake: MinorUnits;
+    legs: ReadonlyArray<{ eventId: string; market: FootballMarket; selection: FootballSelection }>;
+  }) =>
+    apiFetch<{ bet: SportsBetView; balance: MinorUnits }>("/api/sports/football/bets", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getMyBets: () => apiFetch<SportsBetsResponse>("/api/sports/football/bets"),
+  triggerSync: () =>
+    apiFetch<{ ok: boolean }>("/api/sports/football/sync", {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+};

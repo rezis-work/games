@@ -556,6 +556,98 @@ export const dominoStats = pgTable(
   (table) => [index("domino_stats_elo_idx").on(table.elo)],
 );
 
+// ============================================================================
+// FOOTBALL SPORTSBOOK (Cached Free-Tier Odds + Live Scores + Singles & Parlays)
+// ============================================================================
+
+export const sportsEvents = pgTable(
+  "sports_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    footballDataId: integer("football_data_id").unique(),
+    oddsApiId: varchar("odds_api_id", { length: 96 }).unique(),
+    leagueCode: varchar("league_code", { length: 32 }).notNull(),
+    leagueName: varchar("league_name", { length: 96 }).notNull(),
+    leagueEmblem: text("league_emblem"),
+    oddsSportKey: varchar("odds_sport_key", { length: 64 }),
+    homeTeam: varchar("home_team", { length: 120 }).notNull(),
+    awayTeam: varchar("away_team", { length: 120 }).notNull(),
+    homeShortName: varchar("home_short_name", { length: 64 }),
+    awayShortName: varchar("away_short_name", { length: 64 }),
+    homeCrest: text("home_crest"),
+    awayCrest: text("away_crest"),
+    commenceTime: timestamp("commence_time", { withTimezone: true }).notNull(),
+    status: varchar("status", { length: 24 }).notNull().default("upcoming"),
+    homeScore: integer("home_score"),
+    awayScore: integer("away_score"),
+    halfTimeHome: integer("half_time_home"),
+    halfTimeAway: integer("half_time_away"),
+    oddsJson: jsonb("odds_json"),
+    oddsUpdatedAt: timestamp("odds_updated_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("sports_events_league_time_idx").on(table.leagueCode, table.commenceTime),
+    index("sports_events_status_time_idx").on(table.status, table.commenceTime),
+  ],
+);
+
+export const sportsSyncState = pgTable("sports_sync_state", {
+  key: varchar("key", { length: 64 }).primaryKey(),
+  lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }).defaultNow().notNull(),
+  creditsRemaining: integer("credits_remaining"),
+  creditsUsed: integer("credits_used"),
+  metaJson: jsonb("meta_json"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const sportsBets = pgTable(
+  "sports_bets",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    ticketType: varchar("ticket_type", { length: 16 }).notNull(),
+    stake: bigint("stake", { mode: "number" }).notNull(),
+    totalOdds: doublePrecision("total_odds").notNull(),
+    potentialPayout: bigint("potential_payout", { mode: "number" }).notNull(),
+    payout: bigint("payout", { mode: "number" }).notNull().default(0),
+    status: varchar("status", { length: 16 }).notNull().default("pending"),
+    legsCount: integer("legs_count").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("sports_bets_user_created_idx").on(table.userId, table.createdAt),
+    index("sports_bets_status_created_idx").on(table.status, table.createdAt),
+  ],
+);
+
+export const sportsBetLegs = pgTable(
+  "sports_bet_legs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    betId: uuid("bet_id")
+      .notNull()
+      .references(() => sportsBets.id, { onDelete: "cascade" }),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => sportsEvents.id, { onDelete: "cascade" }),
+    market: varchar("market", { length: 24 }).notNull(),
+    selection: varchar("selection", { length: 32 }).notNull(),
+    line: doublePrecision("line"),
+    odds: doublePrecision("odds").notNull(),
+    status: varchar("status", { length: 16 }).notNull().default("pending"),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("sports_bet_legs_bet_idx").on(table.betId),
+    index("sports_bet_legs_event_status_idx").on(table.eventId, table.status),
+  ],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;
 export type WalletRow = typeof wallets.$inferSelect;
@@ -576,3 +668,7 @@ export type BuraMatchRow = typeof buraMatches.$inferSelect;
 export type BuraStatsRow = typeof buraStats.$inferSelect;
 export type DominoMatchRow = typeof dominoMatches.$inferSelect;
 export type DominoStatsRow = typeof dominoStats.$inferSelect;
+export type SportsEventRow = typeof sportsEvents.$inferSelect;
+export type SportsSyncStateRow = typeof sportsSyncState.$inferSelect;
+export type SportsBetRow = typeof sportsBets.$inferSelect;
+export type SportsBetLegRow = typeof sportsBetLegs.$inferSelect;

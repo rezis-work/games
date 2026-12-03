@@ -18,7 +18,9 @@ import { registerFriendRoutes } from "./routes/friends.js";
 import { registerGameRoutes } from "./routes/games.js";
 import { registerJokerRoutes } from "./routes/joker.js";
 import { registerPlayLinkRoutes } from "./routes/playLinks.js";
+import { registerSportsRoutes } from "./routes/sports.js";
 import { registerWalletRoutes } from "./routes/wallet.js";
+import { startSportsSyncWorker } from "./sports/sync.js";
 import { LiveBetHub, registerWebSocketRoutes } from "./ws.js";
 
 export interface BuildAppOptions {
@@ -29,6 +31,9 @@ export interface BuildAppOptions {
   faucetCooldownSeconds?: number;
   rateLimitMax?: number;
   authRateLimitMax?: number;
+  oddsApiKey?: string;
+  footballDataApiKey?: string;
+  sportsSyncEnabled?: boolean;
   logger?: boolean;
 }
 
@@ -79,7 +84,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const registry = createCasinoGameRegistry();
   const hub = new LiveBetHub();
 
+  const sportsSyncConfig = {
+    oddsApiKey: options.oddsApiKey,
+    footballDataApiKey: options.footballDataApiKey,
+    enabled: options.sportsSyncEnabled ?? false,
+    logger: app.log,
+  };
+  const sportsWorker = startSportsSyncWorker(options.db, sportsSyncConfig, hub);
+
   app.addHook("onClose", async () => {
+    sportsWorker.stop();
     hub.closeAll();
   });
 
@@ -142,6 +156,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerJokerRoutes(app, options.db, hub);
   registerPlayLinkRoutes(app, options.db, hub);
   registerMatchChatRoutes(app, options.db, hub);
+  registerSportsRoutes(app, options.db, hub, sportsSyncConfig);
   registerWebSocketRoutes(app, hub, options.db);
 
   return app;

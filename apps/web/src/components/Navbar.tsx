@@ -236,6 +236,18 @@ export function Navbar() {
             <span>{t.common.lobby}</span>
           </Link>
 
+          <Link
+            href="/sports"
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+              pathname === "/sports"
+                ? "bg-gradient-to-r from-emerald-500/25 to-lime-500/20 text-emerald-200 ring-1 ring-emerald-400/50 shadow-[0_0_16px_rgba(16,185,129,0.2)]"
+                : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
+            }`}
+          >
+            <span>⚽</span>
+            <span>{t.common.sportsShort}</span>
+          </Link>
+
           <span className="mx-0.5 h-4 w-px bg-white/10" aria-hidden="true" />
 
           {arenas.map((arena) => {
@@ -281,6 +293,18 @@ export function Navbar() {
             }`}
           >
             {t.common.lobby}
+          </Link>
+
+          <Link
+            href="/sports"
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+              pathname === "/sports"
+                ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/50"
+                : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
+            }`}
+          >
+            <span>⚽</span>
+            <span>{t.common.sportsShort}</span>
           </Link>
 
           <div ref={arenasRef} className="relative">
@@ -587,6 +611,18 @@ export function Navbar() {
           }`}
         >
           <span>{t.common.lobby}</span>
+        </Link>
+
+        <Link
+          href="/sports"
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
+            pathname === "/sports"
+              ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/50"
+              : "bg-white/[0.03] text-slate-300 hover:text-white"
+          }`}
+        >
+          <span>⚽</span>
+          <span>{t.common.sportsShort}</span>
         </Link>
 
         {arenas.map((arena) => {

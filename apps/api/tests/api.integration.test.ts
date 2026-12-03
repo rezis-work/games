@@ -1,4 +1,11 @@
-import { createDbConnection, eq, ledgerEntries, runMigrations, wallets } from "@casino/db";
+import {
+  createDbConnection,
+  eq,
+  ledgerEntries,
+  runMigrations,
+  sportsEvents,
+  wallets,
+} from "@casino/db";
 import {
   applyStagedBackgammonMove,
   getLegalMoves,
@@ -8,6 +15,7 @@ import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { loadApiEnv } from "../src/env.js";
+import { settlePendingSportsBets } from "../src/sports/sync.js";
 
 const DB_URL =
   process.env.DATABASE_URL ?? "postgresql://casino:casino_dev_password@localhost:5439/neon_vault";
@@ -1651,5 +1659,160 @@ describe("@casino/api integration (PostgreSQL + Fastify)", () => {
         expect(afterPreview.json().link.openSeats).toBe(0);
       }
     }
+  });
+
+  it("runs complete Football Bookmaker flow: cached events, Single & Express Parlay bets, past-kickoff/duplicate guards, and idempotent auto-settlement with exact wallet ledger reconciliation", async () => {
+    const bettor = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    const bettorAuth = { authorization: `Bearer ${bettor.json().token}` };
+    const startBal = bettor.json().balance as number;
+
+    const futureKickoff = new Date(Date.now() + 4 * 3_600_000);
+    const pastKickoff = new Date(Date.now() - 3_600_000);
+
+    const [ev1, ev2, evPast] = await conn.db
+      .insert(sportsEvents)
+      .values([
+        {
+          leagueCode: "CL",
+          leagueName: "UEFA Champions League",
+          oddsSportKey: "soccer_uefa_champs_league",
+          homeTeam: "Real Madrid CF",
+          awayTeam: "FC Bayern München",
+          homeShortName: "Real Madrid",
+          awayShortName: "Bayern",
+          commenceTime: futureKickoff,
+          status: "upcoming",
+          oddsJson: {
+            source: "odds-api",
+            bookmaker: "Pinnacle",
+            updatedAt: new Date().toISOString(),
+            h2h: { home: 2.0, draw: 3.5, away: 3.6 },
+            doubleChance: { homeDraw: 1.3, drawAway: 1.75, homeAway: 1.25 },
+            totals: { line: 2.5, over: 1.8, under: 2.0 },
+            btts: { yes: 1.65, no: 2.2 },
+          },
+        },
+        {
+          leagueCode: "PL",
+          leagueName: "Premier League",
+          oddsSportKey: "soccer_epl",
+          homeTeam: "Arsenal FC",
+          awayTeam: "Liverpool FC",
+          homeShortName: "Arsenal",
+          awayShortName: "Liverpool",
+          commenceTime: futureKickoff,
+          status: "upcoming",
+          oddsJson: {
+            source: "odds-api",
+            bookmaker: "Pinnacle",
+            updatedAt: new Date().toISOString(),
+            h2h: { home: 2.2, draw: 3.4, away: 3.2 },
+            doubleChance: { homeDraw: 1.35, drawAway: 1.65, homeAway: 1.28 },
+            totals: { line: 2.5, over: 1.75, under: 2.05 },
+            btts: { yes: 1.6, no: 2.3 },
+          },
+        },
+        {
+          leagueCode: "PL",
+          leagueName: "Premier League",
+          homeTeam: "Chelsea FC",
+          awayTeam: "Everton FC",
+          commenceTime: pastKickoff,
+          status: "upcoming",
+        },
+      ])
+      .returning();
+
+    // 1. Cached events endpoint returns upcoming fixtures with odds
+    const listRes = await app.inject({
+      method: "GET",
+      url: "/api/sports/football/events?status=upcoming",
+    });
+    expect(listRes.statusCode).toBe(200);
+    const listedIds = (listRes.json().events as Array<{ id: string }>).map((e) => e.id);
+    expect(listedIds).toContain(ev1!.id);
+    expect(listedIds).toContain(ev2!.id);
+
+    // 2. Reject past-kickoff bet (prevents past-posting!)
+    const pastRes = await app.inject({
+      method: "POST",
+      url: "/api/sports/football/bets",
+      headers: bettorAuth,
+      payload: {
+        stake: 1000,
+        legs: [{ eventId: evPast!.id, market: "h2h", selection: "home" }],
+      },
+    });
+    expect(pastRes.statusCode).toBe(409);
+
+    // 3. Reject duplicate match in same Express ticket
+    const dupRes = await app.inject({
+      method: "POST",
+      url: "/api/sports/football/bets",
+      headers: bettorAuth,
+      payload: {
+        stake: 1000,
+        legs: [
+          { eventId: ev1!.id, market: "h2h", selection: "home" },
+          { eventId: ev1!.id, market: "totals", selection: "over_2.5" },
+        ],
+      },
+    });
+    expect(dupRes.statusCode).toBe(400);
+
+    // 4. Place 2-leg Express Parlay: Real Madrid win (2.00) × Arsenal/Liverpool Over 2.5 (1.75) = 3.50x on $20 ($70 payout!)
+    const parlayRes = await app.inject({
+      method: "POST",
+      url: "/api/sports/football/bets",
+      headers: bettorAuth,
+      payload: {
+        stake: 2000,
+        legs: [
+          { eventId: ev1!.id, market: "h2h", selection: "home" },
+          { eventId: ev2!.id, market: "totals", selection: "over_2.5" },
+        ],
+      },
+    });
+    expect(parlayRes.statusCode).toBe(201);
+    expect(parlayRes.json().bet.ticketType).toBe("parlay");
+    expect(parlayRes.json().bet.totalOdds).toBe(3.5);
+    expect(parlayRes.json().bet.potentialPayout).toBe(7000);
+    expect(parlayRes.json().balance).toBe(startBal - 2000);
+
+    // 5. Simulate both matches finishing (Real Madrid 2-1 Bayern, Arsenal 2-2 Liverpool) -> auto-settle!
+    await conn.db
+      .update(sportsEvents)
+      .set({ status: "finished", homeScore: 2, awayScore: 1 })
+      .where(eq(sportsEvents.id, ev1!.id));
+    await conn.db
+      .update(sportsEvents)
+      .set({ status: "finished", homeScore: 2, awayScore: 2 })
+      .where(eq(sportsEvents.id, ev2!.id));
+
+    const settled1 = await settlePendingSportsBets(conn.db);
+    expect(settled1).toBeGreaterThanOrEqual(1);
+
+    // Re-running settlement MUST be 100% idempotent (0 double payouts!)
+    const settled2 = await settlePendingSportsBets(conn.db);
+    expect(settled2).toBe(0);
+
+    // 6. Verify ticket marked WON and wallet credited exact +$70.00!
+    const myBetsRes = await app.inject({
+      method: "GET",
+      url: "/api/sports/football/bets",
+      headers: bettorAuth,
+    });
+    expect(myBetsRes.statusCode).toBe(200);
+    const settledTicket = myBetsRes.json().bets[0];
+    expect(settledTicket.status).toBe("won");
+    expect(settledTicket.payout).toBe(7000);
+
+    const meRes = await app.inject({ method: "GET", url: "/api/auth/me", headers: bettorAuth });
+    expect(meRes.json().balance).toBe(startBal - 2000 + 7000);
+
+    // Cleanup test events so local DB stays clean
+    await conn.db.delete(sportsEvents).where(eq(sportsEvents.id, ev1!.id));
+    await conn.db.delete(sportsEvents).where(eq(sportsEvents.id, ev2!.id));
+    await conn.db.delete(sportsEvents).where(eq(sportsEvents.id, evPast!.id));
   });
 });

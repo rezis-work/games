@@ -28,6 +28,9 @@ const envSchema = z
     RATE_LIMIT_MAX: z.coerce.number().int().min(10).max(10_000).default(600),
     AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(1_000).default(20),
     AUTO_MIGRATE: booleanString.default(true),
+    ODDS_API_KEY: z.string().trim().optional(),
+    FOOTBALL_DATA_API_KEY: z.string().trim().optional(),
+    SPORTS_SYNC_ENABLED: booleanString.optional(),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === "production" && !data.DATABASE_URL) {
@@ -51,6 +54,9 @@ export interface ApiEnv {
   readonly rateLimitMax: number;
   readonly authRateLimitMax: number;
   readonly autoMigrate: boolean;
+  readonly oddsApiKey?: string;
+  readonly footballDataApiKey?: string;
+  readonly sportsSyncEnabled: boolean;
 }
 
 export function loadApiEnv(source: Record<string, string | undefined> = process.env): ApiEnv {
@@ -85,5 +91,8 @@ export function loadApiEnv(source: Record<string, string | undefined> = process.
     rateLimitMax: d.RATE_LIMIT_MAX,
     authRateLimitMax: d.AUTH_RATE_LIMIT_MAX,
     autoMigrate: d.AUTO_MIGRATE,
+    oddsApiKey: d.ODDS_API_KEY || undefined,
+    footballDataApiKey: d.FOOTBALL_DATA_API_KEY || undefined,
+    sportsSyncEnabled: d.SPORTS_SYNC_ENABLED ?? d.NODE_ENV !== "test",
   };
 }

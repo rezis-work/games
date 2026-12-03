@@ -526,6 +526,40 @@ export default function CasinoLobbyPage() {
       <QuickPlayLinkCard />
 
       {/* ═══════════════════════════════════════════════════════════════════════ */}
+      {/* 3B. LIVE FOOTBALL BOOKMAKER BANNER                                     */}
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
+      <Link
+        href="/sports"
+        className="group relative block overflow-hidden rounded-3xl border border-emerald-400/40 bg-gradient-to-r from-[#092419] via-[#0b182a] to-[#0a231c] p-5 shadow-2xl transition hover:-translate-y-0.5 hover:border-emerald-300/75 sm:p-6"
+      >
+        <div
+          className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-emerald-400/20 blur-3xl transition group-hover:bg-emerald-400/30"
+          aria-hidden="true"
+        />
+        <div className="relative flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div className="flex items-start gap-4 sm:items-center">
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-emerald-400/40 bg-emerald-500/15 text-3xl shadow-lg shadow-emerald-500/15 transition group-hover:scale-105">
+              ⚽
+            </div>
+            <div>
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-emerald-300">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                {t.sports.eyebrow}
+              </div>
+              <h2 className="mt-1.5 text-lg font-black text-white sm:text-xl">
+                {t.sports.title} — 1X2, Double Chance, O/U 2.5, BTTS &amp; Express
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-300">{t.sports.subtitle}</p>
+            </div>
+          </div>
+          <span className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-300 px-5 py-3 text-xs font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-emerald-500/25 transition group-hover:brightness-110">
+            <span>⚽ {t.common.sportsShort}</span>
+            <span>→</span>
+          </span>
+        </div>
+      </Link>
+
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
       {/* 4. MULTIPLAYER PvP ARENAS — INTERACTIVE HORIZONTAL CAROUSEL            */}
       {/* ═══════════════════════════════════════════════════════════════════════ */}
       <section className="space-y-4">

@@ -18,6 +18,9 @@ async function main(): Promise<void> {
     faucetCooldownSeconds: env.faucetCooldownSeconds,
     rateLimitMax: env.rateLimitMax,
     authRateLimitMax: env.authRateLimitMax,
+    oddsApiKey: env.oddsApiKey,
+    footballDataApiKey: env.footballDataApiKey,
+    sportsSyncEnabled: env.sportsSyncEnabled,
     logger: true,
   });
 
