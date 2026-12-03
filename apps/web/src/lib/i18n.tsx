@@ -673,6 +673,25 @@ export const DICTIONARY = {
       team1Label: "Team 1",
       team2Label: "Team 2",
       partnerTag: "PARTNER",
+      quickPlaySoloTitle: "Instant Solo 4P vs Bots",
+      quickPlaySoloSub: "Free $0 practice • Jump straight in with 3 smart AI players",
+      quickPlayPairsTitle: "Instant 2v2 Pairs (პარაში)",
+      quickPlayPairsSub: "Free $0 practice • Team up with an AI partner vs 2 rivals",
+      quickPlayCta: "Play Now →",
+      advancedRulesBtn: "Custom Rules, Bots & Friends",
+      advancedRulesHide: "Hide Options",
+      howToPlayTitle: "How Georgian Joker Works in 3 Steps",
+      howStep1Title: "1. Call Trump & Bid",
+      howStep1Desc:
+        "Predict how many tricks you'll take. Dealer can't make total bids equal cards dealt!",
+      howStep2Title: "2. Play High / Low Jokers",
+      howStep2Desc:
+        "Use Jokers HIGH (წაიღოს) to win or pull top cards, or LOW (ქვევიდან) to safely duck.",
+      howStep3Title: "3. Hit Exact Bids for Premiums",
+      howStep3Desc:
+        "Complete every hand in a Pulka cleanly to double your best hand & deduct rivals!",
+      stakeLabel: "Stake Per Human",
+      noTablesYet: "No Joker tables yet — launch a 1-click match or share a play link!",
     },
     chess: {
       eyebrow: "Live 1v1 Strategy Arena • 0% Rake",
@@ -1503,6 +1522,25 @@ export const DICTIONARY = {
       team1Label: "გუნდი 1",
       team2Label: "გუნდი 2",
       partnerTag: "პარტნიორი",
+      quickPlaySoloTitle: "სწრაფი თავისთვის (ბოტებთან)",
+      quickPlaySoloSub: "უფასო $0 ვარჯიში • მყისიერი დაწყება 3 ჭკვიან AI მოთამაშესთან",
+      quickPlayPairsTitle: "სწრაფი პარაში (2v2 წყვილები)",
+      quickPlayPairsSub: "უფასო $0 ვარჯიში • ითამაშე AI პარტნიორთან 2 მეტოქის წინააღმდეგ",
+      quickPlayCta: "თამაში →",
+      advancedRulesBtn: "დამატებითი წესები, ბოტები და მეგობრები",
+      advancedRulesHide: "დამალვა",
+      howToPlayTitle: "როგორ ითამაშება ქართული ჯოკერი — 3 ნაბიჯში",
+      howStep1Title: "1. კოზირი და წერა",
+      howStep1Desc:
+        "გამოიცანი რამდენ ხელს წაიღებ. დილერის წესით ჯამი დარიგებულ კარტებს არ უნდა უდრიდეს!",
+      howStep2Title: "2. მაღალი / დაბალი ჯოკერი",
+      howStep2Desc:
+        "ჯოკერი შეგიძლია ჩამოხვიდე მაღალი (წაიღოს) ან ქვევიდან (არ წაიღოს) სტრატეგიულად.",
+      howStep3Title: "3. ზუსტი წერა და პრემია",
+      howStep3Desc:
+        "გაიარე მთელი პულკა ხიშტის გარეშე, გაიორმაგე საუკეთესო ხელი და მოწინააღმდეგეს მოაკელი!",
+      stakeLabel: "ფსონი თითო მოთამაშეზე",
+      noTablesYet: "ჯოკერის მაგიდები ჯერ არ არის — დაიწყე 1 კლიკით ან გააგზავნე ლინკი!",
     },
     chess: {
       eyebrow: "ლაივ 1v1 სტრატეგიული არენა • 0% საკომისიო",
