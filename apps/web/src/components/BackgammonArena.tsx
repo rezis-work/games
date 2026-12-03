@@ -22,6 +22,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCasino } from "./CasinoProvider";
 import { GameIcon } from "./GameIcon";
+import { GameNavigatorBar } from "./GameNavigatorBar";
 import { MatchChat } from "./MatchChat";
 import { QuickPlayLinkCard, WaitingShareLinkBar } from "./QuickPlayLinkCard";
 import { FullscreenButton, useFullscreenMode } from "./useFullscreenMode";
@@ -1181,12 +1182,17 @@ export function BackgammonArena() {
   // RENDER: ARENA HUB (Play / Friends / Leaderboard)
   // ==========================
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
+    <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 sm:space-y-6 sm:px-6 sm:py-7">
+      <GameNavigatorBar mode="pvp" currentSlug="backgammon" />
+
       {/* Arena Hero Header */}
-      <div className="relative overflow-hidden rounded-3xl border border-amber-500/30 bg-gradient-to-br from-[#23150e] via-[#0f172a] to-[#071f1a] p-6 shadow-2xl sm:p-8">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="relative overflow-hidden rounded-3xl border border-cyan-400/30 bg-gradient-to-br from-[#1b1510] via-[#0f172a] to-[#071f1a] p-6 shadow-2xl sm:p-8">
+        <div className="nv-aurora pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-cyan-500/15 blur-3xl" />
+        <div className="relative flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <GameIcon slug="backgammon" className="h-14 w-14 shrink-0" />
+            <div className="nv-float flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-cyan-400/35 bg-slate-950/80 p-1.5 shadow-xl">
+              <GameIcon slug="backgammon" className="h-13 w-13" />
+            </div>
             <div>
               <div className="text-[10px] font-black uppercase tracking-widest text-amber-400">
                 {t.backgammon.eyebrow}

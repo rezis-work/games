@@ -25,6 +25,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCasino } from "./CasinoProvider";
 import { GameIcon } from "./GameIcon";
+import { GameNavigatorBar } from "./GameNavigatorBar";
 import { MatchChat } from "./MatchChat";
 import { QuickPlayLinkCard, WaitingShareLinkBar } from "./QuickPlayLinkCard";
 import { FullscreenButton, useFullscreenMode } from "./useFullscreenMode";
@@ -1306,13 +1307,15 @@ export function ChessArena() {
   ];
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
+    <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 sm:space-y-6 sm:px-6 sm:py-7">
+      <GameNavigatorBar mode="pvp" currentSlug="chess" />
+
       {/* Arena Header Banner */}
       <section className="relative overflow-hidden rounded-3xl border border-amber-500/35 bg-gradient-to-br from-[#1d140c] via-[#121828] to-[#0b1520] p-6 shadow-2xl sm:p-8">
-        <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-amber-500/15 blur-3xl" />
+        <div className="nv-aurora pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-amber-500/20 blur-3xl" />
         <div className="relative flex flex-col justify-between gap-5 md:flex-row md:items-center">
           <div className="flex items-start gap-4">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-amber-400/40 bg-slate-950/80 p-1.5 shadow-xl">
+            <div className="nv-float flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-amber-400/40 bg-slate-950/80 p-1.5 shadow-xl">
               <GameIcon slug="chess" className="h-14 w-14" />
             </div>
             <div>

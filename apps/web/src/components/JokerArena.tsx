@@ -33,6 +33,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCasino } from "./CasinoProvider";
 import { GameIcon } from "./GameIcon";
+import { GameNavigatorBar } from "./GameNavigatorBar";
 import { JokerBoardCanvas } from "./JokerBoardCanvas";
 import { JokerScoreSheet } from "./JokerScoreSheet";
 import { MatchChat } from "./MatchChat";
@@ -728,17 +729,27 @@ export function JokerArena() {
       className={
         isJokerFullscreen
           ? "fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#080714] p-2 sm:p-3.5"
-          : "mx-auto max-w-[1380px] px-2.5 py-2.5 sm:px-6 sm:py-6"
+          : "mx-auto max-w-[1380px] space-y-4 px-2.5 py-3 sm:px-6 sm:py-6"
       }
     >
+      {/* Quick Game & Arena Navigator (hidden during live mobile table & fullscreen) */}
+      {!isJokerFullscreen && (
+        <div className={inLiveMobileTable ? "hidden lg:block" : "block"}>
+          <GameNavigatorBar mode="pvp" currentSlug="joker" />
+        </div>
+      )}
+
       {/* Header Strip (hidden on mobile during active match & in fullscreen) */}
       <div
         className={`${
           isJokerFullscreen ? "hidden" : inLiveMobileTable ? "hidden lg:flex" : "flex"
-        } mb-4 flex-wrap items-center justify-between gap-3 rounded-2xl border border-purple-500/25 bg-gradient-to-r from-[#16102b] via-[#11162b] to-[#0f172a] p-4 shadow-xl`}
+        } relative overflow-hidden flex-wrap items-center justify-between gap-3 rounded-3xl border border-purple-500/30 bg-gradient-to-r from-[#1a1033] via-[#11162b] to-[#0f172a] p-4 shadow-2xl sm:p-5`}
       >
-        <div className="flex items-center gap-3">
-          <GameIcon slug="joker" className="h-11 w-11 shrink-0 sm:h-12 sm:w-12" />
+        <div className="nv-aurora pointer-events-none absolute -right-14 -top-14 h-48 w-48 rounded-full bg-purple-500/20 blur-3xl" />
+        <div className="relative flex items-center gap-3.5">
+          <div className="nv-float flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl border border-purple-400/40 bg-slate-950/80 p-1.5 shadow-lg sm:h-14 sm:w-14">
+            <GameIcon slug="joker" className="h-10 w-10 sm:h-11 sm:w-11" />
+          </div>
           <div>
             <div className="inline-flex items-center gap-1.5 rounded-full border border-purple-400/35 bg-purple-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-purple-300">
               🃏 {t.joker.badge}

@@ -25,6 +25,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useCasino } from "./CasinoProvider";
 import { DurakBoardCanvas } from "./DurakBoardCanvas";
 import { GameIcon } from "./GameIcon";
+import { GameNavigatorBar } from "./GameNavigatorBar";
 import { MatchChat } from "./MatchChat";
 import { QuickPlayLinkCard, WaitingShareLinkBar } from "./QuickPlayLinkCard";
 import { FullscreenButton, useFullscreenMode } from "./useFullscreenMode";
@@ -1422,14 +1423,16 @@ export function DurakArena() {
   );
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
+    <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 sm:space-y-6 sm:px-6 sm:py-7">
+      <GameNavigatorBar mode="pvp" currentSlug="durak" />
+
       {/* Arena Header */}
-      <section className="relative overflow-hidden rounded-3xl border border-rose-500/30 bg-gradient-to-br from-[#230c17] via-[#10182b] to-[#0a1d19] p-6 shadow-2xl sm:p-8">
-        <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-rose-500/15 blur-3xl" />
+      <section className="relative overflow-hidden rounded-3xl border border-rose-500/35 bg-gradient-to-br from-[#230c17] via-[#10182b] to-[#0a1d19] p-6 shadow-2xl sm:p-8">
+        <div className="nv-aurora pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-rose-500/20 blur-3xl" />
 
         <div className="relative flex flex-col justify-between gap-6 md:flex-row md:items-center">
           <div className="flex items-start gap-4">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-rose-400/35 bg-slate-950/80 p-1.5 shadow-lg">
+            <div className="nv-float flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-rose-400/35 bg-slate-950/80 p-1.5 shadow-lg">
               <GameIcon slug="durak" className="h-14 w-14" />
             </div>
             <div>
