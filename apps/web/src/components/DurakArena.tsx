@@ -26,6 +26,7 @@ import { useCasino } from "./CasinoProvider";
 import { DurakBoardCanvas } from "./DurakBoardCanvas";
 import { GameIcon } from "./GameIcon";
 import { MatchChat } from "./MatchChat";
+import { QuickPlayLinkCard, WaitingShareLinkBar } from "./QuickPlayLinkCard";
 import { FullscreenButton, useFullscreenMode } from "./useFullscreenMode";
 
 type ArenaTab = "play" | "friends" | "leaderboard";
@@ -207,6 +208,16 @@ export function DurakArena() {
           void loadLeaderboard();
           void refreshUser();
         }
+      } else if (event.type === "playlink:joined" && event.game === "durak") {
+        void durakApi
+          .getMatch(event.matchId)
+          .then((r) => {
+            if (activeMatchIdRef.current === r.match.id) {
+              setActiveMatch(r.match);
+            }
+            void loadSocialAndMatches();
+          })
+          .catch(() => {});
       } else if (
         event.type === "friend:request" ||
         event.type === "friend:updated" ||
@@ -996,7 +1007,10 @@ export function DurakArena() {
                           : t.durak.podkidnoyTitle}
                       </span>
                     </p>
-                    <div className="mt-5 flex justify-center">
+                    <div className="mx-auto mt-5 flex max-w-xl flex-col items-center gap-3">
+                      {opp.userId === "open" && (
+                        <WaitingShareLinkBar game="durak" matchId={activeMatch.id} />
+                      )}
                       <button
                         type="button"
                         disabled={busy}
@@ -1523,6 +1537,8 @@ export function DurakArena() {
       {/* TAB 1: PLAY & CHALLENGES */}
       {tab === "play" && (
         <div className="space-y-6">
+          <QuickPlayLinkCard fixedGame="durak" compact />
+
           {!user ? (
             <div className="rounded-2xl border border-slate-800 bg-[#0d1424] p-8 text-center">
               <h2 className="text-lg font-black text-white">{t.durak.signInTitle}</h2>

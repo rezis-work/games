@@ -36,6 +36,7 @@ import { GameIcon } from "./GameIcon";
 import { JokerBoardCanvas } from "./JokerBoardCanvas";
 import { JokerScoreSheet } from "./JokerScoreSheet";
 import { MatchChat } from "./MatchChat";
+import { QuickPlayLinkCard, WaitingShareLinkBar } from "./QuickPlayLinkCard";
 import { FullscreenButton, useFullscreenMode } from "./useFullscreenMode";
 
 type ArenaTab = "arena" | "friends" | "leaderboard";
@@ -228,6 +229,14 @@ export function JokerArena() {
           }
           return cur;
         });
+      } else if (event.type === "playlink:joined" && event.game === "joker") {
+        void jokerApi
+          .getMatch(event.matchId)
+          .then((r) => {
+            setActiveMatch((cur) => (cur && cur.id === r.match.id ? r.match : cur));
+            void loadSocialData();
+          })
+          .catch(() => {});
       } else if (event.type === "friend:updated" || event.type === "friend:request") {
         void loadSocialData();
       }
@@ -959,6 +968,7 @@ export function JokerArena() {
                       </button>
                     )}
                   </div>
+                  {hasOpenSeat && <WaitingShareLinkBar game="joker" matchId={activeMatch.id} />}
 
                   {/* 4 Seats Grid */}
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1940,278 +1950,286 @@ export function JokerArena() {
           </div>
         ) : (
           /* ======================== TABLE CREATOR & MATCH LIST ======================== */
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
-            {/* Create 4P Table Card */}
-            <div className="space-y-4 rounded-2xl border border-purple-500/30 bg-[#101528] p-5 shadow-xl">
-              <div>
-                <h2 className="text-lg font-black text-white">{t.joker.createTableTitle}</h2>
-                <p className="mt-0.5 text-xs text-slate-400">{t.joker.createTableSub}</p>
-              </div>
+          <div className="space-y-5">
+            <QuickPlayLinkCard
+              fixedGame="joker"
+              variant={createVariant}
+              teamMode={createTeamMode}
+              compact
+            />
+            <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+              {/* Create 4P Table Card */}
+              <div className="space-y-4 rounded-2xl border border-purple-500/30 bg-[#101528] p-5 shadow-xl">
+                <div>
+                  <h2 className="text-lg font-black text-white">{t.joker.createTableTitle}</h2>
+                  <p className="mt-0.5 text-xs text-slate-400">{t.joker.createTableSub}</p>
+                </div>
 
-              {/* Team Format: 4-Player Solo (თავისთვის) vs 2v2 Pairs (პარაში) */}
-              <div className="space-y-2">
+                {/* Team Format: 4-Player Solo (თავისთვის) vs 2v2 Pairs (პარაში) */}
+                <div className="space-y-2">
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    {(["solo", "pairs"] as const).map((tm) => (
+                      <button
+                        key={tm}
+                        type="button"
+                        onClick={() => setCreateTeamMode(tm)}
+                        className={`cursor-pointer rounded-xl border p-3 text-left transition ${
+                          createTeamMode === tm
+                            ? tm === "pairs"
+                              ? "border-teal-400 bg-teal-500/20 text-teal-100"
+                              : "border-purple-400 bg-purple-500/20 text-white"
+                            : "border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700"
+                        }`}
+                      >
+                        <div className="text-xs font-black">
+                          {tm === "pairs" ? t.joker.teamPairs : t.joker.teamSolo}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                  {createTeamMode === "pairs" && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-500/30 bg-teal-950/30 px-3 py-2">
+                      <span className="text-[11px] font-semibold text-teal-200">
+                        {t.joker.teamPairsHint}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] font-bold uppercase text-slate-400">
+                          {t.joker.doublePassLabel}:
+                        </span>
+                        {([100, 50] as const).map((dp) => (
+                          <button
+                            key={dp}
+                            type="button"
+                            onClick={() => setCreateDoublePassBonus(dp)}
+                            className={`cursor-pointer rounded-lg px-2 py-1 text-[11px] font-black transition ${
+                              createDoublePassBonus === dp
+                                ? "bg-emerald-400 text-slate-950"
+                                : "border border-slate-700 bg-slate-900 text-slate-300"
+                            }`}
+                          >
+                            +{dp}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Game Length */}
                 <div className="grid gap-2.5 sm:grid-cols-2">
-                  {(["solo", "pairs"] as const).map((tm) => (
+                  {(["standard", "nines"] as const).map((v) => (
                     <button
-                      key={tm}
+                      key={v}
                       type="button"
-                      onClick={() => setCreateTeamMode(tm)}
+                      onClick={() => setCreateVariant(v)}
                       className={`cursor-pointer rounded-xl border p-3 text-left transition ${
-                        createTeamMode === tm
-                          ? tm === "pairs"
-                            ? "border-teal-400 bg-teal-500/20 text-teal-100"
-                            : "border-purple-400 bg-purple-500/20 text-white"
+                        createVariant === v
+                          ? "border-purple-400 bg-purple-500/20 text-white"
                           : "border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700"
                       }`}
                     >
                       <div className="text-xs font-black">
-                        {tm === "pairs" ? t.joker.teamPairs : t.joker.teamSolo}
+                        {v === "standard" ? t.joker.modeStandard : t.joker.modeNines}
                       </div>
                     </button>
                   ))}
                 </div>
-                {createTeamMode === "pairs" && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-500/30 bg-teal-950/30 px-3 py-2">
-                    <span className="text-[11px] font-semibold text-teal-200">
-                      {t.joker.teamPairsHint}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] font-bold uppercase text-slate-400">
-                        {t.joker.doublePassLabel}:
-                      </span>
-                      {([100, 50] as const).map((dp) => (
-                        <button
-                          key={dp}
-                          type="button"
-                          onClick={() => setCreateDoublePassBonus(dp)}
-                          className={`cursor-pointer rounded-lg px-2 py-1 text-[11px] font-black transition ${
-                            createDoublePassBonus === dp
-                              ? "bg-emerald-400 text-slate-950"
-                              : "border border-slate-700 bg-slate-900 text-slate-300"
-                          }`}
-                        >
-                          +{dp}
-                        </button>
-                      ))}
+
+                {/* Khishti Rule */}
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {(["fixed", "per_trick"] as const).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setCreateKhishti(k)}
+                      className={`cursor-pointer rounded-xl border p-3 text-left transition ${
+                        createKhishti === k
+                          ? "border-amber-400 bg-amber-500/15 text-amber-200"
+                          : "border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700"
+                      }`}
+                    >
+                      <div className="text-xs font-black">
+                        {k === "fixed" ? t.joker.khishtiFixed : t.joker.khishtiPerTrick}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Stake Presets */}
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-slate-400">
+                    <span>Stake Per Human Player (Default $50)</span>
+                    <span className="font-mono text-emerald-400">{formatMoney(createWager)}</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {STAKE_PRESETS.map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() => setCreateWager(amt)}
+                        className={`cursor-pointer rounded-lg px-3 py-1.5 font-mono text-xs font-bold ${
+                          createWager === amt
+                            ? "bg-emerald-500 text-slate-950"
+                            : "border border-slate-700 bg-slate-900 text-slate-300"
+                        }`}
+                      >
+                        {formatMoney(amt)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* NPC Personality Selector (Select Specific or Random!) */}
+                <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+                  <div className="text-xs font-bold text-purple-200">{t.joker.npcSectionTitle}</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {npcOptions.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setCreateBotProfile(opt.id)}
+                        className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                          createBotProfile === opt.id
+                            ? opt.id === "hammer"
+                              ? "border-rose-400 bg-rose-500/25 text-rose-100"
+                              : "border-purple-400 bg-purple-500/30 text-white"
+                            : "border-slate-700 bg-slate-900 text-slate-300 hover:border-purple-400/50"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    {npcOptions.find((o) => o.id === createBotProfile)?.desc}
+                  </p>
+                </div>
+
+                {/* Pre-invite friends picker */}
+                {friends.length > 0 && (
+                  <div>
+                    <div className="mb-1.5 text-xs font-bold text-slate-400">
+                      {t.joker.selectFriendsHint} ({selectedFriendIds.length}/3):
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {friends.map((f) => {
+                        const picked = selectedFriendIds.includes(f.userId);
+                        return (
+                          <button
+                            key={f.userId}
+                            type="button"
+                            onClick={() => toggleCreateFriend(f.userId)}
+                            className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                              picked
+                                ? "border-purple-400 bg-purple-500/30 text-white"
+                                : "border-slate-700 bg-slate-900 text-slate-300 hover:border-purple-400/50"
+                            }`}
+                          >
+                            {picked ? "✓ " : "+ "}
+                            {f.username} {f.online ? "●" : ""}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
-              </div>
 
-              {/* Game Length */}
-              <div className="grid gap-2.5 sm:grid-cols-2">
-                {(["standard", "nines"] as const).map((v) => (
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={autoFillBots}
+                    onChange={(e) => setAutoFillBots(e.target.checked)}
+                    className="h-4 w-4 accent-purple-500"
+                  />
+                  {t.joker.fillBotsOption}
+                </label>
+
+                {/* Action Buttons */}
+                <div className="flex flex-wrap gap-2.5 pt-1">
                   <button
-                    key={v}
                     type="button"
-                    onClick={() => setCreateVariant(v)}
-                    className={`cursor-pointer rounded-xl border p-3 text-left transition ${
-                      createVariant === v
-                        ? "border-purple-400 bg-purple-500/20 text-white"
-                        : "border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700"
-                    }`}
+                    disabled={busy}
+                    onClick={() => void handleQuickSoloBots()}
+                    className="flex-1 cursor-pointer rounded-xl bg-gradient-to-r from-purple-500 via-fuchsia-500 to-amber-400 px-4 py-3 text-xs font-black text-slate-950 shadow-lg shadow-purple-500/25 transition hover:brightness-110 disabled:opacity-50"
                   >
-                    <div className="text-xs font-black">
-                      {v === "standard" ? t.joker.modeStandard : t.joker.modeNines}
-                    </div>
+                    {t.joker.createSoloBots}
                   </button>
-                ))}
-              </div>
-
-              {/* Khishti Rule */}
-              <div className="grid gap-2.5 sm:grid-cols-2">
-                {(["fixed", "per_trick"] as const).map((k) => (
                   <button
-                    key={k}
                     type="button"
-                    onClick={() => setCreateKhishti(k)}
-                    className={`cursor-pointer rounded-xl border p-3 text-left transition ${
-                      createKhishti === k
-                        ? "border-amber-400 bg-amber-500/15 text-amber-200"
-                        : "border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700"
-                    }`}
+                    disabled={busy}
+                    onClick={() => void handleCreateTable()}
+                    className="cursor-pointer rounded-xl border border-purple-400/50 bg-purple-500/20 px-4 py-3 text-xs font-black text-purple-100 hover:bg-purple-500/30 disabled:opacity-50"
                   >
-                    <div className="text-xs font-black">
-                      {k === "fixed" ? t.joker.khishtiFixed : t.joker.khishtiPerTrick}
-                    </div>
+                    {t.joker.createFriendsTable}
                   </button>
-                ))}
-              </div>
-
-              {/* Stake Presets */}
-              <div>
-                <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-slate-400">
-                  <span>Stake Per Human Player (Default $50)</span>
-                  <span className="font-mono text-emerald-400">{formatMoney(createWager)}</span>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {STAKE_PRESETS.map((amt) => (
-                    <button
-                      key={amt}
-                      type="button"
-                      onClick={() => setCreateWager(amt)}
-                      className={`cursor-pointer rounded-lg px-3 py-1.5 font-mono text-xs font-bold ${
-                        createWager === amt
-                          ? "bg-emerald-500 text-slate-950"
-                          : "border border-slate-700 bg-slate-900 text-slate-300"
-                      }`}
-                    >
-                      {formatMoney(amt)}
-                    </button>
-                  ))}
                 </div>
               </div>
 
-              {/* NPC Personality Selector (Select Specific or Random!) */}
-              <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-                <div className="text-xs font-bold text-purple-200">{t.joker.npcSectionTitle}</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {npcOptions.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setCreateBotProfile(opt.id)}
-                      className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
-                        createBotProfile === opt.id
-                          ? opt.id === "hammer"
-                            ? "border-rose-400 bg-rose-500/25 text-rose-100"
-                            : "border-purple-400 bg-purple-500/30 text-white"
-                          : "border-slate-700 bg-slate-900 text-slate-300 hover:border-purple-400/50"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+              {/* Active & Recent Tables List */}
+              <div className="space-y-3 rounded-2xl border border-slate-800 bg-[#0e1322] p-5">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-black uppercase tracking-wider text-slate-200">
+                    {t.joker.activeTables}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => void loadSocialData()}
+                    className="cursor-pointer rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] font-bold text-slate-300 hover:text-white"
+                  >
+                    {t.common.refresh}
+                  </button>
                 </div>
-                <p className="text-[11px] text-slate-400">
-                  {npcOptions.find((o) => o.id === createBotProfile)?.desc}
-                </p>
-              </div>
 
-              {/* Pre-invite friends picker */}
-              {friends.length > 0 && (
-                <div>
-                  <div className="mb-1.5 text-xs font-bold text-slate-400">
-                    {t.joker.selectFriendsHint} ({selectedFriendIds.length}/3):
+                {matches.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-800 p-8 text-center text-xs text-slate-500">
+                    No Georgian Joker tables yet — click Quick Start or Create 4P Table!
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {friends.map((f) => {
-                      const picked = selectedFriendIds.includes(f.userId);
+                ) : (
+                  <div className="space-y-2">
+                    {matches.map((m) => {
+                      const invited = m.seats.some(
+                        (s) => s.type === "invited" && s.userId === user?.id,
+                      );
                       return (
                         <button
-                          key={f.userId}
+                          key={m.id}
                           type="button"
-                          onClick={() => toggleCreateFriend(f.userId)}
-                          className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
-                            picked
-                              ? "border-purple-400 bg-purple-500/30 text-white"
-                              : "border-slate-700 bg-slate-900 text-slate-300 hover:border-purple-400/50"
-                          }`}
+                          onClick={() => openMatch(m)}
+                          className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3 text-left transition hover:border-purple-400/50"
                         >
-                          {picked ? "✓ " : "+ "}
-                          {f.username} {f.online ? "●" : ""}
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="rounded bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-black uppercase text-purple-300">
+                                {m.variant === "nines" ? "9s" : "24h"}
+                              </span>
+                              <span
+                                className={`rounded px-1.5 py-0.5 text-[10px] font-black uppercase ${
+                                  invited
+                                    ? "bg-amber-500/25 text-amber-300"
+                                    : m.status === "playing"
+                                      ? "bg-emerald-500/20 text-emerald-300"
+                                      : "bg-slate-800 text-slate-400"
+                                }`}
+                              >
+                                {invited ? "INVITED" : m.status.toUpperCase()}
+                              </span>
+                              <span className="font-mono text-xs font-bold text-emerald-400">
+                                {m.isPracticeMode ? "FREE" : formatMoney(m.wager)}
+                              </span>
+                            </div>
+                            <div className="mt-1 truncate text-xs text-slate-300">
+                              {m.seats
+                                .map((s) => (s.type === "open" ? "Open" : s.username))
+                                .join(" • ")}
+                            </div>
+                          </div>
+                          <span className="shrink-0 text-xs font-black text-purple-300">→</span>
                         </button>
                       );
                     })}
                   </div>
-                </div>
-              )}
-
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={autoFillBots}
-                  onChange={(e) => setAutoFillBots(e.target.checked)}
-                  className="h-4 w-4 accent-purple-500"
-                />
-                {t.joker.fillBotsOption}
-              </label>
-
-              {/* Action Buttons */}
-              <div className="flex flex-wrap gap-2.5 pt-1">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleQuickSoloBots()}
-                  className="flex-1 cursor-pointer rounded-xl bg-gradient-to-r from-purple-500 via-fuchsia-500 to-amber-400 px-4 py-3 text-xs font-black text-slate-950 shadow-lg shadow-purple-500/25 transition hover:brightness-110 disabled:opacity-50"
-                >
-                  {t.joker.createSoloBots}
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleCreateTable()}
-                  className="cursor-pointer rounded-xl border border-purple-400/50 bg-purple-500/20 px-4 py-3 text-xs font-black text-purple-100 hover:bg-purple-500/30 disabled:opacity-50"
-                >
-                  {t.joker.createFriendsTable}
-                </button>
+                )}
               </div>
-            </div>
-
-            {/* Active & Recent Tables List */}
-            <div className="space-y-3 rounded-2xl border border-slate-800 bg-[#0e1322] p-5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-black uppercase tracking-wider text-slate-200">
-                  {t.joker.activeTables}
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => void loadSocialData()}
-                  className="cursor-pointer rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] font-bold text-slate-300 hover:text-white"
-                >
-                  {t.common.refresh}
-                </button>
-              </div>
-
-              {matches.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-800 p-8 text-center text-xs text-slate-500">
-                  No Georgian Joker tables yet — click Quick Start or Create 4P Table!
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {matches.map((m) => {
-                    const invited = m.seats.some(
-                      (s) => s.type === "invited" && s.userId === user?.id,
-                    );
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => openMatch(m)}
-                        className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3 text-left transition hover:border-purple-400/50"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="rounded bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-black uppercase text-purple-300">
-                              {m.variant === "nines" ? "9s" : "24h"}
-                            </span>
-                            <span
-                              className={`rounded px-1.5 py-0.5 text-[10px] font-black uppercase ${
-                                invited
-                                  ? "bg-amber-500/25 text-amber-300"
-                                  : m.status === "playing"
-                                    ? "bg-emerald-500/20 text-emerald-300"
-                                    : "bg-slate-800 text-slate-400"
-                              }`}
-                            >
-                              {invited ? "INVITED" : m.status.toUpperCase()}
-                            </span>
-                            <span className="font-mono text-xs font-bold text-emerald-400">
-                              {m.isPracticeMode ? "FREE" : formatMoney(m.wager)}
-                            </span>
-                          </div>
-                          <div className="mt-1 truncate text-xs text-slate-300">
-                            {m.seats
-                              .map((s) => (s.type === "open" ? "Open" : s.username))
-                              .join(" • ")}
-                          </div>
-                        </div>
-                        <span className="shrink-0 text-xs font-black text-purple-300">→</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
             </div>
           </div>
         )

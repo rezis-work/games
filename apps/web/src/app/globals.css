@@ -8,3 +8,99 @@ body {
   background-color: #070b14;
   color: #f8fafc;
 }
+
+@keyframes nv-float {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-10px) rotate(3deg);
+  }
+}
+
+@keyframes nv-float-reverse {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(9px) rotate(-3deg);
+  }
+}
+
+@keyframes nv-aurora {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translate3d(28px, -18px, 0) scale(1.14);
+    opacity: 0.72;
+  }
+}
+
+@keyframes nv-shimmer {
+  0% {
+    background-position: -200% center;
+  }
+  100% {
+    background-position: 200% center;
+  }
+}
+
+@keyframes nv-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes nv-fade-slide {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-nv-float {
+  animation: nv-float 5.5s ease-in-out infinite;
+}
+
+.animate-nv-float-slow {
+  animation: nv-float-reverse 7.2s ease-in-out infinite;
+}
+
+.animate-nv-aurora {
+  animation: nv-aurora 11s ease-in-out infinite;
+}
+
+.animate-nv-shimmer {
+  background-size: 220% auto;
+  animation: nv-shimmer 4.5s linear infinite;
+}
+
+.animate-nv-fade-slide {
+  animation: nv-fade-slide 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-nv-progress {
+  transform-origin: left center;
+  animation: nv-progress 5.5s linear forwards;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

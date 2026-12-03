@@ -33,6 +33,7 @@ import { BuraBoardCanvas } from "./BuraBoardCanvas";
 import { useCasino } from "./CasinoProvider";
 import { GameIcon } from "./GameIcon";
 import { MatchChat } from "./MatchChat";
+import { QuickPlayLinkCard, WaitingShareLinkBar } from "./QuickPlayLinkCard";
 import { FullscreenButton, useFullscreenMode } from "./useFullscreenMode";
 
 type ArenaTab = "play" | "friends" | "leaderboard";
@@ -237,6 +238,14 @@ export function BuraArena() {
             .then((r) => setLeaderboard(r.leaderboard))
             .catch(() => {});
         }
+      } else if (event.type === "playlink:joined" && event.game === "bura") {
+        void buraApi
+          .getMatch(event.matchId)
+          .then((r) => {
+            setActiveMatch((cur) => (cur && cur.id === r.match.id ? r.match : cur));
+            void loadAll();
+          })
+          .catch(() => {});
       } else if (
         event.type === "friend:request" ||
         event.type === "friend:updated" ||
@@ -991,6 +1000,9 @@ export function BuraArena() {
                   </span>{" "}
                   • {targetPts} {t.bura.pointsShort}
                 </p>
+                {opp.userId === "open" && (
+                  <WaitingShareLinkBar game="bura" matchId={activeMatch.id} />
+                )}
                 <div className="mt-5 flex justify-center">
                   <button
                     type="button"
@@ -1865,6 +1877,9 @@ export function BuraArena() {
       {/* TAB 1: PLAY & CHALLENGES */}
       {tab === "play" && (
         <div className="space-y-6">
+          {/* Instant Shareable Play Link */}
+          <QuickPlayLinkCard fixedGame="bura" targetScore={selectedTarget} compact />
+
           {/* Instant Free NPC Bot Match Card */}
           <div className="rounded-3xl border border-amber-400/35 bg-gradient-to-br from-[#200c14] via-[#131424] to-[#0d1522] p-6 shadow-xl">
             <div className="flex flex-wrap items-start justify-between gap-4">

@@ -17,6 +17,7 @@ import { registerFairnessRoutes } from "./routes/fairness.js";
 import { registerFriendRoutes } from "./routes/friends.js";
 import { registerGameRoutes } from "./routes/games.js";
 import { registerJokerRoutes } from "./routes/joker.js";
+import { registerPlayLinkRoutes } from "./routes/playLinks.js";
 import { registerWalletRoutes } from "./routes/wallet.js";
 import { LiveBetHub, registerWebSocketRoutes } from "./ws.js";
 
@@ -139,6 +140,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerDominoRoutes(app, options.db, hub);
   registerDurakRoutes(app, options.db, hub);
   registerJokerRoutes(app, options.db, hub);
+  registerPlayLinkRoutes(app, options.db, hub);
   registerMatchChatRoutes(app, options.db, hub);
   registerWebSocketRoutes(app, hub, options.db);
 

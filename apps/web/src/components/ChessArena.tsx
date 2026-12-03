@@ -26,6 +26,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCasino } from "./CasinoProvider";
 import { GameIcon } from "./GameIcon";
 import { MatchChat } from "./MatchChat";
+import { QuickPlayLinkCard, WaitingShareLinkBar } from "./QuickPlayLinkCard";
 import { FullscreenButton, useFullscreenMode } from "./useFullscreenMode";
 
 const ChessBoardCanvas = dynamic(
@@ -273,6 +274,16 @@ export function ChessArena() {
             showNotice("Match closed.");
           }
         }
+      } else if (event.type === "playlink:joined" && event.game === "chess") {
+        void chessApi
+          .getMatch(event.matchId)
+          .then((r) => {
+            if (activeMatchIdRef.current === r.match.id) {
+              setActiveMatch(r.match);
+            }
+            void loadHubData();
+          })
+          .catch(() => {});
       } else if (
         event.type === "friend:updated" ||
         event.type === "friend:request" ||
@@ -881,14 +892,19 @@ export function ChessArena() {
                   </button>
                 </>
               ) : (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleDeclineInvite(activeMatch.id)}
-                  className="cursor-pointer rounded-xl border border-rose-500/40 bg-rose-950/50 px-5 py-2.5 text-xs font-bold text-rose-200 hover:bg-rose-900/50"
-                >
-                  {t.pvp.cancelChallenge}
-                </button>
+                <div className="flex w-full max-w-xl flex-col items-center gap-3">
+                  {opp.id === "open" && (
+                    <WaitingShareLinkBar game="chess" matchId={activeMatch.id} />
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleDeclineInvite(activeMatch.id)}
+                    className="cursor-pointer rounded-xl border border-rose-500/40 bg-rose-950/50 px-5 py-2.5 text-xs font-bold text-rose-200 hover:bg-rose-900/50"
+                  >
+                    {t.pvp.cancelChallenge}
+                  </button>
+                </div>
               )}
             </div>
           </div>
@@ -1394,6 +1410,8 @@ export function ChessArena() {
       {/* TAB: PLAY & CHALLENGES */}
       {user && tab === "play" && (
         <div className="space-y-6">
+          <QuickPlayLinkCard fixedGame="chess" compact />
+
           {/* Play vs NPC Bot Card */}
           <section className="rounded-3xl border border-amber-500/35 bg-gradient-to-br from-[#19130d] via-[#101626] to-[#0c1420] p-6 shadow-xl">
             <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">

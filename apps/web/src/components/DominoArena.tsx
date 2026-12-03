@@ -31,6 +31,7 @@ import { useCasino } from "./CasinoProvider";
 import { DominoBoardCanvas } from "./DominoBoardCanvas";
 import { GameIcon } from "./GameIcon";
 import { MatchChat } from "./MatchChat";
+import { QuickPlayLinkCard, WaitingShareLinkBar } from "./QuickPlayLinkCard";
 import { FullscreenButton, useFullscreenMode } from "./useFullscreenMode";
 
 type ArenaTab = "play" | "friends" | "leaderboard";
@@ -264,6 +265,14 @@ export function DominoArena() {
             .then((r) => setLeaderboard(r.leaderboard))
             .catch(() => {});
         }
+      } else if (event.type === "playlink:joined" && event.game === "domino") {
+        void dominoApi
+          .getMatch(event.matchId)
+          .then((r) => {
+            setActiveMatch((cur) => (cur && cur.id === r.match.id ? r.match : cur));
+            void loadAll();
+          })
+          .catch(() => {});
       } else if (
         event.type === "friend:request" ||
         event.type === "friend:updated" ||
@@ -950,6 +959,9 @@ export function DominoArena() {
                   • {activeMatch.variant === "draw" ? "Draw" : "Block"} • {targetPts}{" "}
                   {t.domino.pointsShort}
                 </p>
+                {opp.userId === "open" && (
+                  <WaitingShareLinkBar game="domino" matchId={activeMatch.id} />
+                )}
                 <div className="mt-5 flex justify-center">
                   <button
                     type="button"
@@ -1703,6 +1715,14 @@ export function DominoArena() {
       {/* TAB 1: PLAY & CHALLENGES */}
       {tab === "play" && (
         <div className="space-y-6">
+          {/* Instant Shareable Play Link */}
+          <QuickPlayLinkCard
+            fixedGame="domino"
+            variant={selectedVariant}
+            targetScore={selectedTarget}
+            compact
+          />
+
           {/* Instant Free NPC Bot Match Card */}
           <div className="rounded-3xl border border-emerald-400/35 bg-gradient-to-br from-[#0b231d] via-[#0f1726] to-[#0a131f] p-6 shadow-xl">
             <div className="flex flex-wrap items-start justify-between gap-4">

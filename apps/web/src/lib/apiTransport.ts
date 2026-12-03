@@ -1102,3 +1102,55 @@ export const dominoApi = {
     }),
   leaderboard: () => apiFetch<{ leaderboard: DominoLeaderboardEntry[] }>("/api/domino/leaderboard"),
 };
+
+export type PlayLinkGame = "domino" | "bura" | "chess" | "joker" | "durak" | "backgammon";
+
+export interface PlayLinkInfo {
+  readonly game: PlayLinkGame;
+  readonly matchId: string;
+  readonly status: string;
+  readonly hostUsername: string;
+  readonly hostOnline: boolean;
+  readonly wager: MinorUnits;
+  readonly openSeats: number;
+  readonly maxPlayers: number;
+  readonly canJoin: boolean;
+  readonly alreadyJoined: boolean;
+  readonly isHost: boolean;
+  readonly roomPath: string;
+  readonly sharePath: string;
+  readonly meta: string;
+}
+
+export interface CreatePlayLinkResponse {
+  readonly game: PlayLinkGame;
+  readonly matchId: string;
+  readonly wager: MinorUnits;
+  readonly hostUsername: string;
+  readonly sharePath: string;
+  readonly roomPath: string;
+}
+
+export const playLinksApi = {
+  create: (payload: {
+    game: PlayLinkGame;
+    wager?: MinorUnits;
+    variant?: string;
+    targetScore?: number;
+    teamMode?: "solo" | "pairs";
+  }) =>
+    apiFetch<CreatePlayLinkResponse>("/api/play-links", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  get: (game: PlayLinkGame, matchId: string) =>
+    apiFetch<{ link: PlayLinkInfo }>(`/api/play-links/${game}/${matchId}`),
+  join: (game: PlayLinkGame, matchId: string) =>
+    apiFetch<{ ok: boolean; game: PlayLinkGame; matchId: string; roomPath: string }>(
+      `/api/play-links/${game}/${matchId}/join`,
+      {
+        method: "POST",
+        body: JSON.stringify({}),
+      },
+    ),
+};

@@ -11,6 +11,7 @@ import {
   type DurakMatchView,
   type JokerMatchView,
   type MatchChatMessage,
+  type PlayLinkGame,
   backgammonApi,
   buraApi,
   casinoApi,
@@ -45,6 +46,12 @@ export type RealtimeEvent =
   | { readonly type: "durak:update"; readonly match: DurakMatchView }
   | { readonly type: "joker:invite"; readonly match: JokerMatchView }
   | { readonly type: "joker:update"; readonly match: JokerMatchView }
+  | {
+      readonly type: "playlink:joined";
+      readonly game: PlayLinkGame;
+      readonly matchId: string;
+      readonly username: string;
+    }
   | { readonly type: "match:chat"; readonly message: MatchChatMessage }
   | {
       readonly type: "friend:request";

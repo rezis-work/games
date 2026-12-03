@@ -1548,4 +1548,58 @@ describe("@casino/api integration (PostgreSQL + Fastify)", () => {
     expect(botPlay.statusCode).toBe(200);
     expect(botPlay.json().match.view.turnNumber).toBeGreaterThanOrEqual(1);
   });
+
+  it("creates shareable Play Links for all 6 PvP games and lets a brand-new Demo/Guest join with 1 click without friend requests", async () => {
+    const hostGuest = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    const joinerGuest = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    const hostAuth = { authorization: `Bearer ${hostGuest.json().token}` };
+    const joinerAuth = { authorization: `Bearer ${joinerGuest.json().token}` };
+
+    for (const game of ["domino", "bura", "chess", "joker", "durak", "backgammon"] as const) {
+      // 1. Host creates instant share link
+      const created = await app.inject({
+        method: "POST",
+        url: "/api/play-links",
+        headers: hostAuth,
+        payload: { game, wager: 5000 },
+      });
+      expect(created.statusCode).toBe(201);
+      const { matchId, sharePath, roomPath } = created.json();
+      expect(sharePath).toBe(`/join/${game}/${matchId}`);
+      expect(roomPath).toBe(`/${game}?match=${matchId}`);
+
+      // 2. Public preview works while logged out (no Authorization header!)
+      const preview = await app.inject({
+        method: "GET",
+        url: `/api/play-links/${game}/${matchId}`,
+      });
+      expect(preview.statusCode).toBe(200);
+      expect(preview.json().link.canJoin).toBe(true);
+      expect(preview.json().link.hostUsername).toBe(hostGuest.json().user.username);
+
+      // 3. Brand-new Demo Guest joins instantly (no friendship required!)
+      const joined = await app.inject({
+        method: "POST",
+        url: `/api/play-links/${game}/${matchId}/join`,
+        headers: joinerAuth,
+      });
+      expect(joined.statusCode).toBe(200);
+      expect(joined.json().roomPath).toBe(`/${game}?match=${matchId}`);
+
+      // 4. Verify match is now in negotiating (1v1) or lobby with 2 humans (joker)
+      const afterPreview = await app.inject({
+        method: "GET",
+        url: `/api/play-links/${game}/${matchId}`,
+        headers: joinerAuth,
+      });
+      expect(afterPreview.statusCode).toBe(200);
+      expect(afterPreview.json().link.alreadyJoined).toBe(true);
+      if (game === "joker") {
+        expect(afterPreview.json().link.openSeats).toBe(2);
+      } else {
+        expect(afterPreview.json().link.status).toBe("negotiating");
+        expect(afterPreview.json().link.openSeats).toBe(0);
+      }
+    }
+  });
 });

@@ -23,6 +23,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useCasino } from "./CasinoProvider";
 import { GameIcon } from "./GameIcon";
 import { MatchChat } from "./MatchChat";
+import { QuickPlayLinkCard, WaitingShareLinkBar } from "./QuickPlayLinkCard";
 import { FullscreenButton, useFullscreenMode } from "./useFullscreenMode";
 
 const BackgammonBoardCanvas = dynamic(
@@ -209,6 +210,16 @@ export function BackgammonArena() {
             showNotice("Match series finished.");
           }
         }
+      } else if (event.type === "playlink:joined" && event.game === "backgammon") {
+        void backgammonApi
+          .getMatch(event.matchId)
+          .then((r) => {
+            if (activeMatchIdRef.current === r.match.id) {
+              setActiveMatch(r.match);
+            }
+            void loadHubData();
+          })
+          .catch(() => {});
       } else if (
         event.type === "friend:updated" ||
         event.type === "friend:request" ||
@@ -888,18 +899,24 @@ export function BackgammonArena() {
                       </button>
                     </>
                   ) : activeMatch.status === "invited" && isWhite ? (
-                    <div className="flex flex-wrap items-center gap-3">
-                      <div className="rounded-xl border border-amber-400/30 bg-amber-950/20 px-5 py-3 text-xs font-bold text-amber-200">
-                        ⏳ Invite sent to {activeMatch.black.username} — waiting for them to join...
+                    <div className="flex w-full flex-col gap-3">
+                      {activeMatch.black.id === "open" && (
+                        <WaitingShareLinkBar game="backgammon" matchId={activeMatch.id} />
+                      )}
+                      <div className="flex flex-wrap items-center gap-3">
+                        <div className="rounded-xl border border-amber-400/30 bg-amber-950/20 px-5 py-3 text-xs font-bold text-amber-200">
+                          ⏳ Invite sent to {activeMatch.black.username} — waiting for them to
+                          join...
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleDeclineInvite(activeMatch.id)}
+                          className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-xs font-bold text-slate-400 hover:text-white"
+                        >
+                          Cancel Invite
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleDeclineInvite(activeMatch.id)}
-                        className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-xs font-bold text-slate-400 hover:text-white"
-                      >
-                        Cancel Invite
-                      </button>
                     </div>
                   ) : (
                     <>
@@ -1273,6 +1290,8 @@ export function BackgammonArena() {
       {/* TAB 1: PLAY & CHALLENGES */}
       {tab === "play" && (
         <div className="space-y-6">
+          <QuickPlayLinkCard fixedGame="backgammon" compact />
+
           {!user ? (
             <div className="rounded-2xl border border-slate-800 bg-[#0d1424] p-8 text-center">
               <h2 className="text-lg font-black text-white">{t.backgammon.signInTitle}</h2>

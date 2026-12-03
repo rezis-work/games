@@ -217,15 +217,23 @@ async function hydrateMatch(
     wager: row.wager,
     proposedByUserId: row.proposedByUserId,
     white: buildPlayer(row.whiteUserId),
-    black:
-      row.isBotMatch || !row.blackUserId
+    black: row.isBotMatch
+      ? {
+          id: "bot",
+          username: botInfo ? `${botInfo.icon} ${botInfo.defaultName} Bot` : "🤖 Backgammon Bot",
+          elo: botElo,
+          wins: row.blackScore,
+          losses: row.whiteScore,
+          online: true,
+        }
+      : !row.blackUserId
         ? {
-            id: "bot",
-            username: botInfo ? `${botInfo.icon} ${botInfo.defaultName} Bot` : "🤖 Backgammon Bot",
-            elo: botElo,
-            wins: row.blackScore,
-            losses: row.whiteScore,
-            online: true,
+            id: "open",
+            username: "🔗 Open Play Link",
+            elo: 1200,
+            wins: 0,
+            losses: 0,
+            online: false,
           }
         : buildPlayer(row.blackUserId),
     whiteReady: row.whiteReady,

@@ -185,15 +185,24 @@ async function serializeDurakMatchForViewer(
       rematch: match.p1Rematch,
       score: match.p1Score,
     },
-    p2:
-      match.isBotMatch || !match.p2UserId
+    p2: match.isBotMatch
+      ? {
+          userId: "bot",
+          username: botInfo ? `${botInfo.icon} ${botInfo.defaultName} Bot` : "🤖 Durak Bot",
+          elo: botElo,
+          online: true,
+          ready: true,
+          rematch: true,
+          score: match.p2Score,
+        }
+      : !match.p2UserId
         ? {
-            userId: "bot",
-            username: botInfo ? `${botInfo.icon} ${botInfo.defaultName} Bot` : "🤖 Durak Bot",
-            elo: botElo,
-            online: true,
-            ready: true,
-            rematch: true,
+            userId: "open",
+            username: "🔗 Open Play Link",
+            elo: 1200,
+            online: false,
+            ready: false,
+            rematch: false,
             score: match.p2Score,
           }
         : {

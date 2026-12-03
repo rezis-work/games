@@ -152,6 +152,17 @@ async function hydrateMatch(
 
   const buildPlayer = (id: string | null, isWhiteSide: boolean): ChessPlayerView => {
     if (!id) {
+      if (!row.isBotMatch) {
+        return {
+          id: "open",
+          username: "🔗 Open Play Link",
+          elo: 1200,
+          wins: 0,
+          losses: 0,
+          draws: 0,
+          online: false,
+        };
+      }
       return {
         id: "bot",
         username: botInfo ? `${botInfo.icon} ${botInfo.defaultName} Bot` : "🤖 Chess Bot",
