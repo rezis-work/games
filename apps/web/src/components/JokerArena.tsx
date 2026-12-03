@@ -599,6 +599,8 @@ export function JokerArena() {
         }
       }
     } catch (err) {
+      optimisticPlayedCardRef.current = null;
+      setHeldHandView(null);
       setPlaybackOverlay(null);
       setError(err instanceof Error ? err.message : "Action failed");
     } finally {
@@ -635,12 +637,13 @@ export function JokerArena() {
     });
   };
 
-  const handleConfirmJokerPlay = () => {
+  const handleConfirmJokerPlay = (overrideMode?: JokerPlayMode, overrideSuit?: JokerSuit) => {
     if (!activeMatch?.view || !pendingJokerCard || busy) return;
     const view = activeMatch.view;
     const isLeading = view.currentTrick.length === 0;
     const card = pendingJokerCard;
-    const declaredSuit = isLeading ? jokerSuitChoice : undefined;
+    const mode = overrideMode ?? jokerModeChoice;
+    const declaredSuit = isLeading ? (overrideSuit ?? jokerSuitChoice) : undefined;
     setPendingJokerCard(null);
     // Instant 0ms optimistic Joker drop!
     optimisticPlayedCardRef.current = card.id;
@@ -648,7 +651,7 @@ export function JokerArena() {
     setPlaybackOverlay({
       trickPlays: [
         ...view.currentTrick,
-        { seat: view.mySeat, card, jokerMode: jokerModeChoice, declaredSuit },
+        { seat: view.mySeat, card, jokerMode: mode, declaredSuit },
       ],
       activeSeat: view.mySeat,
       hiddenMyCardIds: [card.id],
@@ -656,14 +659,10 @@ export function JokerArena() {
     void runMatchAction(() =>
       jokerApi.play(activeMatch.id, {
         cardId: card.id,
-        jokerMode: jokerModeChoice,
+        jokerMode: mode,
         declaredSuit,
       }),
-    ).catch(() => {
-      optimisticPlayedCardRef.current = null;
-      setHeldHandView(null);
-      setPlaybackOverlay(null);
-    });
+    );
   };
 
   // Friend search handler
@@ -1441,6 +1440,220 @@ export function JokerArena() {
                         onSelectCard={handleSelectCard}
                       />
 
+                      {/* Floating Glass Joker Power Selector Modal (Zero-jump overlay over felt!) */}
+                      {pendingJokerCard &&
+                        activeMatch.status === "playing" &&
+                        activeMatch.view.phase === "playing" &&
+                        !playbackOverlay &&
+                        !roundSummary &&
+                        (() => {
+                          const isLeading = activeMatch.view.currentTrick.length === 0;
+                          const trumpSuit = activeMatch.view.trumpSuit;
+                          const jokerTag = pendingJokerCard.suit === "spades" ? "6♠" : "6♣";
+                          return (
+                            <div
+                              className="absolute inset-0 z-30 flex items-center justify-center rounded-2xl bg-slate-950/75 p-3 backdrop-blur-sm sm:p-4"
+                              onClick={() => setPendingJokerCard(null)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Escape") setPendingJokerCard(null);
+                              }}
+                              role="presentation"
+                            >
+                              <section
+                                className="max-h-full w-full max-w-md space-y-3 overflow-y-auto rounded-3xl border border-fuchsia-400/50 bg-gradient-to-b from-[#1d1238]/98 via-[#121029]/98 to-[#0b0d1e]/98 p-3.5 shadow-2xl shadow-purple-950/80 sm:space-y-3.5 sm:p-5"
+                                onClick={(e) => e.stopPropagation()}
+                                onKeyDown={(e) => e.stopPropagation()}
+                                aria-label={t.joker.jokerModalTitle}
+                              >
+                                {/* Modal Header */}
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2.5">
+                                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-400/40 bg-gradient-to-br from-fuchsia-500/30 to-amber-500/25 text-lg shadow-inner">
+                                      🃏
+                                    </span>
+                                    <div>
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="text-sm font-black text-white">
+                                          {t.joker.jokerModalTitle}
+                                        </span>
+                                        <span className="rounded-md bg-amber-400/20 px-1.5 py-0.5 font-mono text-[10px] font-black text-amber-300">
+                                          {jokerTag}
+                                        </span>
+                                      </div>
+                                      <div className="text-[11px] font-semibold text-purple-200/80">
+                                        {isLeading
+                                          ? locale === "ka"
+                                            ? "პირველი ჩამოსვლა • აირჩიე ძალა და მასტი"
+                                            : "Leading trick • Pick mode & suit"
+                                          : locale === "ka"
+                                            ? "დააჭირე ზემოდან ან ქვევიდან მყისიერად ჩამოსასვლელად"
+                                            : "Tap High or Low to play immediately"}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPendingJokerCard(null)}
+                                    className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/10 bg-slate-900/90 text-xs font-black text-slate-300 transition hover:border-white/25 hover:text-white"
+                                    aria-label={t.joker.cancel}
+                                  >
+                                    ✕
+                                  </button>
+                                </div>
+
+                                {/* High (Top) vs Low (Bottom) Option Cards */}
+                                <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      if (!isLeading) {
+                                        handleConfirmJokerPlay("high");
+                                      } else {
+                                        setJokerModeChoice("high");
+                                      }
+                                    }}
+                                    className={`group relative cursor-pointer overflow-hidden rounded-2xl border p-2.5 text-left transition active:scale-[0.98] disabled:opacity-50 sm:p-3.5 ${
+                                      !isLeading
+                                        ? "border-amber-400/60 bg-gradient-to-br from-amber-500/25 via-amber-500/10 to-slate-900/90 hover:border-amber-300 hover:brightness-110"
+                                        : jokerModeChoice === "high"
+                                          ? "border-amber-400 bg-gradient-to-br from-amber-500/25 via-amber-500/10 to-slate-900/90 ring-1 ring-amber-300/60"
+                                          : "border-white/10 bg-slate-900/80 hover:border-amber-400/40"
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-amber-400/20 text-sm font-black text-amber-300">
+                                        ▲
+                                      </span>
+                                      {!isLeading ? (
+                                        <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">
+                                          {locale === "ka" ? "ჩამოსვლა →" : "PLAY →"}
+                                        </span>
+                                      ) : (
+                                        jokerModeChoice === "high" && (
+                                          <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">
+                                            ✓
+                                          </span>
+                                        )
+                                      )}
+                                    </div>
+                                    <div className="mt-2 text-xs font-black text-amber-200">
+                                      {isLeading ? t.joker.jokerLeadHigh : t.joker.jokerFollowHigh}
+                                    </div>
+                                    <div className="mt-1 text-[11px] leading-snug text-slate-300">
+                                      {isLeading
+                                        ? t.joker.jokerLeadHighSub
+                                        : t.joker.jokerFollowHighSub}
+                                    </div>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      if (!isLeading) {
+                                        handleConfirmJokerPlay("low");
+                                      } else {
+                                        setJokerModeChoice("low");
+                                      }
+                                    }}
+                                    className={`group relative cursor-pointer overflow-hidden rounded-2xl border p-2.5 text-left transition active:scale-[0.98] disabled:opacity-50 sm:p-3.5 ${
+                                      !isLeading
+                                        ? "border-sky-400/60 bg-gradient-to-br from-sky-500/25 via-sky-500/10 to-slate-900/90 hover:border-sky-300 hover:brightness-110"
+                                        : jokerModeChoice === "low"
+                                          ? "border-sky-400 bg-gradient-to-br from-sky-500/25 via-sky-500/10 to-slate-900/90 ring-1 ring-sky-300/60"
+                                          : "border-white/10 bg-slate-900/80 hover:border-sky-400/40"
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-sky-400/20 text-sm font-black text-sky-300">
+                                        ▼
+                                      </span>
+                                      {!isLeading ? (
+                                        <span className="rounded-full bg-sky-400 px-2 py-0.5 text-[10px] font-black text-slate-950">
+                                          {locale === "ka" ? "ჩამოსვლა →" : "PLAY →"}
+                                        </span>
+                                      ) : (
+                                        jokerModeChoice === "low" && (
+                                          <span className="rounded-full bg-sky-400 px-2 py-0.5 text-[10px] font-black text-slate-950">
+                                            ✓
+                                          </span>
+                                        )
+                                      )}
+                                    </div>
+                                    <div className="mt-2 text-xs font-black text-sky-200">
+                                      {isLeading ? t.joker.jokerLeadLow : t.joker.jokerFollowLow}
+                                    </div>
+                                    <div className="mt-1 text-[11px] leading-snug text-slate-300">
+                                      {isLeading
+                                        ? t.joker.jokerLeadLowSub
+                                        : t.joker.jokerFollowLowSub}
+                                    </div>
+                                  </button>
+                                </div>
+
+                                {/* Declared Suit Selector + Confirm CTA (only when leading a trick) */}
+                                {isLeading && (
+                                  <div className="space-y-3 border-t border-white/10 pt-3">
+                                    <div className="flex items-center justify-between">
+                                      <span className="text-[11px] font-black uppercase tracking-wider text-slate-300">
+                                        {t.joker.declareSuit}
+                                      </span>
+                                      {trumpSuit && (
+                                        <span className="text-[10px] font-bold text-amber-300">
+                                          👑 {locale === "ka" ? "კოზირი" : "Trump"}:{" "}
+                                          {JOKER_SUIT_SYMBOL[trumpSuit]}
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    <div className="grid grid-cols-4 gap-2">
+                                      {JOKER_SUITS.map((suit) => {
+                                        const selected = jokerSuitChoice === suit;
+                                        const isTrump = trumpSuit === suit;
+                                        return (
+                                          <button
+                                            key={suit}
+                                            type="button"
+                                            onClick={() => setJokerSuitChoice(suit)}
+                                            className={`relative flex cursor-pointer flex-col items-center justify-center rounded-xl border py-2.5 text-xl font-black transition active:scale-[0.97] ${
+                                              selected
+                                                ? "border-amber-400 bg-amber-500/25 ring-1 ring-amber-300/60"
+                                                : "border-white/10 bg-slate-900/90 hover:border-white/30"
+                                            }`}
+                                          >
+                                            {isTrump && (
+                                              <span className="absolute right-1 top-0.5 text-[10px]">
+                                                👑
+                                              </span>
+                                            )}
+                                            <span className={SUIT_COLOR_CLASS[suit]}>
+                                              {JOKER_SUIT_SYMBOL[suit]}
+                                            </span>
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() =>
+                                        handleConfirmJokerPlay(jokerModeChoice, jokerSuitChoice)
+                                      }
+                                      className="w-full cursor-pointer rounded-xl bg-gradient-to-r from-fuchsia-500 via-amber-400 to-emerald-400 py-3 text-xs font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-amber-500/20 transition hover:brightness-110 active:scale-[0.99] disabled:opacity-50"
+                                    >
+                                      🃏 {t.joker.confirmJoker} •{" "}
+                                      {jokerModeChoice === "high" ? "▲" : "▼"}{" "}
+                                      {JOKER_SUIT_SYMBOL[jokerSuitChoice]}
+                                    </button>
+                                  </div>
+                                )}
+                              </section>
+                            </div>
+                          );
+                        })()}
+
                       {/* Sleek Round Complete Summary Overlay (Fresh Clean Table Behind!) */}
                       {roundSummary && (
                         <div className="absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-slate-950/75 p-4 backdrop-blur-sm">
@@ -1724,107 +1937,22 @@ export function JokerArena() {
                             </div>
                           )
                         ) : activeMatch.view.phase === "playing" ? (
-                          /* 3. Trick Playing Phase + Joker High/Low Modal + Accessible Card Strip */
-                          <div className="space-y-3">
+                          /* 3. Trick Playing Phase (Compact single-row status; Joker modal floats cleanly over felt!) */
+                          <div className="flex w-full items-center justify-center">
                             {pendingJokerCard ? (
-                              <section className="space-y-3 rounded-xl border border-fuchsia-400/50 bg-purple-950/50 p-4">
-                                <div className="flex items-center justify-between">
-                                  <div className="text-sm font-black text-amber-300">
-                                    🃏 {t.joker.jokerModalTitle} (
-                                    {pendingJokerCard.suit === "spades" ? "6♠" : "6♣"})
-                                  </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => setPendingJokerCard(null)}
-                                    className="cursor-pointer text-xs font-bold text-slate-400 hover:text-white"
-                                  >
-                                    {t.joker.cancel}
-                                  </button>
-                                </div>
-
-                                {/* High vs Low Choice */}
-                                <div className="grid gap-2 sm:grid-cols-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => setJokerModeChoice("high")}
-                                    className={`cursor-pointer rounded-xl border p-3 text-left transition ${
-                                      jokerModeChoice === "high"
-                                        ? "border-amber-400 bg-amber-500/20 text-white"
-                                        : "border-slate-700 bg-slate-900/70 text-slate-300"
-                                    }`}
-                                  >
-                                    <div className="text-xs font-black text-amber-300">
-                                      ▲{" "}
-                                      {activeMatch.view.currentTrick.length === 0
-                                        ? t.joker.jokerLeadHigh
-                                        : t.joker.jokerFollowHigh}
-                                    </div>
-                                    <div className="mt-0.5 text-[11px] text-slate-300">
-                                      {activeMatch.view.currentTrick.length === 0
-                                        ? t.joker.jokerLeadHighSub
-                                        : t.joker.jokerFollowHighSub}
-                                    </div>
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    onClick={() => setJokerModeChoice("low")}
-                                    className={`cursor-pointer rounded-xl border p-3 text-left transition ${
-                                      jokerModeChoice === "low"
-                                        ? "border-sky-400 bg-sky-500/20 text-white"
-                                        : "border-slate-700 bg-slate-900/70 text-slate-300"
-                                    }`}
-                                  >
-                                    <div className="text-xs font-black text-sky-300">
-                                      ▼{" "}
-                                      {activeMatch.view.currentTrick.length === 0
-                                        ? t.joker.jokerLeadLow
-                                        : t.joker.jokerFollowLow}
-                                    </div>
-                                    <div className="mt-0.5 text-[11px] text-slate-300">
-                                      {activeMatch.view.currentTrick.length === 0
-                                        ? t.joker.jokerLeadLowSub
-                                        : t.joker.jokerFollowLowSub}
-                                    </div>
-                                  </button>
-                                </div>
-
-                                {/* Declared Suit Selector (only when leading a trick) */}
-                                {activeMatch.view.currentTrick.length === 0 && (
-                                  <div>
-                                    <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-300">
-                                      {t.joker.declareSuit}
-                                    </div>
-                                    <div className="grid grid-cols-4 gap-2">
-                                      {JOKER_SUITS.map((suit) => (
-                                        <button
-                                          key={suit}
-                                          type="button"
-                                          onClick={() => setJokerSuitChoice(suit)}
-                                          className={`cursor-pointer rounded-xl border py-2 text-lg font-black transition ${
-                                            jokerSuitChoice === suit
-                                              ? "border-amber-400 bg-amber-500/25"
-                                              : "border-slate-700 bg-slate-900/80 hover:border-slate-500"
-                                          }`}
-                                        >
-                                          <span className={SUIT_COLOR_CLASS[suit]}>
-                                            {JOKER_SUIT_SYMBOL[suit]}
-                                          </span>
-                                        </button>
-                                      ))}
-                                    </div>
-                                  </div>
-                                )}
-
+                              <div className="flex w-full items-center justify-between gap-2 text-xs font-black text-amber-300">
+                                <span className="truncate">
+                                  🃏 {t.joker.jokerModalTitle} (
+                                  {pendingJokerCard.suit === "spades" ? "6♠" : "6♣"})
+                                </span>
                                 <button
                                   type="button"
-                                  disabled={busy}
-                                  onClick={handleConfirmJokerPlay}
-                                  className="w-full cursor-pointer rounded-xl bg-gradient-to-r from-fuchsia-500 to-amber-400 py-2.5 text-xs font-black text-slate-950 shadow-lg hover:brightness-110"
+                                  onClick={() => setPendingJokerCard(null)}
+                                  className="shrink-0 cursor-pointer rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-slate-300 hover:text-white"
                                 >
-                                  🃏 {t.joker.confirmJoker}
+                                  {t.joker.cancel}
                                 </button>
-                              </section>
+                              </div>
                             ) : activeMatch.view.activeSeat === activeMatch.view.mySeat ? (
                               <div className="flex items-center justify-between gap-2 text-xs font-black text-emerald-300">
                                 <span>👆 {t.joker.playingTurn}</span>
