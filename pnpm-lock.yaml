@@ -217,6 +217,9 @@ importers:
       '@casino/game-dice':
         specifier: workspace:*
         version: link:../../packages/games/dice
+      '@casino/game-domino':
+        specifier: workspace:*
+        version: link:../../packages/games/domino
       '@casino/game-dragon-tiger':
         specifier: workspace:*
         version: link:../../packages/games/dragon-tiger
@@ -341,6 +344,9 @@ importers:
       '@casino/game-dice':
         specifier: workspace:*
         version: link:../../packages/games/dice
+      '@casino/game-domino':
+        specifier: workspace:*
+        version: link:../../packages/games/domino
       '@casino/game-dragon-tiger':
         specifier: workspace:*
         version: link:../../packages/games/dragon-tiger
@@ -652,6 +658,25 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^3.0.7
+        version: 3.2.7(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)
+
+  packages/games/domino:
+    dependencies:
+      '@casino/engine':
+        specifier: workspace:*
+        version: link:../../engine
+      '@casino/game-sdk':
+        specifier: workspace:*
+        version: link:../../game-sdk
+      pixi.js:
+        specifier: ^8.10.2
+        version: 8.23.0
+    devDependencies:
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.4
         version: 3.2.7(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)
 
   packages/games/dragon-tiger:

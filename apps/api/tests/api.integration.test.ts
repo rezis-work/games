@@ -1416,4 +1416,136 @@ describe("@casino/api integration (PostgreSQL + Fastify)", () => {
     expect(botPlay.statusCode).toBe(200);
     expect(botPlay.json().match.view.turnNumber).toBeGreaterThanOrEqual(2);
   });
+
+  it("runs complete Dominoes PvP (friend invite, $50 stake, Draw/Block, play, chat, forfeit & ELO leaderboard) + $0 NPC Bot", async () => {
+    const g1 = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    const g2 = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    const p1 = g1.json();
+    const p2 = g2.json();
+    const auth1 = { authorization: `Bearer ${p1.token}` };
+    const auth2 = { authorization: `Bearer ${p2.token}` };
+
+    const fr = await app.inject({
+      method: "POST",
+      url: "/api/friends/request",
+      headers: auth1,
+      payload: { username: p2.user.username },
+    });
+    expect(fr.statusCode).toBe(201);
+    const frAccept = await app.inject({
+      method: "POST",
+      url: `/api/friends/${fr.json().friendship.id}/accept`,
+      headers: auth2,
+    });
+    expect(frAccept.statusCode).toBe(200);
+
+    // P1 challenges P2 to Draw Dominoes ($50 default, to 100 pts)
+    const ch = await app.inject({
+      method: "POST",
+      url: "/api/domino/matches",
+      headers: auth1,
+      payload: { friendUserId: p2.user.id, wager: 5000, variant: "draw", targetScore: 100 },
+    });
+    expect(ch.statusCode).toBe(201);
+    const matchId = ch.json().match.id as string;
+
+    const acc = await app.inject({
+      method: "POST",
+      url: `/api/domino/matches/${matchId}/accept`,
+      headers: auth2,
+    });
+    expect(acc.statusCode).toBe(200);
+    expect(acc.json().match.status).toBe("negotiating");
+
+    // Both ready -> escrows $50 each & deals 7 tiles each + 14 boneyard
+    await app.inject({
+      method: "POST",
+      url: `/api/domino/matches/${matchId}/ready`,
+      headers: auth1,
+    });
+    const ready2 = await app.inject({
+      method: "POST",
+      url: `/api/domino/matches/${matchId}/ready`,
+      headers: auth2,
+    });
+    expect(ready2.statusCode).toBe(200);
+    const live = ready2.json().match;
+    expect(live.status).toBe("playing");
+    expect(live.view.myHand).toHaveLength(7);
+    expect(live.view.boneyardCount).toBe(14);
+    expect(live.view.boneyardDrawableCount).toBe(12); // leaves 2-tile reserve!
+
+    // Whoever has the opening turn plays the required highest double/tile
+    const starterAuth = live.view.turn === "p1" ? auth1 : auth2;
+    const starterGet = await app.inject({
+      method: "GET",
+      url: `/api/domino/matches/${matchId}`,
+      headers: starterAuth,
+    });
+    const firstPlay = starterGet.json().match.view.legalActions.plays[0];
+    expect(firstPlay).toBeDefined();
+    const playRes = await app.inject({
+      method: "POST",
+      url: `/api/domino/matches/${matchId}/action`,
+      headers: starterAuth,
+      payload: { type: "play", tileId: firstPlay.tileId, end: firstPlay.ends[0] },
+    });
+    expect(playRes.statusCode).toBe(200);
+    expect(playRes.json().match.view.chain).toHaveLength(1);
+
+    // Match chat works for Dominoes
+    const chatRes = await app.inject({
+      method: "POST",
+      url: `/api/matches/domino/${matchId}/chat`,
+      headers: auth1,
+      payload: { body: "დომინო! Nice move!" },
+    });
+    expect(chatRes.statusCode).toBe(201);
+
+    // P2 forfeits -> P1 wins $100 pot (+$50 profit) & appears on ELO leaderboard
+    const ff = await app.inject({
+      method: "POST",
+      url: `/api/domino/matches/${matchId}/forfeit`,
+      headers: auth2,
+    });
+    expect(ff.statusCode).toBe(200);
+    expect(ff.json().match.status).toBe("game_over");
+    expect(ff.json().match.winnerUserId).toBe(p1.user.id);
+
+    const lb = await app.inject({ method: "GET", url: "/api/domino/leaderboard" });
+    expect(lb.statusCode).toBe(200);
+    const p1Lb = lb.json().leaderboard.find((e: { userId: string }) => e.userId === p1.user.id);
+    expect(p1Lb).toBeDefined();
+    expect(p1Lb.wins).toBe(1);
+    expect(p1Lb.netProfit).toBe(5000);
+
+    // Instant $0 Free Practice vs Guru NPC Bot (Block mode)
+    const botCreate = await app.inject({
+      method: "POST",
+      url: "/api/domino/matches/bot",
+      headers: auth1,
+      payload: { botProfile: "guru", variant: "block", targetScore: 150 },
+    });
+    expect(botCreate.statusCode).toBe(201);
+    const botMatch = botCreate.json().match;
+    expect(botMatch.isBotMatch).toBe(true);
+    expect(botMatch.botProfile).toBe("guru");
+    expect(botMatch.variant).toBe("block");
+    expect(botMatch.targetScore).toBe(150);
+    expect(botMatch.wager).toBe(0);
+
+    const legal = botMatch.view.legalActions;
+    const nextAction =
+      legal.plays.length > 0
+        ? { type: "play", tileId: legal.plays[0].tileId, end: legal.plays[0].ends[0] }
+        : { type: "pass" };
+    const botPlay = await app.inject({
+      method: "POST",
+      url: `/api/domino/matches/${botMatch.id}/action`,
+      headers: auth1,
+      payload: nextAction,
+    });
+    expect(botPlay.statusCode).toBe(200);
+    expect(botPlay.json().match.view.turnNumber).toBeGreaterThanOrEqual(1);
+  });
 });

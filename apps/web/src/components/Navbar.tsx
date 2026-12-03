@@ -12,7 +12,7 @@ import { usePwa } from "./PwaInstallPrompt";
 
 interface ArenaNavItem {
   readonly href: string;
-  readonly slug: "bura" | "joker" | "durak" | "backgammon" | "chess";
+  readonly slug: "domino" | "bura" | "joker" | "durak" | "backgammon" | "chess";
   readonly label: string;
   readonly sub: string;
   readonly pending: number;
@@ -38,6 +38,7 @@ export function Navbar() {
     pendingNoticeCount,
     pendingBuraCount,
     pendingChessCount,
+    pendingDominoCount,
     pendingDurakCount,
     pendingJokerCount,
   } = useCasino();
@@ -81,6 +82,16 @@ export function Navbar() {
   }, [arenasOpen, profileOpen]);
 
   const arenas: ArenaNavItem[] = [
+    {
+      href: "/domino",
+      slug: "domino",
+      label: t.common.dominoShort,
+      sub: "Double-Six • Draw & Block",
+      pending: pendingDominoCount,
+      activePill:
+        "bg-gradient-to-r from-emerald-500/25 to-teal-500/15 text-emerald-200 ring-1 ring-emerald-400/50 shadow-[0_0_18px_rgba(16,185,129,0.2)]",
+      badgeBg: "bg-emerald-400 text-slate-950",
+    },
     {
       href: "/bura",
       slug: "bura",
@@ -135,6 +146,7 @@ export function Navbar() {
 
   const activeArena = arenas.find((a) => pathname === a.href) ?? null;
   const totalArenaPending =
+    pendingDominoCount +
     pendingBuraCount +
     pendingChessCount +
     pendingJokerCount +
@@ -165,10 +177,10 @@ export function Navbar() {
           </span>
         </Link>
 
-        {/* CENTER (Desktop lg+): Sleek Floating Frosted Glass Nav Dock */}
+        {/* CENTER (Desktop xl+): Sleek Floating Frosted Glass Nav Dock */}
         <nav
           aria-label="Primary navigation"
-          className="hidden items-center gap-1 rounded-2xl border border-white/[0.08] bg-slate-900/70 p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] lg:flex"
+          className="hidden items-center gap-1 rounded-2xl border border-white/[0.08] bg-slate-900/70 p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] xl:flex"
         >
           <Link
             href="/"
@@ -227,10 +239,10 @@ export function Navbar() {
           })}
         </nav>
 
-        {/* CENTER (Tablet md only): Compact Lobby + Interactive PvP Arenas Mega-Dropdown */}
+        {/* CENTER (Tablet/Laptop md..lg): Compact Lobby + Interactive PvP Arenas Mega-Dropdown */}
         <nav
           aria-label="Tablet navigation"
-          className="hidden items-center gap-1 rounded-2xl border border-white/[0.08] bg-slate-900/70 p-1 md:flex lg:hidden"
+          className="hidden items-center gap-1 rounded-2xl border border-white/[0.08] bg-slate-900/70 p-1 md:flex xl:hidden"
         >
           <Link
             href="/"

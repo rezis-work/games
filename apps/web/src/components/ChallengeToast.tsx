@@ -4,6 +4,7 @@ import {
   backgammonApi,
   buraApi,
   chessApi,
+  dominoApi,
   durakApi,
   friendsApi,
   jokerApi,
@@ -25,6 +26,8 @@ export function ChallengeToast() {
     dismissIncomingBuraInvite,
     incomingChessInvite,
     dismissIncomingChessInvite,
+    incomingDominoInvite,
+    dismissIncomingDominoInvite,
     incomingDurakInvite,
     dismissIncomingDurakInvite,
     incomingJokerInvite,
@@ -39,12 +42,40 @@ export function ChallengeToast() {
     !incomingInvite &&
     !incomingBuraInvite &&
     !incomingChessInvite &&
+    !incomingDominoInvite &&
     !incomingDurakInvite &&
     !incomingJokerInvite &&
     !incomingFriendNotice
   ) {
     return null;
   }
+
+  const handleAcceptDomino = async () => {
+    if (!incomingDominoInvite || busy) return;
+    setBusy(true);
+    try {
+      await dominoApi.accept(incomingDominoInvite.id);
+      dismissIncomingDominoInvite();
+      void refreshPendingCounts();
+      router.push(`/domino?match=${incomingDominoInvite.id}`);
+    } catch {
+      dismissIncomingDominoInvite();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeclineDomino = async () => {
+    if (!incomingDominoInvite || busy) return;
+    setBusy(true);
+    try {
+      await dominoApi.decline(incomingDominoInvite.id);
+    } finally {
+      dismissIncomingDominoInvite();
+      void refreshPendingCounts();
+      setBusy(false);
+    }
+  };
 
   const handleAcceptBura = async () => {
     if (!incomingBuraInvite || busy) return;
@@ -195,6 +226,47 @@ export function ChallengeToast() {
 
   return (
     <div className="fixed bottom-20 right-4 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3 sm:bottom-5 sm:right-5">
+      {incomingDominoInvite && (
+        <div className="rounded-2xl border border-emerald-400/60 bg-[#091c17]/95 p-4 shadow-2xl shadow-emerald-500/25 backdrop-blur-md">
+          <div className="flex items-start gap-3">
+            <GameIcon slug="domino" className="h-10 w-10 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <div className="text-[10px] font-black uppercase tracking-widest text-emerald-300">
+                {t.toast.dominoTitle} ({incomingDominoInvite.variant === "draw" ? "Draw" : "Block"}{" "}
+                • {incomingDominoInvite.targetScore})
+              </div>
+              <div className="mt-0.5 truncate text-sm font-black text-white">
+                {incomingDominoInvite.p1.username} {t.toast.challengedYou}
+              </div>
+              <div className="text-xs text-slate-300">
+                {t.toast.proposedStake}{" "}
+                <span className="font-mono font-bold text-emerald-400">
+                  {formatMoney(incomingDominoInvite.wager)}
+                </span>
+              </div>
+            </div>
+          </div>
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleAcceptDomino()}
+              className="flex-1 cursor-pointer rounded-xl bg-emerald-400 py-2 text-xs font-black text-slate-950 transition hover:bg-emerald-300 disabled:opacity-50"
+            >
+              {t.toast.acceptJoin}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleDeclineDomino()}
+              className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-300 hover:bg-slate-700"
+            >
+              {t.common.decline}
+            </button>
+          </div>
+        </div>
+      )}
+
       {incomingBuraInvite && (
         <div className="rounded-2xl border border-amber-400/60 bg-[#1a0b11]/95 p-4 shadow-2xl shadow-amber-500/25 backdrop-blur-md">
           <div className="flex items-start gap-3">

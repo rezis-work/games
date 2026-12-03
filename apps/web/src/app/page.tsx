@@ -142,12 +142,56 @@ export default function CasinoLobbyPage() {
         </div>
       </section>
 
-      {/* Live Multiplayer PvP Arenas (3-Card Bura, Chess, Georgian Joker 4P, Durak & Backgammon) */}
+      {/* Live Multiplayer PvP Arenas (Dominoes, 3-Card Bura, Chess, Georgian Joker 4P, Durak & Backgammon) */}
       <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {/* 3-Card Bura PvP & NPC Spotlight (Full-width featured banner on md+) */}
-        <div className="relative overflow-hidden rounded-3xl border border-amber-400/45 bg-gradient-to-br from-[#2d0c18] via-[#170f1d] to-[#111422] p-6 shadow-xl md:col-span-2">
-          <div className="pointer-events-none absolute -right-14 -top-14 h-56 w-56 rounded-full bg-amber-400/20 blur-3xl" />
-          <div className="relative flex flex-col justify-between gap-5 md:flex-row md:items-center">
+        {/* Dominoes PvP & NPC Spotlight */}
+        <div className="relative overflow-hidden rounded-3xl border border-emerald-400/45 bg-gradient-to-br from-[#0a2720] via-[#101926] to-[#0b1320] p-6 shadow-xl">
+          <div className="pointer-events-none absolute -right-14 -top-14 h-48 w-48 rounded-full bg-emerald-400/20 blur-3xl" />
+          <div className="relative flex h-full flex-col justify-between gap-5">
+            <div className="flex items-start gap-4">
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-emerald-400/45 bg-slate-950/75 p-1.5 shadow-lg">
+                <GameIcon slug="domino" className="h-14 w-14" />
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/45 bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-emerald-200">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-300" />
+                    {t.lobby.dominoBadge}
+                  </span>
+                  <span className="rounded-full border border-amber-400/30 bg-amber-500/10 px-2.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                    {t.lobby.dominoStakeBadge}
+                  </span>
+                </div>
+                <h2 className="text-lg font-black tracking-tight text-white sm:text-xl">
+                  {t.lobby.dominoTitle}
+                </h2>
+                <p className="text-xs leading-relaxed text-slate-300">{t.lobby.dominoDesc}</p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Link
+                href="/domino"
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-300 px-4 py-2.5 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/25 transition hover:brightness-110"
+              >
+                <span>{t.lobby.dominoCta}</span>
+                <span>→</span>
+              </Link>
+              <Link
+                href="/domino?tab=leaderboard"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/90 bg-slate-900/90 px-3.5 py-2.5 text-xs font-bold text-slate-200 transition hover:border-emerald-400/50 hover:bg-slate-800 hover:text-white"
+              >
+                <span>🏆</span>
+                <span>{t.common.leaderboard}</span>
+              </Link>
+            </div>
+          </div>
+        </div>
+
+        {/* 3-Card Bura PvP & NPC Spotlight */}
+        <div className="relative overflow-hidden rounded-3xl border border-amber-400/45 bg-gradient-to-br from-[#2d0c18] via-[#170f1d] to-[#111422] p-6 shadow-xl">
+          <div className="pointer-events-none absolute -right-14 -top-14 h-48 w-48 rounded-full bg-amber-400/20 blur-3xl" />
+          <div className="relative flex h-full flex-col justify-between gap-5">
             <div className="flex items-start gap-4">
               <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-amber-400/45 bg-slate-950/75 p-1.5 shadow-lg">
                 <GameIcon slug="bura" className="h-14 w-14" />
@@ -165,13 +209,11 @@ export default function CasinoLobbyPage() {
                 <h2 className="text-lg font-black tracking-tight text-white sm:text-xl">
                   {t.lobby.buraTitle}
                 </h2>
-                <p className="max-w-3xl text-xs leading-relaxed text-slate-300">
-                  {t.lobby.buraDesc}
-                </p>
+                <p className="text-xs leading-relaxed text-slate-300">{t.lobby.buraDesc}</p>
               </div>
             </div>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <Link
                 href="/bura"
                 className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 px-4 py-2.5 text-xs font-black text-slate-950 shadow-lg shadow-amber-500/25 transition hover:brightness-110"

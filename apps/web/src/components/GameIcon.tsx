@@ -795,6 +795,50 @@ export function GameIcon({ slug, className = "h-12 w-12" }: GameIconProps) {
         </svg>
       );
 
+    case "domino":
+      return (
+        <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>
+          <rect
+            x="6"
+            y="6"
+            width="52"
+            height="52"
+            rx="12"
+            fill="#09241e"
+            stroke="#10b981"
+            strokeWidth="2.4"
+          />
+          {/* Sculpted tilted ivory [6|5] domino tile */}
+          <g transform="rotate(-14 32 32)">
+            <rect
+              x="20"
+              y="10"
+              width="24"
+              height="44"
+              rx="4.5"
+              fill="#faf6eb"
+              stroke="#d97706"
+              strokeWidth="2"
+            />
+            <line x1="23" y1="32" x2="41" y2="32" stroke="#c2a36b" strokeWidth="1.8" />
+            <circle cx="32" cy="32" r="1.8" fill="#d97706" />
+            {/* Top half: 6 pips */}
+            <circle cx="26.5" cy="15.5" r="2" fill="#0f172a" />
+            <circle cx="37.5" cy="15.5" r="2" fill="#0f172a" />
+            <circle cx="26.5" cy="21" r="2" fill="#0f172a" />
+            <circle cx="37.5" cy="21" r="2" fill="#0f172a" />
+            <circle cx="26.5" cy="26.5" r="2" fill="#0f172a" />
+            <circle cx="37.5" cy="26.5" r="2" fill="#0f172a" />
+            {/* Bottom half: 5 pips (crimson/emerald) */}
+            <circle cx="26.5" cy="38" r="2" fill="#059669" />
+            <circle cx="37.5" cy="38" r="2" fill="#059669" />
+            <circle cx="32" cy="43" r="2.1" fill="#dc2626" />
+            <circle cx="26.5" cy="48" r="2" fill="#059669" />
+            <circle cx="37.5" cy="48" r="2" fill="#059669" />
+          </g>
+        </svg>
+      );
+
     case "bura":
       return (
         <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>

@@ -20,6 +20,7 @@
     "@casino/game-coin-flip": "workspace:*",
     "@casino/game-crash": "workspace:*",
     "@casino/game-dice": "workspace:*",
+    "@casino/game-domino": "workspace:*",
     "@casino/game-dragon-tiger": "workspace:*",
     "@casino/game-dragon-tower": "workspace:*",
     "@casino/game-durak": "workspace:*",

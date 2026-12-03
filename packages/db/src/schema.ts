@@ -493,6 +493,69 @@ export const buraStats = pgTable(
   (table) => [index("bura_stats_elo_idx").on(table.elo)],
 );
 
+export const dominoMatches = pgTable(
+  "domino_matches",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    p1UserId: uuid("p1_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Null when playing against an NPC bot */
+    p2UserId: uuid("p2_user_id").references(() => users.id, { onDelete: "cascade" }),
+    isBotMatch: boolean("is_bot_match").notNull().default(false),
+    /** NPC difficulty when isBotMatch=true: "beginner" | "professional" | "guru" */
+    botProfile: varchar("bot_profile", { length: 16 }),
+    /** 'pending_invite' | 'negotiating' | 'playing' | 'game_over' | 'finished' | 'declined' */
+    status: varchar("status", { length: 20 }).notNull().default("pending_invite"),
+    /** Variant: "draw" | "block" */
+    variant: varchar("variant", { length: 16 }).notNull().default("draw"),
+    /** Match target score: 100 or 150 */
+    targetScore: integer("target_score").notNull().default(100),
+    /** Agreed stake per player in minor units (default 5000 = $50.00; 0 for NPC practice) */
+    wager: bigint("wager", { mode: "number" }).notNull().default(5_000),
+    proposedByUserId: uuid("proposed_by_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    p1Ready: boolean("p1_ready").notNull().default(false),
+    p2Ready: boolean("p2_ready").notNull().default(false),
+    p1Rematch: boolean("p1_rematch").notNull().default(false),
+    p2Rematch: boolean("p2_rematch").notNull().default(false),
+    p1Score: integer("p1_score").notNull().default(0),
+    p2Score: integer("p2_score").notNull().default(0),
+    gamesPlayed: integer("games_played").notNull().default(0),
+    gameState: jsonb("game_state"),
+    winnerUserId: uuid("winner_user_id").references(() => users.id, { onDelete: "set null" }),
+    winReason: varchar("win_reason", { length: 24 }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("domino_matches_p1_idx").on(table.p1UserId, table.status),
+    index("domino_matches_p2_idx").on(table.p2UserId, table.status),
+    index("domino_matches_updated_idx").on(table.updatedAt),
+  ],
+);
+
+export const dominoStats = pgTable(
+  "domino_stats",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    elo: integer("elo").notNull().default(1200),
+    wins: integer("wins").notNull().default(0),
+    losses: integer("losses").notNull().default(0),
+    dominosHit: integer("dominos_hit").notNull().default(0),
+    winStreak: integer("win_streak").notNull().default(0),
+    bestStreak: integer("best_streak").notNull().default(0),
+    netProfit: bigint("net_profit", { mode: "number" }).notNull().default(0),
+    totalWagered: bigint("total_wagered", { mode: "number" }).notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("domino_stats_elo_idx").on(table.elo)],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;
 export type WalletRow = typeof wallets.$inferSelect;
@@ -511,3 +574,5 @@ export type ChessMatchRow = typeof chessMatches.$inferSelect;
 export type ChessStatsRow = typeof chessStats.$inferSelect;
 export type BuraMatchRow = typeof buraMatches.$inferSelect;
 export type BuraStatsRow = typeof buraStats.$inferSelect;
+export type DominoMatchRow = typeof dominoMatches.$inferSelect;
+export type DominoStatsRow = typeof dominoStats.$inferSelect;

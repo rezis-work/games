@@ -18,6 +18,13 @@ import type {
   ChessWinReason,
 } from "@casino/game-chess/logic";
 import type {
+  DominoAction,
+  DominoBotProfile,
+  DominoPlayerView,
+  DominoTargetScore,
+  DominoVariant,
+} from "@casino/game-domino/logic";
+import type {
   DurakAction,
   DurakBotProfile,
   DurakPlayerView,
@@ -575,7 +582,7 @@ export const durakApi = {
 
 export interface MatchChatMessage {
   readonly id: string;
-  readonly gameSlug: "backgammon" | "bura" | "chess" | "durak" | "joker";
+  readonly gameSlug: "backgammon" | "bura" | "chess" | "domino" | "durak" | "joker";
   readonly matchId: string;
   readonly senderUserId: string;
   readonly senderUsername: string;
@@ -584,10 +591,10 @@ export interface MatchChatMessage {
 }
 
 export const matchChatApi = {
-  list: (game: "backgammon" | "bura" | "chess" | "durak" | "joker", matchId: string) =>
+  list: (game: "backgammon" | "bura" | "chess" | "domino" | "durak" | "joker", matchId: string) =>
     apiFetch<{ messages: MatchChatMessage[] }>(`/api/matches/${game}/${matchId}/chat`),
   send: (
-    game: "backgammon" | "bura" | "chess" | "durak" | "joker",
+    game: "backgammon" | "bura" | "chess" | "domino" | "durak" | "joker",
     matchId: string,
     body: string,
   ) =>
@@ -972,4 +979,126 @@ export const buraApi = {
       body: JSON.stringify({}),
     }),
   leaderboard: () => apiFetch<{ leaderboard: BuraLeaderboardEntry[] }>("/api/bura/leaderboard"),
+};
+
+export interface DominoMatchSeatInfo {
+  readonly userId: string;
+  readonly username: string;
+  readonly elo: number;
+  readonly online: boolean;
+  readonly ready: boolean;
+  readonly rematch: boolean;
+  readonly score: number;
+}
+
+export interface DominoMatchView {
+  readonly id: string;
+  readonly status:
+    | "pending_invite"
+    | "negotiating"
+    | "playing"
+    | "game_over"
+    | "finished"
+    | "declined"
+    | "cancelled";
+  readonly variant: DominoVariant;
+  readonly targetScore: DominoTargetScore;
+  readonly isBotMatch: boolean;
+  readonly botProfile: DominoBotProfile | null;
+  readonly wager: MinorUnits;
+  readonly proposedByUserId: string;
+  readonly p1: DominoMatchSeatInfo;
+  readonly p2: DominoMatchSeatInfo;
+  readonly gamesPlayed: number;
+  readonly view: DominoPlayerView | null;
+  readonly winnerUserId: string | null;
+  readonly winReason: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly finishedAt: string | null;
+}
+
+export interface DominoLeaderboardEntry {
+  readonly rank: number;
+  readonly userId: string;
+  readonly username: string;
+  readonly elo: number;
+  readonly wins: number;
+  readonly losses: number;
+  readonly gamesPlayed: number;
+  readonly dominosHit: number;
+  readonly winRate: number;
+  readonly winStreak: number;
+  readonly bestStreak: number;
+  readonly netProfit: MinorUnits;
+  readonly totalWagered: MinorUnits;
+  readonly online: boolean;
+}
+
+export const dominoApi = {
+  listMatches: () => apiFetch<{ matches: DominoMatchView[] }>("/api/domino/matches"),
+  getMatch: (id: string) => apiFetch<{ match: DominoMatchView }>(`/api/domino/matches/${id}`),
+  createBotMatch: (
+    botProfile: DominoBotProfile | "random" = "random",
+    variant: DominoVariant = "draw",
+    targetScore: DominoTargetScore = 100,
+  ) =>
+    apiFetch<{ match: DominoMatchView }>("/api/domino/matches/bot", {
+      method: "POST",
+      body: JSON.stringify({ botProfile, variant, targetScore }),
+    }),
+  challenge: (
+    friendUserId: string,
+    wager = 5000,
+    variant: DominoVariant = "draw",
+    targetScore: DominoTargetScore = 100,
+  ) =>
+    apiFetch<{ match: DominoMatchView }>("/api/domino/matches", {
+      method: "POST",
+      body: JSON.stringify({ friendUserId, wager, variant, targetScore }),
+    }),
+  accept: (id: string) =>
+    apiFetch<{ match: DominoMatchView }>(`/api/domino/matches/${id}/accept`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  decline: (id: string) =>
+    apiFetch<{ match: DominoMatchView }>(`/api/domino/matches/${id}/decline`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  setConfig: (
+    id: string,
+    payload: { wager?: MinorUnits; variant?: DominoVariant; targetScore?: DominoTargetScore },
+  ) =>
+    apiFetch<{ match: DominoMatchView }>(`/api/domino/matches/${id}/stake`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  ready: (id: string) =>
+    apiFetch<{ match: DominoMatchView }>(`/api/domino/matches/${id}/ready`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  action: (id: string, action: DominoAction) =>
+    apiFetch<{ match: DominoMatchView }>(`/api/domino/matches/${id}/action`, {
+      method: "POST",
+      body: JSON.stringify(action),
+    }),
+  forfeit: (id: string) =>
+    apiFetch<{ match: DominoMatchView }>(`/api/domino/matches/${id}/forfeit`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  rematch: (id: string) =>
+    apiFetch<{ match: DominoMatchView }>(`/api/domino/matches/${id}/rematch`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  finish: (id: string) =>
+    apiFetch<{ match: DominoMatchView }>(`/api/domino/matches/${id}/finish`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  leaderboard: () => apiFetch<{ leaderboard: DominoLeaderboardEntry[] }>("/api/domino/leaderboard"),
 };
