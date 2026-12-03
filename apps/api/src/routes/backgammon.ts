@@ -125,6 +125,10 @@ const moveSchema = z.object({
   die: z.number().int().min(1).max(6),
 });
 
+const commitTurnSchema = z.object({
+  moves: z.array(moveSchema).min(1).max(4),
+});
+
 export interface BackgammonPlayerView {
   readonly id: string;
   readonly username: string;
@@ -906,6 +910,86 @@ export function registerBackgammonRoutes(
       nextBoard = applyBackgammonMove(board, parsed.data);
     } catch (err) {
       return reply.code(400).send({ error: err instanceof Error ? err.message : "Illegal move" });
+    }
+
+    // If playing vs NPC Bot and White's turn ended, automatically roll & play Black Bot's turn!
+    if (row.isBotMatch && nextBoard.phase !== "finished" && nextBoard.turn === "black") {
+      const botProfile = (row.botProfile as BackgammonBotProfile) ?? "professional";
+      nextBoard = runPendingBackgammonBotTurns(nextBoard, botProfile);
+    }
+
+    if (nextBoard.phase === "finished" && nextBoard.winner) {
+      const settled = await settleCompletedMatch({
+        db,
+        hub,
+        match: row,
+        winnerColor: nextBoard.winner,
+        winType: nextBoard.winType ?? "normal",
+        finalBoard: nextBoard,
+      });
+      const match = await hydrateMatch(db, hub, settled.updatedMatch);
+      hub.sendToUsers(participantIds(row), { type: "bg:match", match });
+      return reply.send({ match, ...(row.isBotMatch ? {} : { balance: settled.winnerBalance }) });
+    }
+
+    const [updated] = await db
+      .update(backgammonMatches)
+      .set({ boardState: nextBoard, updatedAt: new Date() })
+      .where(eq(backgammonMatches.id, id))
+      .returning();
+
+    const match = await hydrateMatch(db, hub, updated!);
+    hub.sendToUsers(participantIds(row), { type: "bg:match", match });
+    return reply.send({ match });
+  });
+
+  // Commit a full staged turn atomically (supports local Undo of any move before confirming)
+  app.post("/api/backgammon/matches/:id/turn", async (request, reply) => {
+    const me = await resolveAuthenticatedUser(db, request);
+    if (!me) return reply.code(401).send({ error: "Authentication required" });
+
+    const parsed = commitTurnSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "Invalid turn payload" });
+    }
+
+    const { id } = request.params as { id: string };
+    const [row] = await db
+      .select()
+      .from(backgammonMatches)
+      .where(eq(backgammonMatches.id, id))
+      .limit(1);
+
+    if (!row || (row.whiteUserId !== me.id && row.blackUserId !== me.id)) {
+      return reply.code(404).send({ error: "Match not found" });
+    }
+    if (row.status !== "playing" || !row.boardState) {
+      return reply.code(409).send({ error: "Match is not active" });
+    }
+
+    const myColor: BackgammonColor = row.whiteUserId === me.id ? "white" : "black";
+    const board = row.boardState as BackgammonBoardState;
+    if (board.turn !== myColor) {
+      return reply.code(403).send({ error: "Not your turn" });
+    }
+    if (board.phase !== "moving") {
+      return reply.code(409).send({ error: "Roll the dice before moving" });
+    }
+
+    let nextBoard = board;
+    try {
+      for (const mv of parsed.data.moves) {
+        if (nextBoard.phase !== "moving" || nextBoard.turn !== myColor) {
+          throw new Error("Extra move submitted after turn already ended");
+        }
+        nextBoard = applyBackgammonMove(nextBoard, mv);
+      }
+    } catch (err) {
+      return reply.code(400).send({ error: err instanceof Error ? err.message : "Illegal turn" });
+    }
+
+    if (nextBoard.phase !== "finished" && nextBoard.turn === myColor) {
+      return reply.code(400).send({ error: "Use all playable dice before confirming your turn" });
     }
 
     // If playing vs NPC Bot and White's turn ended, automatically roll & play Black Bot's turn!

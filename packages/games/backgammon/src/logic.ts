@@ -487,6 +487,70 @@ export function applyBackgammonMove(
   );
 }
 
+/**
+ * Applies a single legal move during the active player's turn WITHOUT automatically
+ * passing the turn to the opponent when remaining dice hit 0. This allows players
+ * to inspect their final position and Undo any move(s) before confirming their turn.
+ */
+export function applyStagedBackgammonMove(
+  board: BackgammonBoardState,
+  requested: Pick<BackgammonMove, "from" | "to" | "die">,
+): BackgammonBoardState {
+  if (board.phase !== "moving") {
+    throw new Error("Cannot move checkers outside the moving phase");
+  }
+
+  const legal = getLegalMoves(board);
+  const matched = legal.find(
+    (m) => m.from === requested.from && m.to === requested.to && m.die === requested.die,
+  );
+  if (!matched) {
+    throw new Error("Illegal Backgammon move");
+  }
+
+  const moved = applyMoveRaw(board, matched);
+
+  // Victory immediately finishes the game
+  if (moved.borneOff[board.turn] >= TOTAL_CHECKERS) {
+    const winType = determineWinType(moved, board.turn);
+    return appendReplayStep(
+      board,
+      {
+        ...moved,
+        phase: "finished",
+        remainingDice: [],
+        winner: board.turn,
+        winType,
+        turnNotice: `${board.turn === "white" ? "White" : "Black"} wins${winType !== "normal" ? ` (${winType.toUpperCase()})` : ""}!`,
+      },
+      "move",
+      board.turn,
+    );
+  }
+
+  // Keep turn & phase="moving" even when all playable dice are spent so user can Undo or Confirm!
+  const nextRemaining =
+    moved.remainingDice.length > 0 && getLegalMoves(moved).length === 0 ? [] : moved.remainingDice;
+
+  return appendReplayStep(
+    board,
+    {
+      ...moved,
+      remainingDice: nextRemaining,
+      turnNotice: matched.hit ? "Hit! Opponent sent to the bar!" : null,
+    },
+    "move",
+    board.turn,
+  );
+}
+
+/** Returns true when the active player has used all playable dice (or won) and can confirm their turn. */
+export function isBackgammonTurnComplete(board: BackgammonBoardState): boolean {
+  if (board.phase === "finished") return true;
+  if (board.phase !== "moving") return false;
+  return board.remainingDice.length === 0 || getLegalMoves(board).length === 0;
+}
+
 export function computePipCounts(board: BackgammonBoardState): PipCounts {
   let white = board.bar.white * 25;
   let black = board.bar.black * 25;

@@ -9,12 +9,16 @@ import {
   friendsApi,
 } from "@/lib/apiTransport";
 import { formatTemplate, useI18n } from "@/lib/i18n";
-import type {
-  BackgammonBoardState,
-  BackgammonBotProfile,
-  BackgammonColor,
-  BackgammonMove,
-  BackgammonReplayStep,
+import type { BackgammonUndoAnimation } from "@casino/game-backgammon";
+import {
+  type BackgammonBoardState,
+  type BackgammonBotProfile,
+  type BackgammonColor,
+  type BackgammonMove,
+  type BackgammonReplayStep,
+  applyStagedBackgammonMove,
+  computePipCounts,
+  isBackgammonTurnComplete,
 } from "@casino/game-backgammon/logic";
 import { formatMoney, toMinorUnits } from "@casino/game-sdk";
 import dynamic from "next/dynamic";
@@ -85,12 +89,23 @@ export function BackgammonArena() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [playbackBoard, setPlaybackBoard] = useState<BackgammonBoardState | null>(null);
+  const [draftMoves, setDraftMoves] = useState<BackgammonMove[]>([]);
+  const [draftSnapshots, setDraftSnapshots] = useState<BackgammonBoardState[]>([]);
+  const [draftBoard, setDraftBoard] = useState<BackgammonBoardState | null>(null);
+  const [undoEvent, setUndoEvent] = useState<BackgammonUndoAnimation | null>(null);
   const { isFullscreen, toggleFullscreen, exitFullscreen } = useFullscreenMode();
 
   const activeMatchIdRef = useRef<string | null>(initialMatchId);
   const seenBgSeqRef = useRef<{ matchId: string; seq: number }>({ matchId: "", seq: -1 });
   const prevStableBoardRef = useRef<BackgammonBoardState | null>(null);
   const playbackTimersRef = useRef<number[]>([]);
+  const undoSeqRef = useRef(0);
+
+  const clearDraft = useCallback(() => {
+    setDraftMoves([]);
+    setDraftSnapshots([]);
+    setDraftBoard(null);
+  }, []);
 
   const clearPlayback = useCallback(() => {
     for (const id of playbackTimersRef.current) {
@@ -349,9 +364,9 @@ export function BackgammonArena() {
       };
       scheduleAt(offsetMs, () => setPlaybackBoard(frameBoard));
       if (s.kind === "roll") {
-        offsetMs += s.actor === bgMyColor ? 480 : 760;
+        offsetMs += s.actor === bgMyColor ? 620 : 840;
       } else {
-        offsetMs += s.actor === bgMyColor ? 420 : 560;
+        offsetMs += s.actor === bgMyColor ? 460 : 580;
       }
     }
 
@@ -360,10 +375,19 @@ export function BackgammonArena() {
     });
   }, [bgMatchId, bgSeq, bgStatus, bgBoard, bgMyColor, clearPlayback]);
 
+  // Clear local draft moves whenever the server advances the turn/sequence or match changes
+  useEffect(() => {
+    void bgMatchId;
+    void bgSeq;
+    void bgStatus;
+    clearDraft();
+  }, [bgMatchId, bgSeq, bgStatus, clearDraft]);
+
   useEffect(() => clearPlayback, [clearPlayback]);
 
   const openMatchRoom = (match: BackgammonMatchView) => {
     clearPlayback();
+    clearDraft();
     activeMatchIdRef.current = match.id;
     setActiveMatch(match);
     setCustomStakeDollars((match.wager / 100).toFixed(0));
@@ -373,6 +397,7 @@ export function BackgammonArena() {
 
   const leaveRoomView = () => {
     clearPlayback();
+    clearDraft();
     exitFullscreen();
     activeMatchIdRef.current = null;
     setActiveMatch(null);
@@ -549,6 +574,7 @@ export function BackgammonArena() {
   const handleRollDice = async () => {
     if (!activeMatch || busy) return;
     setError(null);
+    clearDraft();
     setBusy(true);
     try {
       const res = await backgammonApi.roll(activeMatch.id);
@@ -560,32 +586,137 @@ export function BackgammonArena() {
     }
   };
 
-  const handleMakeMove = async (move: BackgammonMove) => {
-    if (!activeMatch || busy) return;
+  const commitStagedTurn = useCallback(
+    async (movesToCommit: BackgammonMove[], finalDraftBoard: BackgammonBoardState | null) => {
+      if (!activeMatch || busy || movesToCommit.length === 0) return;
+      setError(null);
+      setBusy(true);
+      try {
+        const prevSeq = seenBgSeqRef.current.seq;
+        const res = await backgammonApi.commitTurn(
+          activeMatch.id,
+          movesToCommit.map((m) => ({ from: m.from, to: m.to, die: m.die })),
+        );
+
+        // Advance seenBgSeqRef past our own already-animated moves so the Playback Director
+        // plays ONLY the opponent/bot's reply without replaying our local staged moves!
+        const serverBoard = res.match.boardState;
+        if (serverBoard && res.match.id === activeMatch.id) {
+          const newSteps = (serverBoard.recentSteps ?? []).filter((s) => s.seq > prevSeq);
+          let lastMyStep: BackgammonReplayStep | null = null;
+          for (const s of newSteps) {
+            if (s.actor === bgMyColor && s.kind === "move") {
+              lastMyStep = s;
+            } else {
+              break;
+            }
+          }
+          if (lastMyStep) {
+            seenBgSeqRef.current = { matchId: res.match.id, seq: lastMyStep.seq };
+            prevStableBoardRef.current = finalDraftBoard ?? {
+              ...serverBoard,
+              points: lastMyStep.points,
+              bar: lastMyStep.bar,
+              borneOff: lastMyStep.borneOff,
+              turn: lastMyStep.turn,
+              phase: lastMyStep.phase,
+              dice: lastMyStep.dice,
+              remainingDice: lastMyStep.remainingDice,
+              lastMove: lastMyStep.lastMove,
+              moveCount: lastMyStep.moveCount,
+              stepSeq: lastMyStep.seq,
+              turnNotice: lastMyStep.turnNotice,
+              winner: null,
+              winType: null,
+            };
+          }
+        }
+
+        clearDraft();
+        setActiveMatch(res.match);
+        if (res.balance !== undefined) setBalance(res.balance);
+        if (res.match.status === "finished") {
+          void refreshUser();
+          void backgammonApi.leaderboard().then((r) => setLeaderboard(r.leaderboard));
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Move failed");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [activeMatch, busy, bgMyColor, clearDraft, setBalance, refreshUser],
+  );
+
+  const handleMakeMove = (move: BackgammonMove) => {
+    if (!activeMatch || busy || playbackBoard || pendingBgPlayback) return;
+    const currentBoard = draftBoard ?? activeMatch.boardState;
+    if (!currentBoard || currentBoard.turn !== bgMyColor || currentBoard.phase !== "moving") {
+      return;
+    }
     setError(null);
-    setBusy(true);
     try {
-      const res = await backgammonApi.move(activeMatch.id, {
-        from: move.from,
-        to: move.to,
-        die: move.die,
-      });
-      setActiveMatch(res.match);
-      if (res.balance !== undefined) setBalance(res.balance);
-      if (res.match.status === "finished") {
-        void refreshUser();
-        void backgammonApi.leaderboard().then((r) => setLeaderboard(r.leaderboard));
+      const nextBoard = applyStagedBackgammonMove(currentBoard, move);
+      const nextMoves = [...draftMoves, move];
+      const nextSnapshots = [...draftSnapshots, currentBoard];
+      setDraftSnapshots(nextSnapshots);
+      setDraftMoves(nextMoves);
+      setDraftBoard(nextBoard);
+
+      // Winning move? Commit immediately so victory triggers without an extra Confirm click!
+      if (nextBoard.phase === "finished") {
+        void commitStagedTurn(nextMoves, nextBoard);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Move failed");
-    } finally {
-      setBusy(false);
+      setError(err instanceof Error ? err.message : "Illegal move");
     }
   };
+
+  const handleUndoMove = useCallback(() => {
+    if (busy || draftMoves.length === 0 || draftSnapshots.length === 0) return;
+    setError(null);
+    const lastMove = draftMoves[draftMoves.length - 1]!;
+    const prevBoard = draftSnapshots[draftSnapshots.length - 1]!;
+    const nextMoves = draftMoves.slice(0, -1);
+    const nextSnapshots = draftSnapshots.slice(0, -1);
+    undoSeqRef.current += 1;
+    setUndoEvent({ seq: undoSeqRef.current, move: lastMove, color: bgMyColor });
+    setDraftMoves(nextMoves);
+    setDraftSnapshots(nextSnapshots);
+    setDraftBoard(nextMoves.length > 0 ? prevBoard : null);
+  }, [busy, draftMoves, draftSnapshots, bgMyColor]);
+
+  const handleConfirmTurn = useCallback(() => {
+    if (busy || draftMoves.length === 0 || !draftBoard) return;
+    if (!isBackgammonTurnComplete(draftBoard)) return;
+    void commitStagedTurn(draftMoves, draftBoard);
+  }, [busy, draftMoves, draftBoard, commitStagedTurn]);
+
+  // Desktop keyboard shortcuts: Ctrl/Cmd+Z to Undo, Enter to Confirm Turn
+  useEffect(() => {
+    if (!activeMatch || activeMatch.status !== "playing") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
+        if (draftMoves.length > 0 && !busy) {
+          e.preventDefault();
+          handleUndoMove();
+        }
+      } else if (e.key === "Enter" && draftBoard && isBackgammonTurnComplete(draftBoard) && !busy) {
+        e.preventDefault();
+        handleConfirmTurn();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeMatch, draftMoves.length, draftBoard, busy, handleUndoMove, handleConfirmTurn]);
 
   const handleForfeit = async () => {
     if (!activeMatch || busy) return;
     setError(null);
+    clearPlayback();
+    clearDraft();
     setBusy(true);
     try {
       const res = await backgammonApi.forfeit(activeMatch.id);
@@ -650,14 +781,26 @@ export function BackgammonArena() {
     const myRematch = isWhite ? activeMatch.whiteRematch : activeMatch.blackRematch;
     const oppRematch = isWhite ? activeMatch.blackRematch : activeMatch.whiteRematch;
     const isPlaybackActive = Boolean(playbackBoard || pendingBgPlayback);
-    const board =
+    const baseBoard =
       playbackBoard ??
       (pendingBgPlayback && prevStableBoardRef.current
         ? prevStableBoardRef.current
         : activeMatch.boardState);
+    const board = !isPlaybackActive && draftBoard ? draftBoard : baseBoard;
+    const livePips = board
+      ? computePipCounts(board)
+      : (activeMatch.pipCounts ?? { white: 167, black: 167 });
     const isMyTurn =
       activeMatch.status === "playing" && !isPlaybackActive && board?.turn === myColor;
     const canRoll = isMyTurn && board?.phase === "rolling";
+    const canUndoMove = isMyTurn && !busy && draftMoves.length > 0 && board?.phase === "moving";
+    const canConfirmTurn =
+      isMyTurn &&
+      !busy &&
+      draftMoves.length > 0 &&
+      board !== null &&
+      board.phase === "moving" &&
+      isBackgammonTurnComplete(board);
     const winnerColor = board?.winner ?? null;
     const winnerName =
       winnerColor === "white"
@@ -994,8 +1137,7 @@ export function BackgammonArena() {
                           {isWhite && <span className="text-emerald-400">(You)</span>}
                         </div>
                         <div className="font-mono text-[10px] text-slate-400">
-                          Pips {activeMatch.pipCounts?.white ?? 167} • {board?.borneOff.white ?? 0}
-                          /15
+                          {t.backgammon.pips} {livePips.white} • {board?.borneOff.white ?? 0}/15
                         </div>
                       </div>
                     </div>
@@ -1007,13 +1149,18 @@ export function BackgammonArena() {
                   <div className="col-span-2 order-first flex h-[56px] flex-col items-center justify-center overflow-hidden rounded-2xl border border-slate-800 bg-[#0d1424] px-3 py-1.5 text-center md:order-none md:col-span-1">
                     {activeMatch.status === "finished" ? (
                       <div className="w-full truncate text-xs font-black uppercase tracking-wider text-amber-300">
-                        🏆 {winnerName} • {formatMoney(activeMatch.wager * 2)}
+                        🏆 {winnerName}
+                        {!activeMatch.isBotMatch && activeMatch.wager > 0
+                          ? ` • ${formatMoney(activeMatch.wager * 2)}`
+                          : ""}
                       </div>
                     ) : isMyTurn ? (
                       <div className="w-full truncate text-xs font-black uppercase tracking-wider text-emerald-400">
                         {canRoll
                           ? t.backgammon.yourTurnRoll
-                          : `${t.backgammon.yourTurnMove} (${board?.remainingDice.join(", ")})`}
+                          : canConfirmTurn
+                            ? t.backgammon.yourTurnConfirm
+                            : `${t.backgammon.yourTurnMove} (${board?.remainingDice.join(", ")})`}
                       </div>
                     ) : (
                       <div className="w-full truncate text-xs font-bold uppercase tracking-wider text-slate-400">
@@ -1040,8 +1187,7 @@ export function BackgammonArena() {
                           {!isWhite && <span className="text-emerald-400">(You)</span>}
                         </div>
                         <div className="font-mono text-[10px] text-slate-400">
-                          Pips {activeMatch.pipCounts?.black ?? 167} • {board?.borneOff.black ?? 0}
-                          /15
+                          {t.backgammon.pips} {livePips.black} • {board?.borneOff.black ?? 0}/15
                         </div>
                       </div>
                     </div>
@@ -1057,10 +1203,15 @@ export function BackgammonArena() {
                     board={board}
                     myColor={myColor}
                     canAct={isMyTurn && !busy}
+                    canUndo={canUndoMove}
+                    canConfirm={canConfirmTurn}
+                    undoEvent={undoEvent}
                     muted={muted}
                     fullscreen={isLiveBoardFullscreen}
                     onRoll={() => void handleRollDice()}
-                    onMove={(move) => void handleMakeMove(move)}
+                    onMove={handleMakeMove}
+                    onUndo={handleUndoMove}
+                    onConfirm={handleConfirmTurn}
                   />
 
                   {/* Post-Game Victory / Retry or Finish Overlay (waits until final glide finishes!) */}
@@ -1127,7 +1278,7 @@ export function BackgammonArena() {
                   )}
                 </div>
 
-                {/* Bottom Controls (Fixed-height single row -> zero board jump on Roll!) */}
+                {/* Bottom Controls (Fixed-height single row -> zero board jump on Roll / Undo / Confirm!) */}
                 {activeMatch.status === "playing" && (
                   <div
                     className={`flex shrink-0 flex-nowrap items-center justify-between gap-2 overflow-hidden rounded-2xl border border-slate-800 bg-[#0d1424] px-3 sm:px-5 ${
@@ -1137,26 +1288,48 @@ export function BackgammonArena() {
                     <div className="min-w-0 truncate text-xs text-slate-300">
                       {canRoll
                         ? t.backgammon.tapToRoll
-                        : isMyTurn
-                          ? t.backgammon.tapToMove
-                          : formatTemplate(t.backgammon.watchingLive, { name: opp.username })}
+                        : canConfirmTurn
+                          ? t.backgammon.tapConfirmHint
+                          : isMyTurn
+                            ? t.backgammon.tapToMove
+                            : formatTemplate(t.backgammon.watchingLive, { name: opp.username })}
                     </div>
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                       {canRoll && (
                         <button
                           type="button"
                           disabled={busy}
                           onClick={() => void handleRollDice()}
-                          className="min-h-[40px] shrink-0 cursor-pointer rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-emerald-400 active:scale-[0.98] disabled:opacity-50"
+                          className="min-h-[40px] shrink-0 cursor-pointer whitespace-nowrap rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-emerald-400 active:scale-[0.98] disabled:opacity-50 sm:px-4"
                         >
                           {t.backgammon.rollDice}
+                        </button>
+                      )}
+                      {canUndoMove && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={handleUndoMove}
+                          className="min-h-[40px] shrink-0 cursor-pointer whitespace-nowrap rounded-xl border border-amber-400/50 bg-amber-950/40 px-3 py-2 text-xs font-black text-amber-200 transition hover:bg-amber-900/50 active:scale-[0.98] disabled:opacity-40 sm:px-3.5"
+                        >
+                          {t.backgammon.undoMove}
+                        </button>
+                      )}
+                      {canConfirmTurn && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={handleConfirmTurn}
+                          className="min-h-[40px] shrink-0 cursor-pointer whitespace-nowrap rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black uppercase tracking-wider text-slate-950 shadow-md shadow-emerald-500/25 transition hover:bg-emerald-400 active:scale-[0.98] disabled:opacity-50 sm:px-4"
+                        >
+                          {t.backgammon.confirmTurn}
                         </button>
                       )}
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() => void handleForfeit()}
-                        className="min-h-[40px] shrink-0 cursor-pointer rounded-xl border border-rose-500/40 bg-rose-950/30 px-3.5 py-2 text-xs font-bold text-rose-300 hover:bg-rose-950/50 disabled:opacity-40"
+                        className="min-h-[40px] shrink-0 cursor-pointer whitespace-nowrap rounded-xl border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-xs font-bold text-rose-300 hover:bg-rose-950/50 disabled:opacity-40 sm:px-3.5"
                       >
                         {t.pvp.resign}
                       </button>

@@ -1,4 +1,9 @@
 import { createDbConnection, eq, ledgerEntries, runMigrations, wallets } from "@casino/db";
+import {
+  applyStagedBackgammonMove,
+  getLegalMoves,
+  isBackgammonTurnComplete,
+} from "@casino/game-backgammon/logic";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
@@ -622,6 +627,51 @@ describe("@casino/api integration (PostgreSQL + Fastify)", () => {
       bgBotMatch = moveRes2.json().match;
     }
     expect(bgBotMatch.boardState.turn).toBe("white");
+
+    // Test atomic staged-turn commit (/turn) — supports client Undo before confirming!
+    if (bgBotMatch.status === "playing" && bgBotMatch.boardState.phase === "rolling") {
+      const rollRes2 = await app.inject({
+        method: "POST",
+        url: `/api/backgammon/matches/${bgBotMatch.id}/roll`,
+        headers: auth1,
+      });
+      expect(rollRes2.statusCode).toBe(200);
+      bgBotMatch = rollRes2.json().match;
+    }
+    if (bgBotMatch.status === "playing" && bgBotMatch.boardState.phase === "moving") {
+      let staged = bgBotMatch.boardState;
+      const plannedMoves: Array<{ from: number | "bar"; to: number | "off"; die: number }> = [];
+      let safety = 0;
+      while (!isBackgammonTurnComplete(staged) && safety < 4) {
+        safety += 1;
+        const nextLegal = getLegalMoves(staged);
+        if (nextLegal.length === 0) break;
+        const pick = nextLegal[0]!;
+        plannedMoves.push({ from: pick.from, to: pick.to, die: pick.die });
+        staged = applyStagedBackgammonMove(staged, pick);
+      }
+      if (plannedMoves.length > 1) {
+        // Submitting only a partial turn must be rejected with 400
+        const partialRes = await app.inject({
+          method: "POST",
+          url: `/api/backgammon/matches/${bgBotMatch.id}/turn`,
+          headers: auth1,
+          payload: { moves: [plannedMoves[0]] },
+        });
+        expect(partialRes.statusCode).toBe(400);
+      }
+      if (plannedMoves.length > 0) {
+        const turnCommitRes = await app.inject({
+          method: "POST",
+          url: `/api/backgammon/matches/${bgBotMatch.id}/turn`,
+          headers: auth1,
+          payload: { moves: plannedMoves },
+        });
+        expect(turnCommitRes.statusCode).toBe(200);
+        bgBotMatch = turnCommitRes.json().match;
+        expect(bgBotMatch.boardState.turn).toBe("white");
+      }
+    }
 
     // Forfeit -> finished -> 1-click instant rematch back to "playing"
     const bgBotForfeit = await app.inject({

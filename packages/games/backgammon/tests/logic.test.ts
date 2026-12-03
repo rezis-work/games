@@ -4,6 +4,7 @@ import {
   type BackgammonBoardState,
   type BackgammonBotProfile,
   applyBackgammonMove,
+  applyStagedBackgammonMove,
   calculateEloUpdate,
   canBearOff,
   chooseBackgammonBotTurn,
@@ -11,6 +12,7 @@ import {
   createInitialBoard,
   createStandardPoints,
   getLegalMoves,
+  isBackgammonTurnComplete,
   pickRandomBackgammonBotProfile,
   rollTurnDice,
 } from "../src/logic.js";
@@ -210,5 +212,37 @@ describe("Backgammon PvP Engine & Official International Rules", () => {
       expect(board.phase).toBe("finished");
       expect(board.winner).not.toBeNull();
     }
+  });
+
+  it("supports staged turn moves without premature turn flip so players can undo any move before confirming", () => {
+    const start = createInitialBoard("white", [6, 1]);
+    expect(isBackgammonTurnComplete(start)).toBe(false);
+
+    const legal1 = getLegalMoves(start);
+    const move1 = legal1.find((m) => m.die === 6)!;
+    expect(move1).toBeDefined();
+
+    const staged1 = applyStagedBackgammonMove(start, move1);
+    expect(staged1.turn).toBe("white");
+    expect(staged1.phase).toBe("moving");
+    expect(staged1.remainingDice).toEqual([1]);
+    expect(isBackgammonTurnComplete(staged1)).toBe(false);
+
+    const legal2 = getLegalMoves(staged1);
+    const move2 = legal2[0]!;
+    const staged2 = applyStagedBackgammonMove(staged1, move2);
+    // Still White's turn in "moving" phase with 0 remaining dice -> ready to Undo or Confirm!
+    expect(staged2.turn).toBe("white");
+    expect(staged2.phase).toBe("moving");
+    expect(staged2.remainingDice).toEqual([]);
+    expect(isBackgammonTurnComplete(staged2)).toBe(true);
+
+    // Committing the same move sequence via applyBackgammonMove matches board points exactly and flips turn
+    const committed = applyBackgammonMove(applyBackgammonMove(start, move1), move2);
+    expect(committed.points).toEqual(staged2.points);
+    expect(committed.bar).toEqual(staged2.bar);
+    expect(committed.borneOff).toEqual(staged2.borneOff);
+    expect(committed.turn).toBe("black");
+    expect(committed.phase).toBe("rolling");
   });
 });

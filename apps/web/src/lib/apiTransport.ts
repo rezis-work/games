@@ -476,6 +476,14 @@ export const backgammonApi = {
         body: JSON.stringify(move),
       },
     ),
+  commitTurn: (id: string, moves: readonly Pick<BackgammonMove, "from" | "to" | "die">[]) =>
+    apiFetch<{ match: BackgammonMatchView; balance?: MinorUnits }>(
+      `/api/backgammon/matches/${id}/turn`,
+      {
+        method: "POST",
+        body: JSON.stringify({ moves }),
+      },
+    ),
   forfeit: (id: string) =>
     apiFetch<{ match: BackgammonMatchView }>(`/api/backgammon/matches/${id}/forfeit`, {
       method: "POST",

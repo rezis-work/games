@@ -5,6 +5,7 @@ import {
   type BackgammonColor,
   type BackgammonMove,
   type BackgammonRendererHandle,
+  type BackgammonUndoAnimation,
   mountBackgammonRenderer,
 } from "@casino/game-backgammon";
 import { useEffect, useRef } from "react";
@@ -13,30 +14,60 @@ interface BackgammonBoardCanvasProps {
   board: BackgammonBoardState | null;
   myColor: BackgammonColor;
   canAct: boolean;
+  canUndo?: boolean;
+  canConfirm?: boolean;
+  undoEvent?: BackgammonUndoAnimation | null;
   muted: boolean;
   fullscreen?: boolean;
   onRoll: () => void;
   onMove: (move: BackgammonMove) => void;
+  onUndo?: () => void;
+  onConfirm?: () => void;
 }
 
 export function BackgammonBoardCanvas({
   board,
   myColor,
   canAct,
+  canUndo = false,
+  canConfirm = false,
+  undoEvent = null,
   muted,
   fullscreen = false,
   onRoll,
   onMove,
+  onUndo,
+  onConfirm,
 }: BackgammonBoardCanvasProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<BackgammonRendererHandle | null>(null);
   const onRollRef = useRef(onRoll);
   const onMoveRef = useRef(onMove);
-  const latestPropsRef = useRef({ board, myColor, canAct, muted });
+  const onUndoRef = useRef(onUndo);
+  const onConfirmRef = useRef(onConfirm);
+  const latestPropsRef = useRef({
+    board,
+    myColor,
+    canAct,
+    canUndo,
+    canConfirm,
+    undoEvent,
+    muted,
+  });
 
   onRollRef.current = onRoll;
   onMoveRef.current = onMove;
-  latestPropsRef.current = { board, myColor, canAct, muted };
+  onUndoRef.current = onUndo;
+  onConfirmRef.current = onConfirm;
+  latestPropsRef.current = {
+    board,
+    myColor,
+    canAct,
+    canUndo,
+    canConfirm,
+    undoEvent,
+    muted,
+  };
 
   useEffect(() => {
     const host = hostRef.current;
@@ -49,6 +80,8 @@ export function BackgammonBoardCanvas({
       signal: controller.signal,
       onRollClick: () => onRollRef.current(),
       onMoveClick: (move) => onMoveRef.current(move),
+      onUndoClick: () => onUndoRef.current?.(),
+      onConfirmClick: () => onConfirmRef.current?.(),
     }).then((handle) => {
       if (controller.signal.aborted) {
         handle.destroy();
@@ -57,7 +90,11 @@ export function BackgammonBoardCanvas({
       rendererRef.current = handle;
       const cur = latestPropsRef.current;
       handle.setMuted(cur.muted);
-      handle.updateState(cur.board, cur.myColor, cur.canAct);
+      handle.updateState(cur.board, cur.myColor, cur.canAct, {
+        canUndo: cur.canUndo,
+        canConfirm: cur.canConfirm,
+        undoEvent: cur.undoEvent,
+      });
     });
 
     return () => {
@@ -72,8 +109,12 @@ export function BackgammonBoardCanvas({
   }, [muted]);
 
   useEffect(() => {
-    rendererRef.current?.updateState(board, myColor, canAct);
-  }, [board, myColor, canAct]);
+    rendererRef.current?.updateState(board, myColor, canAct, {
+      canUndo,
+      canConfirm,
+      undoEvent,
+    });
+  }, [board, myColor, canAct, canUndo, canConfirm, undoEvent]);
 
   return (
     <div

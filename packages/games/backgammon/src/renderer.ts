@@ -8,16 +8,35 @@ import {
   getLegalMoves,
 } from "./logic.js";
 
+export interface BackgammonUndoAnimation {
+  readonly seq: number;
+  readonly move: BackgammonMove;
+  readonly color: BackgammonColor;
+}
+
+export interface BackgammonRendererExtras {
+  readonly canUndo?: boolean;
+  readonly canConfirm?: boolean;
+  readonly undoEvent?: BackgammonUndoAnimation | null;
+}
+
 export interface BackgammonRendererOptions {
   readonly container: HTMLElement;
   readonly myColor: BackgammonColor;
   readonly onRollClick?: () => void;
   readonly onMoveClick?: (move: BackgammonMove) => void;
+  readonly onUndoClick?: () => void;
+  readonly onConfirmClick?: () => void;
   readonly signal?: AbortSignal;
 }
 
 export interface BackgammonRendererHandle {
-  updateState(board: BackgammonBoardState | null, myColor: BackgammonColor, canAct: boolean): void;
+  updateState(
+    board: BackgammonBoardState | null,
+    myColor: BackgammonColor,
+    canAct: boolean,
+    extras?: BackgammonRendererExtras,
+  ): void;
   setMuted(muted: boolean): void;
   destroy(): void;
 }
@@ -56,33 +75,71 @@ const PIP_COORDS: Record<number, readonly [number, number][]> = {
   ],
 };
 
-function drawDieSprite(value: number, size: number, used: boolean): Container {
-  const c = new Container();
+function drawDieFaceGraphics(
+  g: Graphics,
+  value: number,
+  size: number,
+  used: boolean,
+  highlightConfirm = false,
+): void {
+  g.clear();
   const h = size / 2;
-  const g = new Graphics();
-  g.roundRect(-h + 2, -h + 3, size, size, 8).fill({ color: 0x000000, alpha: used ? 0.15 : 0.4 });
-  g.roundRect(-h, -h, size, size, 8)
+  const r = Math.max(5, Math.round(size * 0.21));
+  if (highlightConfirm && !used) {
+    g.roundRect(-h - 3, -h - 3, size + 6, size + 6, r + 2).stroke({
+      color: 0x34d399,
+      width: 2.2,
+      alpha: 0.7,
+    });
+  }
+  // Subtle ivory body with beveled rim
+  g.roundRect(-h, -h, size, size, r)
     .fill({ color: used ? 0x94a3b8 : 0xfefce8, alpha: used ? 0.45 : 1 })
-    .stroke({ color: used ? 0x64748b : 0xf59e0b, width: 1.8 });
+    .stroke({ color: used ? 0x64748b : 0xd97706, width: 1.9 });
+  if (!used) {
+    g.roundRect(-h + 2, -h + 2, size - 4, size * 0.42, Math.max(3, r - 2)).fill({
+      color: 0xffffff,
+      alpha: 0.42,
+    });
+  }
 
   const pips = PIP_COORDS[value] ?? PIP_COORDS[1]!;
   for (const [px, py] of pips) {
     g.circle(px * size, py * size, size * 0.095).fill(used ? 0x334155 : 0x0f172a);
   }
-  c.addChild(g);
-  return c;
+}
+
+function drawDieSprite(
+  value: number,
+  size: number,
+  used: boolean,
+  highlightConfirm = false,
+): { container: Container; face: Graphics; staticShadow: Graphics } {
+  const container = new Container();
+  const h = size / 2;
+  const r = Math.max(5, Math.round(size * 0.21));
+  const staticShadow = new Graphics();
+  staticShadow
+    .roundRect(-h + 2, -h + 3.5, size, size, r)
+    .fill({ color: 0x000000, alpha: used ? 0.14 : 0.38 });
+  const face = new Graphics();
+  drawDieFaceGraphics(face, value, size, used, highlightConfirm);
+  container.addChild(staticShadow, face);
+  return { container, face, staticShadow };
 }
 
 function drawCheckerSprite(
   color: BackgammonColor,
   radius: number,
-  options?: { selected?: boolean; movable?: boolean; countLabel?: number },
+  options?: { selected?: boolean; movable?: boolean; countLabel?: number; hideShadow?: boolean },
 ): Container {
   const c = new Container();
   const g = new Graphics();
 
   // Outer drop shadow
-  g.circle(0, 2.5, radius).fill({ color: 0x000000, alpha: 0.4 });
+  if (!options?.hideShadow) {
+    g.circle(0, 2.5, radius).fill({ color: 0x000000, alpha: 0.42 });
+  }
 
   if (options?.selected) {
     g.circle(0, 0, radius + 4).stroke({ color: 0xfde047, width: 3 });
@@ -93,11 +150,13 @@ function drawCheckerSprite(
   if (color === "white") {
     g.circle(0, 0, radius).fill(0xfef3c7).stroke({ color: 0xd97706, width: 2 });
     g.circle(0, 0, radius * 0.72).stroke({ color: 0xf59e0b, width: 1.4, alpha: 0.65 });
-    g.circle(-radius * 0.25, -radius * 0.25, radius * 0.22).fill({ color: 0xffffff, alpha: 0.6 });
+    g.circle(0, 0, radius * 0.42).stroke({ color: 0xfde68a, width: 1, alpha: 0.55 });
+    g.circle(-radius * 0.25, -radius * 0.25, radius * 0.22).fill({ color: 0xffffff, alpha: 0.65 });
   } else {
     g.circle(0, 0, radius).fill(0x1e293b).stroke({ color: 0xf43f5e, width: 2 });
     g.circle(0, 0, radius * 0.72).stroke({ color: 0x9f1239, width: 1.4, alpha: 0.75 });
-    g.circle(-radius * 0.25, -radius * 0.25, radius * 0.2).fill({ color: 0x94a3b8, alpha: 0.3 });
+    g.circle(0, 0, radius * 0.42).stroke({ color: 0x475569, width: 1, alpha: 0.6 });
+    g.circle(-radius * 0.25, -radius * 0.25, radius * 0.2).fill({ color: 0x94a3b8, alpha: 0.32 });
   }
   c.addChild(g);
 
@@ -120,17 +179,66 @@ function drawCheckerSprite(
 
 interface CheckerTween {
   readonly node: Container;
+  readonly shadow: Graphics | null;
   readonly fromX: number;
   readonly fromY: number;
   readonly toX: number;
   readonly toY: number;
+  readonly arcHeight: number;
+  readonly spin: number;
+  readonly endScale: number;
+  readonly removeOnEnd: boolean;
   elapsed: number;
   readonly duration: number;
+  readonly onComplete?: () => void;
+}
+
+interface DieTween {
+  readonly node: Container;
+  readonly face: Graphics;
+  readonly shadow: Graphics;
+  readonly staticShadow: Graphics;
+  readonly dieSize: number;
+  readonly finalValue: number;
+  readonly used: boolean;
+  readonly fromX: number;
+  readonly fromY: number;
+  readonly toX: number;
+  readonly toY: number;
+  readonly startRot: number;
+  readonly endRot: number;
+  readonly delay: number;
+  readonly duration: number;
+  elapsed: number;
+  lastSwapAt: number;
+  snapped: boolean;
+  readonly onLanded?: () => void;
+}
+
+interface RenderAnimMode {
+  readonly animateLastMove?: boolean;
+  readonly animateDiceRoll?: boolean;
+  readonly undoEvent?: BackgammonUndoAnimation | null;
 }
 
 function easeOutCubic(t: number): number {
   const c = Math.max(0, Math.min(1, t));
   return 1 - (1 - c) ** 3;
+}
+
+function easeOutQuart(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return 1 - (1 - c) ** 4;
+}
+
+function diceBounceArc(raw: number): number {
+  if (raw < 0.56) {
+    return Math.sin((raw / 0.56) * Math.PI) * 56;
+  }
+  if (raw < 0.84) {
+    return Math.sin(((raw - 0.56) / 0.28) * Math.PI) * 22;
+  }
+  return Math.sin(((raw - 0.84) / 0.16) * Math.PI) * 6.5;
 }
 
 export async function mountBackgammonRenderer(
@@ -141,14 +249,22 @@ export async function mountBackgammonRenderer(
   let board: BackgammonBoardState | null = null;
   let myColor: BackgammonColor = options.myColor;
   let canAct = false;
+  let canUndo = false;
+  let canConfirm = false;
   let selectedFrom: BackgammonPointFrom | null = null;
   let prevMoveCount = -1;
+  let prevStepSeq = -1;
+  let prevTurn: BackgammonColor | null = null;
+  let prevPhase: string | null = null;
+  let prevDiceKey = "";
   let prevWinner: BackgammonColor | null = null;
+  let lastUndoSeq = 0;
   let lastRenderSig = "";
   let lastBoardW = 0;
   let lastBoardH = 0;
   let lastBoardColor: BackgammonColor | null = null;
   let activeTweens: CheckerTween[] = [];
+  let activeDieTweens: DieTween[] = [];
 
   const boardLayer = new Container();
   const checkersLayer = new Container();
@@ -156,27 +272,131 @@ export async function mountBackgammonRenderer(
   const interactiveLayer = new Container();
 
   function stepTweens(deltaMs: number): void {
-    if (activeTweens.length === 0) return;
     const dt = Math.min(0.05, deltaMs / 1000);
-    const remaining: CheckerTween[] = [];
-    for (const tw of activeTweens) {
-      if (tw.node.destroyed) continue;
-      tw.elapsed += dt;
-      const raw = Math.min(1, tw.elapsed / tw.duration);
-      const t = easeOutCubic(raw);
-      tw.node.position.set(tw.fromX + (tw.toX - tw.fromX) * t, tw.fromY + (tw.toY - tw.fromY) * t);
-      if (raw < 1) {
-        remaining.push(tw);
+
+    if (activeTweens.length > 0) {
+      const remaining: CheckerTween[] = [];
+      for (const tw of activeTweens) {
+        if (tw.node.destroyed) {
+          if (tw.shadow && !tw.shadow.destroyed) tw.shadow.destroy();
+          continue;
+        }
+        tw.elapsed += dt;
+        const raw = Math.min(1, tw.elapsed / tw.duration);
+        const t = easeOutCubic(raw);
+        const x = tw.fromX + (tw.toX - tw.fromX) * t;
+        const y = tw.fromY + (tw.toY - tw.fromY) * t;
+        const lift = Math.sin(Math.PI * raw) * tw.arcHeight;
+        const baseScale = 1 + (tw.endScale - 1) * t;
+        const scale = baseScale * (1 + Math.sin(Math.PI * raw) * 0.18);
+
+        tw.node.position.set(x, y - lift);
+        tw.node.scale.set(scale);
+        if (tw.spin !== 0) {
+          tw.node.rotation = tw.spin * t;
+        }
+        if (tw.shadow && !tw.shadow.destroyed) {
+          tw.shadow.position.set(x + lift * 0.16, y + 3 + lift * 0.14);
+          tw.shadow.scale.set(baseScale * (1 + lift * 0.004));
+          tw.shadow.alpha = Math.max(0.12, 0.38 - (lift / 90) * 0.22);
+        }
+
+        if (raw < 1) {
+          remaining.push(tw);
+        } else {
+          if (tw.shadow && !tw.shadow.destroyed) {
+            tw.shadow.destroy();
+          }
+          if (tw.removeOnEnd) {
+            tw.node.destroy({ children: true });
+          } else {
+            tw.node.position.set(tw.toX, tw.toY);
+            tw.node.scale.set(tw.endScale);
+            tw.node.rotation = 0;
+          }
+          tw.onComplete?.();
+        }
       }
+      activeTweens = remaining;
     }
-    activeTweens = remaining;
+
+    if (activeDieTweens.length > 0) {
+      const remainingDice: DieTween[] = [];
+      for (const dw of activeDieTweens) {
+        if (dw.node.destroyed) {
+          if (!dw.shadow.destroyed) dw.shadow.destroy();
+          continue;
+        }
+        dw.elapsed += dt;
+        const activeTime = dw.elapsed - dw.delay;
+        if (activeTime < 0) {
+          dw.node.visible = false;
+          dw.shadow.visible = false;
+          remainingDice.push(dw);
+          continue;
+        }
+        dw.node.visible = true;
+        dw.shadow.visible = true;
+
+        const raw = Math.min(1, activeTime / dw.duration);
+        const tx = easeOutQuart(raw);
+        const ty = easeOutCubic(raw);
+        const x = dw.fromX + (dw.toX - dw.fromX) * tx;
+        const y = dw.fromY + (dw.toY - dw.fromY) * ty;
+        const lift = diceBounceArc(raw);
+        const scale = 1 + (lift / 56) * 0.24;
+
+        dw.node.position.set(x, y - lift);
+        dw.node.scale.set(scale);
+        dw.node.rotation = dw.startRot + (dw.endRot - dw.startRot) * easeOutCubic(raw);
+
+        if (!dw.shadow.destroyed) {
+          dw.shadow.position.set(x + lift * 0.18 + 2, y + 3.5 + lift * 0.14);
+          dw.shadow.scale.set(1 + (lift / 56) * 0.14);
+          dw.shadow.alpha = Math.max(0.12, 0.4 - (lift / 70) * 0.24);
+        }
+
+        // Cycle random tumbling faces in mid-air, then lock onto true value on final bounce
+        if (raw < 0.7 && activeTime - dw.lastSwapAt >= 0.055) {
+          dw.lastSwapAt = activeTime;
+          const randFace = ((Math.floor(Math.random() * 6) + 1) % 6) + 1;
+          drawDieFaceGraphics(dw.face, randFace, dw.dieSize, dw.used, false);
+        } else if (raw >= 0.7 && !dw.snapped) {
+          dw.snapped = true;
+          drawDieFaceGraphics(dw.face, dw.finalValue, dw.dieSize, dw.used, false);
+        }
+
+        if (raw < 1) {
+          remainingDice.push(dw);
+        } else {
+          dw.node.position.set(dw.toX, dw.toY);
+          dw.node.scale.set(1);
+          dw.node.rotation = dw.endRot;
+          dw.staticShadow.visible = true;
+          if (!dw.shadow.destroyed) {
+            dw.shadow.destroy();
+          }
+          if (!dw.snapped) {
+            dw.snapped = true;
+            drawDieFaceGraphics(dw.face, dw.finalValue, dw.dieSize, dw.used, false);
+          }
+          dw.onLanded?.();
+        }
+      }
+      activeDieTweens = remainingDice;
+    }
   }
 
   const stage = await PixiStage.create({
     container: options.container,
     backgroundColor: 0x0b101d,
     signal: options.signal,
-    onResize: () => render(false),
+    onResize: (w, h) => {
+      if (Math.abs(w - lastBoardW) < 2 && Math.abs(h - lastBoardH) < 2) {
+        return;
+      }
+      render({});
+    },
     onTick: (deltaMs) => stepTweens(deltaMs),
   });
   stageRef = stage;
@@ -198,27 +418,24 @@ export async function mountBackgammonRenderer(
    */
   function pointToVisual(index: number): { isTop: boolean; slot: number } {
     if (myColor === "white") {
-      // White home = 0..5 at bottom-right (slots 11..6), 6..11 bottom-left (slots 5..0)
-      // Top: 12..23 left-to-right (slots 0..11)
       if (index >= 12) {
         return { isTop: true, slot: index - 12 };
       }
       return { isTop: false, slot: 11 - index };
     }
-    // Black home = 18..23 at bottom-right (slots 6..11), 12..17 bottom-left (slots 0..5)
-    // Top: 11..0 left-to-right (slots 0..11)
     if (index < 12) {
       return { isTop: true, slot: 11 - index };
     }
     return { isTop: false, slot: index - 12 };
   }
 
-  function render(animateLastMove = false): void {
+  function render(mode: RenderAnimMode = {}): void {
     if (!stageRef) return;
     const w = stageRef.width;
     const h = stageRef.height;
 
     activeTweens = [];
+    activeDieTweens = [];
     clearContainer(checkersLayer);
     clearContainer(overlayLayer);
     clearContainer(interactiveLayer);
@@ -377,18 +594,12 @@ export async function mountBackgammonRenderer(
       Math.min(checkerR * 1.9, (triH - checkerR * 2) / 4),
     );
 
-    const lastAnimatedMove = animateLastMove ? activeBoard.lastMove : null;
-    const barCenterXRef = barX + barW / 2;
-    const getFromOrigin = (from: BackgammonPointFrom, moverColor: BackgammonColor) => {
-      if (from === "bar") {
-        return {
-          x: barCenterXRef,
-          y: moverColor === myColor ? playY + playH * 0.62 : playY + playH * 0.38,
-        };
-      }
-      const vis = pointToVisual(from);
-      const countAtFrom = Math.abs(activeBoard.points[from] ?? 0);
-      const k = Math.min(4, countAtFrom);
+    const oppColor: BackgammonColor = myColor === "white" ? "black" : "white";
+    const barCenterX = barX + barW / 2;
+
+    const getPointSlotPos = (idx: number, stackIndex: number) => {
+      const vis = pointToVisual(idx);
+      const k = Math.max(0, Math.min(4, stackIndex));
       return {
         x: slotCenterX(vis.slot),
         y: vis.isTop
@@ -397,8 +608,71 @@ export async function mountBackgammonRenderer(
       };
     };
 
+    const getBarPos = (color: BackgammonColor, stackIndex: number) => {
+      const k = Math.max(0, Math.min(2, stackIndex));
+      return {
+        x: barCenterX,
+        y: color === myColor ? playY + playH * 0.62 + k * 24 : playY + playH * 0.38 - k * 24,
+      };
+    };
+
+    const getTrayPos = (color: BackgammonColor) => ({
+      x: trayX + trayW / 2,
+      y: color === myColor ? playY + trayHalfH + 12 + trayHalfH * 0.55 : playY + trayHalfH * 0.45,
+    });
+
+    const getFromOrigin = (from: BackgammonPointFrom, moverColor: BackgammonColor) => {
+      if (from === "bar") {
+        return getBarPos(moverColor, activeBoard.bar[moverColor]);
+      }
+      const countAtFrom = Math.abs(activeBoard.points[from] ?? 0);
+      return getPointSlotPos(from, Math.min(4, countAtFrom));
+    };
+
+    const spawnFlyingChecker = (params: {
+      sprite: Container;
+      fromX: number;
+      fromY: number;
+      toX: number;
+      toY: number;
+      radius: number;
+      duration?: number;
+      arcBoost?: number;
+      spin?: number;
+      endScale?: number;
+      removeOnEnd?: boolean;
+      onComplete?: () => void;
+    }) => {
+      const dist = Math.hypot(params.toX - params.fromX, params.toY - params.fromY);
+      const arcHeight = Math.max(24, Math.min(64, dist * 0.14 + (params.arcBoost ?? 12)));
+      const shadow = new Graphics();
+      shadow.circle(0, 0, params.radius * 0.96).fill({ color: 0x000000, alpha: 0.38 });
+      shadow.position.set(params.fromX, params.fromY + 3);
+      checkersLayer.addChild(shadow);
+
+      params.sprite.position.set(params.fromX, params.fromY);
+      activeTweens.push({
+        node: params.sprite,
+        shadow,
+        fromX: params.fromX,
+        fromY: params.fromY,
+        toX: params.toX,
+        toY: params.toY,
+        arcHeight,
+        spin: params.spin ?? 0,
+        endScale: params.endScale ?? 1,
+        removeOnEnd: params.removeOnEnd ?? false,
+        elapsed: 0,
+        duration: params.duration ?? 0.31,
+        onComplete: params.onComplete,
+      });
+    };
+
+    const lastAnimatedMove = mode.animateLastMove ? activeBoard.lastMove : null;
+    const undoAnim = mode.undoEvent ?? null;
+    const floatingSprites: Container[] = [];
+
     // Draw checkers on 24 points
-    let animatedDestChecker: Container | null = null;
     for (let idx = 0; idx < 24; idx++) {
       const val = activeBoard.points[idx] ?? 0;
       const { isTop, slot } = pointToVisual(idx);
@@ -416,25 +690,102 @@ export async function mountBackgammonRenderer(
           const cy = isTop
             ? playY + checkerR + 4 + k * stackStep
             : playY + playH - checkerR - 4 - k * stackStep;
-          const sprite = drawCheckerSprite(color, checkerR, {
-            selected: isOuter && isSelected,
-            movable: isOuter && isMovable,
-            countLabel: isOuter && count > 5 ? count : undefined,
-          });
+
+          // Case 1: Forward move landing on this point
           if (isOuter && lastAnimatedMove && lastAnimatedMove.to === idx) {
             const orig = getFromOrigin(lastAnimatedMove.from, color);
-            sprite.position.set(orig.x, orig.y);
-            activeTweens.push({
-              node: sprite,
+            const sprite = drawCheckerSprite(color, checkerR, {
+              selected: isSelected,
+              movable: isMovable,
+              countLabel: count > 5 ? count : undefined,
+              hideShadow: true,
+            });
+            const hitSparkX = cx;
+            const hitSparkY = cy;
+            const wasHit = lastAnimatedMove.hit;
+            spawnFlyingChecker({
+              sprite,
               fromX: orig.x,
               fromY: orig.y,
               toX: cx,
               toY: cy,
-              elapsed: 0,
-              duration: 0.28,
+              radius: checkerR,
+              duration: wasHit ? 0.3 : 0.29,
+              onComplete: () => {
+                if (wasHit && stageRef) {
+                  stageRef.particles.burst({
+                    x: hitSparkX,
+                    y: hitSparkY,
+                    count: 18,
+                    colors: [0xf43f5e, 0xfb923c, 0xfde047, 0xffffff],
+                    speedMin: 65,
+                    speedMax: 195,
+                  });
+                }
+              },
             });
-            animatedDestChecker = sprite;
+            floatingSprites.push(sprite);
+          } else if (
+            // Case 2: Undo move returning checker back to its origin point!
+            isOuter &&
+            undoAnim &&
+            undoAnim.move.from === idx &&
+            color === undoAnim.color
+          ) {
+            const startPos =
+              undoAnim.move.to === "off"
+                ? getTrayPos(undoAnim.color)
+                : getPointSlotPos(
+                    undoAnim.move.to,
+                    undoAnim.move.hit ? 0 : Math.abs(activeBoard.points[undoAnim.move.to] ?? 0),
+                  );
+            const sprite = drawCheckerSprite(color, checkerR, {
+              selected: isSelected,
+              movable: isMovable,
+              countLabel: count > 5 ? count : undefined,
+              hideShadow: true,
+            });
+            spawnFlyingChecker({
+              sprite,
+              fromX: startPos.x,
+              fromY: startPos.y,
+              toX: cx,
+              toY: cy,
+              radius: checkerR,
+              duration: 0.25,
+              arcBoost: 8,
+            });
+            floatingSprites.push(sprite);
+          } else if (
+            // Case 3: Undo move restoring a previously hit opponent blot from the bar!
+            isOuter &&
+            undoAnim &&
+            undoAnim.move.hit &&
+            undoAnim.move.to === idx &&
+            color !== undoAnim.color
+          ) {
+            const oppBarOrigin = getBarPos(color, activeBoard.bar[color]);
+            const sprite = drawCheckerSprite(color, checkerR, {
+              countLabel: count > 5 ? count : undefined,
+              hideShadow: true,
+            });
+            spawnFlyingChecker({
+              sprite,
+              fromX: oppBarOrigin.x,
+              fromY: oppBarOrigin.y,
+              toX: cx,
+              toY: cy,
+              radius: checkerR,
+              duration: 0.28,
+              arcBoost: 14,
+            });
+            floatingSprites.push(sprite);
           } else {
+            const sprite = drawCheckerSprite(color, checkerR, {
+              selected: isOuter && isSelected,
+              movable: isOuter && isMovable,
+              countLabel: isOuter && count > 5 ? count : undefined,
+            });
             sprite.position.set(cx, cy);
             checkersLayer.addChild(sprite);
           }
@@ -448,7 +799,7 @@ export async function mountBackgammonRenderer(
         const tipY = isTop ? playY + triH - 14 : playY + playH - triH + 14;
         const zoneY = isTop ? playY + 2 : playY + playH - triH;
         hl.roundRect(cx - colW / 2 + 3, zoneY, colW - 6, triH - 2, 6)
-          .fill({ color: destMove.hit ? 0xf43f5e : 0x10b981, alpha: 0.25 })
+          .fill({ color: destMove.hit ? 0xf43f5e : 0x10b981, alpha: 0.26 })
           .stroke({ color: destMove.hit ? 0xfda4af : 0x34d399, width: 2.2 });
         hl.circle(cx, tipY, 12).fill(destMove.hit ? 0xe11d48 : 0x10b981);
         const dieLbl = new Text({
@@ -475,13 +826,11 @@ export async function mountBackgammonRenderer(
         hit.on("pointertap", () => {
           if (destMove) {
             selectedFrom = null;
-            sound.cardFlip();
             options.onMoveClick?.(destMove);
-            render();
           } else if (movableFromSet.has(idx)) {
             selectedFrom = selectedFrom === idx ? null : idx;
             sound.click();
-            render();
+            render({});
           }
         });
         interactiveLayer.addChild(hit);
@@ -489,48 +838,134 @@ export async function mountBackgammonRenderer(
     }
 
     // Draw Bar checkers (opponent top half of bar, mine bottom half of bar)
-    const oppColor: BackgammonColor = myColor === "white" ? "black" : "white";
-    const barCenterX = barX + barW / 2;
-
-    const myBarCount = activeBoard.bar[myColor];
-    if (myBarCount > 0) {
-      const visible = Math.min(3, myBarCount);
+    const barCheckerR = Math.min(checkerR, barW * 0.44);
+    const drawBarSide = (sideColor: BackgammonColor, count: number) => {
+      if (count <= 0) return;
+      const visible = Math.min(3, count);
       for (let k = 0; k < visible; k++) {
         const isTopChecker = k === visible - 1;
-        const sprite = drawCheckerSprite(myColor, Math.min(checkerR, barW * 0.44), {
-          selected: isTopChecker && selectedFrom === "bar",
-          movable: isTopChecker && movableFromSet.has("bar"),
-          countLabel: isTopChecker && myBarCount > 3 ? myBarCount : undefined,
-        });
-        sprite.position.set(barCenterX, playY + playH * 0.62 + k * 24);
-        checkersLayer.addChild(sprite);
+        const pos = getBarPos(sideColor, k);
+
+        // Did this bar checker JUST get hit onto the bar by the opponent's move?
+        const justKnockedHere =
+          isTopChecker &&
+          lastAnimatedMove &&
+          lastAnimatedMove.hit &&
+          typeof lastAnimatedMove.to === "number" &&
+          ((activeBoard.points[lastAnimatedMove.to] ?? 0) > 0 ? "black" : "white") === sideColor;
+
+        // Did an Undo just return our checker back onto the bar?
+        const justUndoneToBar =
+          isTopChecker && undoAnim && undoAnim.move.from === "bar" && undoAnim.color === sideColor;
+
+        if (justKnockedHere && lastAnimatedMove && typeof lastAnimatedMove.to === "number") {
+          const hitOrigin = getPointSlotPos(lastAnimatedMove.to, 0);
+          const sprite = drawCheckerSprite(sideColor, barCheckerR, {
+            selected: sideColor === myColor && selectedFrom === "bar",
+            movable: sideColor === myColor && movableFromSet.has("bar"),
+            countLabel: count > 3 ? count : undefined,
+            hideShadow: true,
+          });
+          spawnFlyingChecker({
+            sprite,
+            fromX: hitOrigin.x,
+            fromY: hitOrigin.y,
+            toX: pos.x,
+            toY: pos.y,
+            radius: barCheckerR,
+            duration: 0.4,
+            arcBoost: 28,
+            spin: Math.PI * 1.2,
+          });
+          floatingSprites.push(sprite);
+        } else if (justUndoneToBar && undoAnim) {
+          const fromPos =
+            undoAnim.move.to === "off"
+              ? getTrayPos(sideColor)
+              : getPointSlotPos(
+                  undoAnim.move.to,
+                  Math.abs(activeBoard.points[undoAnim.move.to] ?? 0),
+                );
+          const sprite = drawCheckerSprite(sideColor, barCheckerR, {
+            selected: sideColor === myColor && selectedFrom === "bar",
+            movable: sideColor === myColor && movableFromSet.has("bar"),
+            countLabel: count > 3 ? count : undefined,
+            hideShadow: true,
+          });
+          spawnFlyingChecker({
+            sprite,
+            fromX: fromPos.x,
+            fromY: fromPos.y,
+            toX: pos.x,
+            toY: pos.y,
+            radius: barCheckerR,
+            duration: 0.25,
+          });
+          floatingSprites.push(sprite);
+        } else {
+          const sprite = drawCheckerSprite(sideColor, barCheckerR, {
+            selected: isTopChecker && sideColor === myColor && selectedFrom === "bar",
+            movable: isTopChecker && sideColor === myColor && movableFromSet.has("bar"),
+            countLabel: isTopChecker && count > 3 ? count : undefined,
+          });
+          sprite.position.set(pos.x, pos.y);
+          checkersLayer.addChild(sprite);
+        }
       }
-      if (movableFromSet.has("bar")) {
-        const barHit = new Graphics();
-        barHit
-          .rect(barX, playY + playH * 0.5, barW, playH * 0.5)
-          .fill({ color: 0xffffff, alpha: 0.001 });
-        barHit.eventMode = "static";
-        barHit.cursor = "pointer";
-        barHit.on("pointertap", () => {
-          selectedFrom = selectedFrom === "bar" ? null : "bar";
-          sound.click();
-          render();
-        });
-        interactiveLayer.addChild(barHit);
-      }
+    };
+
+    drawBarSide(myColor, activeBoard.bar[myColor]);
+    drawBarSide(oppColor, activeBoard.bar[oppColor]);
+
+    if (activeBoard.bar[myColor] > 0 && movableFromSet.has("bar")) {
+      const barHit = new Graphics();
+      barHit
+        .rect(barX, playY + playH * 0.5, barW, playH * 0.5)
+        .fill({ color: 0xffffff, alpha: 0.001 });
+      barHit.eventMode = "static";
+      barHit.cursor = "pointer";
+      barHit.on("pointertap", () => {
+        selectedFrom = selectedFrom === "bar" ? null : "bar";
+        sound.click();
+        render({});
+      });
+      interactiveLayer.addChild(barHit);
     }
 
-    const oppBarCount = activeBoard.bar[oppColor];
-    if (oppBarCount > 0) {
-      const visible = Math.min(3, oppBarCount);
-      for (let k = 0; k < visible; k++) {
-        const sprite = drawCheckerSprite(oppColor, Math.min(checkerR, barW * 0.44), {
-          countLabel: k === visible - 1 && oppBarCount > 3 ? oppBarCount : undefined,
-        });
-        sprite.position.set(barCenterX, playY + playH * 0.38 - k * 24);
-        checkersLayer.addChild(sprite);
-      }
+    // Bear-off flying checker animation when a checker was just borne off!
+    if (lastAnimatedMove && lastAnimatedMove.to === "off") {
+      // Determine mover color: if remainingDice still exists or turn stayed same, it's activeBoard.turn;
+      // if turn flipped, it's the opponent of activeBoard.turn (unless winner is set).
+      const moverColor: BackgammonColor =
+        activeBoard.winner ??
+        (activeBoard.phase === "rolling" ? opponentColorLocal(activeBoard.turn) : activeBoard.turn);
+      const orig = getFromOrigin(lastAnimatedMove.from, moverColor);
+      const dest = getTrayPos(moverColor);
+      const flySprite = drawCheckerSprite(moverColor, checkerR, { hideShadow: true });
+      spawnFlyingChecker({
+        sprite: flySprite,
+        fromX: orig.x,
+        fromY: orig.y,
+        toX: dest.x,
+        toY: dest.y,
+        radius: checkerR,
+        duration: 0.34,
+        endScale: 0.55,
+        removeOnEnd: true,
+        onComplete: () => {
+          if (stageRef) {
+            stageRef.particles.burst({
+              x: dest.x,
+              y: dest.y,
+              count: 14,
+              colors: [0x34d399, 0xfde047, 0xffffff],
+              speedMin: 45,
+              speedMax: 135,
+            });
+          }
+        },
+      });
+      floatingSprites.push(flySprite);
     }
 
     // Draw Bear-Off Tray chips (top = opponent, bottom = mine)
@@ -588,18 +1023,18 @@ export async function mountBackgammonRenderer(
       hit.cursor = "pointer";
       hit.on("pointertap", () => {
         selectedFrom = null;
-        sound.gem(4);
         options.onMoveClick?.(bearOffMove);
-        render();
       });
       interactiveLayer.addChild(hit);
     }
 
     // Center Felt Dice Display OR Interactive "ROLL DICE" Button
     const centerY = playY + playH / 2;
-    const diceAnchorX = activeBoard.turn === myColor ? rightHalfX + halfW / 2 : playX + halfW / 2;
+    const isMyBoardTurn = activeBoard.turn === myColor;
+    const diceAnchorX = isMyBoardTurn ? rightHalfX + halfW / 2 : playX + halfW / 2;
+    const actionAnchorX = playX + halfW / 2;
 
-    if (activeBoard.phase === "rolling" && canAct && activeBoard.turn === myColor) {
+    if (activeBoard.phase === "rolling" && canAct && isMyBoardTurn) {
       const btnW = compact ? Math.min(116, Math.floor(halfW * 0.94)) : 148;
       const btnH = compact ? 34 : 40;
       const btn = new Container();
@@ -628,7 +1063,6 @@ export async function mountBackgammonRenderer(
       btn.eventMode = "static";
       btn.cursor = "pointer";
       btn.on("pointertap", () => {
-        sound.bet();
         options.onRollClick?.();
       });
       interactiveLayer.addChild(btn);
@@ -660,62 +1094,282 @@ export async function mountBackgammonRenderer(
         : isDoubles
           ? 32
           : 38;
-      const gap = compact ? 5 : 8;
+      const gap = compact ? 5 : 9;
       const totalW = diceToDraw.length * dieSize + (diceToDraw.length - 1) * gap;
       const startX = diceAnchorX - totalW / 2 + dieSize / 2;
 
+      const tapDiceConfirms =
+        canAct && isMyBoardTurn && activeBoard.phase === "moving" && canConfirm;
+
       for (let i = 0; i < diceToDraw.length; i++) {
         const d = diceToDraw[i]!;
-        const sprite = drawDieSprite(d.val, dieSize, d.used);
-        sprite.position.set(startX + i * (dieSize + gap), centerY);
-        overlayLayer.addChild(sprite);
+        const targetX = startX + i * (dieSize + gap);
+        const targetY = centerY;
+        const { container, face, staticShadow } = drawDieSprite(
+          d.val,
+          dieSize,
+          d.used,
+          tapDiceConfirms,
+        );
+
+        if (mode.animateDiceRoll) {
+          staticShadow.visible = false;
+          const throwDir = isMyBoardTurn ? 1 : -1;
+          const fromX = targetX + throwDir * Math.min(165, halfW * 0.72) + i * 10;
+          const fromY = targetY - 22 + (i % 2 === 0 ? -18 : 18);
+          const endRot = (i % 2 === 0 ? -1 : 1) * 0.05;
+          const startRot = throwDir * (Math.PI * 3.1 + i * 0.9);
+          const dynShadow = new Graphics();
+          const r = Math.max(5, Math.round(dieSize * 0.21));
+          dynShadow
+            .roundRect(-dieSize / 2, -dieSize / 2, dieSize, dieSize, r)
+            .fill({ color: 0x000000, alpha: 0.4 });
+          dynShadow.position.set(fromX, fromY);
+          overlayLayer.addChild(dynShadow);
+
+          container.position.set(fromX, fromY);
+          overlayLayer.addChild(container);
+
+          const isLastDie = i === diceToDraw.length - 1;
+          activeDieTweens.push({
+            node: container,
+            face,
+            shadow: dynShadow,
+            staticShadow,
+            dieSize,
+            finalValue: d.val,
+            used: d.used,
+            fromX,
+            fromY,
+            toX: targetX,
+            toY: targetY,
+            startRot,
+            endRot,
+            delay: i * 0.05,
+            duration: 0.52,
+            elapsed: 0,
+            lastSwapAt: -1,
+            snapped: false,
+            onLanded:
+              isLastDie && isDoubles
+                ? () => {
+                    if (stageRef) {
+                      stageRef.particles.burst({
+                        x: diceAnchorX,
+                        y: centerY,
+                        count: 26,
+                        colors: [0xfde047, 0xf59e0b, 0x34d399, 0xffffff],
+                        speedMin: 60,
+                        speedMax: 190,
+                      });
+                    }
+                  }
+                : undefined,
+          });
+        } else {
+          container.position.set(targetX, targetY);
+          container.rotation = (i % 2 === 0 ? -1 : 1) * 0.04;
+          overlayLayer.addChild(container);
+        }
+      }
+
+      // Tap dice to confirm when all playable dice are spent!
+      if (tapDiceConfirms) {
+        const diceHit = new Graphics();
+        diceHit
+          .roundRect(
+            startX - dieSize / 2 - 8,
+            centerY - dieSize / 2 - 8,
+            totalW + 16,
+            dieSize + 16,
+            10,
+          )
+          .fill({ color: 0xffffff, alpha: 0.001 });
+        diceHit.eventMode = "static";
+        diceHit.cursor = "pointer";
+        diceHit.on("pointertap", () => {
+          sound.turnConfirm();
+          options.onConfirmClick?.();
+        });
+        interactiveLayer.addChild(diceHit);
       }
     }
-    if (animatedDestChecker) {
-      checkersLayer.addChild(animatedDestChecker);
+
+    // On-Board Tactile Undo & Confirm Buttons (sits cleanly in the open left felt corridor on my turn!)
+    if (canAct && isMyBoardTurn && activeBoard.phase === "moving" && (canUndo || canConfirm)) {
+      const btnH = compact ? 30 : 34;
+      const gap = compact ? 6 : 10;
+      const showBoth = canUndo && canConfirm;
+      const undoW = compact
+        ? showBoth
+          ? Math.min(62, Math.floor((halfW - gap - 8) / 2))
+          : 82
+        : 90;
+      const confirmW = compact
+        ? showBoth
+          ? Math.min(72, Math.floor((halfW - gap - 8) / 2))
+          : 92
+        : 108;
+      const totalBtnsW = (canUndo ? undoW : 0) + (canConfirm ? confirmW : 0) + (showBoth ? gap : 0);
+      let cursorX = actionAnchorX - totalBtnsW / 2;
+
+      if (canUndo) {
+        const undoBtn = new Container();
+        undoBtn.position.set(cursorX, centerY - btnH / 2);
+        const bg = drawRoundedPanel({
+          width: undoW,
+          height: btnH,
+          radius: 9,
+          fill: 0x451a03,
+          stroke: 0xf59e0b,
+          strokeWidth: 1.8,
+        });
+        const lbl = new Text({
+          text: compact ? "↩" : "↩ UNDO",
+          style: new TextStyle({
+            fontFamily: "Inter, system-ui, sans-serif",
+            fontSize: compact ? 13 : 11,
+            fontWeight: "900",
+            letterSpacing: 0.6,
+            fill: 0xfde68a,
+          }),
+        });
+        lbl.anchor.set(0.5);
+        lbl.position.set(undoW / 2, btnH / 2);
+        undoBtn.addChild(bg, lbl);
+        undoBtn.eventMode = "static";
+        undoBtn.cursor = "pointer";
+        undoBtn.on("pointertap", () => {
+          options.onUndoClick?.();
+        });
+        interactiveLayer.addChild(undoBtn);
+        cursorX += undoW + gap;
+      }
+
+      if (canConfirm) {
+        const okBtn = new Container();
+        okBtn.position.set(cursorX, centerY - btnH / 2);
+        const bg = drawRoundedPanel({
+          width: confirmW,
+          height: btnH,
+          radius: 9,
+          fill: 0x10b981,
+          stroke: 0xa7f3d0,
+          strokeWidth: 2,
+        });
+        const lbl = new Text({
+          text: compact ? "✓ OK" : "✓ DONE",
+          style: new TextStyle({
+            fontFamily: "Inter, system-ui, sans-serif",
+            fontSize: compact ? 11 : 12,
+            fontWeight: "900",
+            letterSpacing: 0.8,
+            fill: 0x022c22,
+          }),
+        });
+        lbl.anchor.set(0.5);
+        lbl.position.set(confirmW / 2, btnH / 2);
+        okBtn.addChild(bg, lbl);
+        okBtn.eventMode = "static";
+        okBtn.cursor = "pointer";
+        okBtn.on("pointertap", () => {
+          sound.turnConfirm();
+          options.onConfirmClick?.();
+        });
+        interactiveLayer.addChild(okBtn);
+      }
+    }
+
+    // Add flying checkers last so they soar cleanly above all stationary stacks
+    for (const sp of floatingSprites) {
+      checkersLayer.addChild(sp);
     }
   }
 
-  render(false);
+  render({});
 
   return {
-    updateState(nextBoard, nextColor, nextCanAct) {
+    updateState(nextBoard, nextColor, nextCanAct, extras) {
+      const nextCanUndo = Boolean(extras?.canUndo);
+      const nextCanConfirm = Boolean(extras?.canConfirm);
+      const undoSeq = extras?.undoEvent?.seq ?? 0;
+
       const sig = nextBoard
-        ? `${nextBoard.moveCount}|${nextBoard.stepSeq ?? 0}|${nextBoard.turn}|${nextBoard.phase}|${nextBoard.dice?.join(",") ?? ""}|${nextBoard.remainingDice.join(",")}|${nextBoard.points.join(",")}|${nextBoard.bar.white},${nextBoard.bar.black}|${nextBoard.borneOff.white},${nextBoard.borneOff.black}|${nextColor}|${nextCanAct ? 1 : 0}`
+        ? `${nextBoard.moveCount}|${nextBoard.stepSeq ?? 0}|${nextBoard.turn}|${nextBoard.phase}|${nextBoard.dice?.join(",") ?? ""}|${nextBoard.remainingDice.join(",")}|${nextBoard.points.join(",")}|${nextBoard.bar.white},${nextBoard.bar.black}|${nextBoard.borneOff.white},${nextBoard.borneOff.black}|${nextColor}|${nextCanAct ? 1 : 0}|${nextCanUndo ? 1 : 0}|${nextCanConfirm ? 1 : 0}|${undoSeq}`
         : `null|${nextColor}|${nextCanAct ? 1 : 0}`;
       if (sig === lastRenderSig) {
         return;
       }
+      const isFirstHydration = lastRenderSig === "";
       lastRenderSig = sig;
 
-      if (nextBoard !== null && prevMoveCount > 0 && nextBoard.moveCount < prevMoveCount) {
+      const isUndo = Boolean(extras?.undoEvent && undoSeq > lastUndoSeq);
+      if (isUndo) {
+        lastUndoSeq = undoSeq;
+      }
+
+      if (
+        !isUndo &&
+        nextBoard !== null &&
+        prevMoveCount > 0 &&
+        nextBoard.moveCount < prevMoveCount
+      ) {
         prevMoveCount = 0;
         prevWinner = null;
       }
 
-      const moved = nextBoard !== null && prevMoveCount >= 0 && nextBoard.moveCount > prevMoveCount;
+      const nextStepSeq = nextBoard?.stepSeq ?? nextBoard?.moveCount ?? -1;
+      const nextDiceKey = nextBoard?.dice ? `${nextBoard.dice[0]}-${nextBoard.dice[1]}` : "";
+
+      const moved =
+        !isUndo && nextBoard !== null && prevMoveCount >= 0 && nextBoard.moveCount > prevMoveCount;
       const justHit = moved && nextBoard?.lastMove?.hit === true;
+      const justBearOff = moved && nextBoard?.lastMove?.to === "off";
       const justFinished = nextBoard !== null && nextBoard.winner !== null && prevWinner === null;
+
+      // Detect fresh dice roll (opening roll, rolling->moving transition, turn flip with new dice, or replay roll step)
+      const justRolledDice =
+        !isUndo &&
+        !moved &&
+        nextBoard !== null &&
+        nextBoard.dice !== null &&
+        ((nextBoard.phase === "moving" &&
+          ((isFirstHydration && nextBoard.moveCount === 0) ||
+            prevPhase === "rolling" ||
+            prevDiceKey === "" ||
+            (prevTurn !== null && prevTurn !== nextBoard.turn))) ||
+          (prevStepSeq >= 0 && nextStepSeq > prevStepSeq && nextBoard.moveCount === prevMoveCount));
 
       board = nextBoard;
       myColor = nextColor;
       canAct = nextCanAct;
+      canUndo = nextCanUndo;
+      canConfirm = nextCanConfirm;
       prevMoveCount = nextBoard?.moveCount ?? -1;
+      prevStepSeq = nextStepSeq;
+      prevTurn = nextBoard?.turn ?? null;
+      prevPhase = nextBoard?.phase ?? null;
+      prevDiceKey = nextDiceKey;
       prevWinner = nextBoard?.winner ?? null;
 
       if (!canAct || board?.turn !== myColor || board?.phase !== "moving") {
         selectedFrom = null;
       }
 
-      render(moved);
+      render({
+        animateLastMove: moved,
+        animateDiceRoll: justRolledDice,
+        undoEvent: isUndo ? extras?.undoEvent : null,
+      });
 
+      // Trigger rich Backgammon audio!
       if (justFinished && stageRef && nextBoard?.winner) {
         if (nextBoard.winner === myColor) {
           sound.bigWin();
           stageRef.particles.burst({
             x: stageRef.width / 2,
             y: stageRef.height / 2,
-            count: 46,
+            count: 48,
             colors: [0xfde047, 0x34d399, 0x38bdf8, 0xffffff],
             speedMin: 120,
             speedMax: 320,
@@ -723,10 +1377,16 @@ export async function mountBackgammonRenderer(
         } else {
           sound.lose();
         }
+      } else if (isUndo) {
+        sound.undoMove();
+      } else if (justRolledDice && nextBoard?.dice) {
+        sound.diceRoll(nextBoard.dice[0] === nextBoard.dice[1]);
       } else if (justHit) {
-        sound.boom();
+        sound.checkerHit();
+      } else if (justBearOff) {
+        sound.bearOff();
       } else if (moved) {
-        sound.tick(1.05);
+        sound.woodClack(0.94 + Math.random() * 0.14);
       }
     },
 
@@ -735,7 +1395,12 @@ export async function mountBackgammonRenderer(
     },
 
     destroy() {
+      sound.destroy();
       stage.destroy();
     },
   };
+}
+
+function opponentColorLocal(color: BackgammonColor): BackgammonColor {
+  return color === "white" ? "black" : "white";
 }
