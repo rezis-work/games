@@ -985,19 +985,19 @@ export function BackgammonArena() {
                     </span>
                   </div>
 
-                  <div className="col-span-2 order-first flex min-h-[54px] flex-col items-center justify-center rounded-2xl border border-slate-800 bg-[#0d1424] px-3 py-1.5 text-center md:order-none md:col-span-1">
+                  <div className="col-span-2 order-first flex h-[56px] flex-col items-center justify-center overflow-hidden rounded-2xl border border-slate-800 bg-[#0d1424] px-3 py-1.5 text-center md:order-none md:col-span-1">
                     {activeMatch.status === "finished" ? (
-                      <div className="truncate text-xs font-black uppercase tracking-wider text-amber-300">
+                      <div className="w-full truncate text-xs font-black uppercase tracking-wider text-amber-300">
                         🏆 {winnerName} • {formatMoney(activeMatch.wager * 2)}
                       </div>
                     ) : isMyTurn ? (
-                      <div className="truncate text-xs font-black uppercase tracking-wider text-emerald-400">
+                      <div className="w-full truncate text-xs font-black uppercase tracking-wider text-emerald-400">
                         {canRoll
                           ? t.backgammon.yourTurnRoll
                           : `${t.backgammon.yourTurnMove} (${board?.remainingDice.join(", ")})`}
                       </div>
                     ) : (
-                      <div className="truncate text-xs font-bold uppercase tracking-wider text-slate-400">
+                      <div className="w-full truncate text-xs font-bold uppercase tracking-wider text-slate-400">
                         {t.backgammon.waitingForTurn} {opp.username}...
                       </div>
                     )}

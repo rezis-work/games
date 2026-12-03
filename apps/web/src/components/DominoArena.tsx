@@ -1236,12 +1236,12 @@ export function DominoArena() {
                     : "gap-3 lg:col-span-3"
               }`}
             >
-              {/* Fixed-Height Match Scoreboard HUD */}
+              {/* Fixed-Height Match Scoreboard HUD (single-row on mobile so board never jumps!) */}
               <div
-                className={`flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-emerald-500/30 bg-[#0a211c]/95 shadow-lg ${
+                className={`flex shrink-0 flex-nowrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/30 bg-[#0a211c]/95 shadow-lg ${
                   isFullscreen
-                    ? "flex-nowrap px-2.5 py-1.5 sm:px-3.5 sm:py-2"
-                    : "flex-wrap px-3.5 py-2.5"
+                    ? "px-2.5 py-1.5 sm:px-3.5 sm:py-2"
+                    : "px-2.5 py-2 sm:px-3.5 sm:py-2.5"
                 }`}
               >
                 {/* Left: My Score */}

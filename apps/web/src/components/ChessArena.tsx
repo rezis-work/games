@@ -150,7 +150,7 @@ export function ChessArena() {
 
   const activeMatchIdRef = useRef<string | null>(initialMatchId);
   const botPaceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const moveListEndRef = useRef<HTMLDivElement | null>(null);
+  const moveListContainerRef = useRef<HTMLDivElement | null>(null);
 
   const showNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -325,11 +325,11 @@ export function ChessArena() {
     return () => window.clearInterval(timer);
   }, [activeMatch?.id, activeMatch?.status, activeMatch?.isBotMatch, user]);
 
-  // Auto-scroll move history
+  // Auto-scroll move history ONLY inside its own scroll container (NEVER scroll the page/window on mobile!)
   const moveCount = (optimisticBoard ?? activeMatch?.boardState)?.history.length ?? 0;
   useEffect(() => {
-    if (moveCount > 0) {
-      moveListEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    if (moveCount > 0 && moveListContainerRef.current) {
+      moveListContainerRef.current.scrollTop = moveListContainerRef.current.scrollHeight;
     }
   }, [moveCount]);
 
@@ -795,8 +795,8 @@ export function ChessArena() {
             : "mx-auto max-w-6xl space-y-3 px-3 py-4 sm:px-6 sm:py-6"
         }
       >
-        {/* Top Room Header */}
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800/90 bg-[#0d1424]/95 px-3 py-2 sm:px-4">
+        {/* Top Room Header (single-row shrink-0 so it never wraps/jumps on mobile!) */}
+        <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2 rounded-2xl border border-slate-800/90 bg-[#0d1424]/95 px-3 py-2 sm:px-4">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
@@ -1223,7 +1223,10 @@ export function ChessArena() {
                       {displayedBoard?.history.length ?? 0} ply
                     </span>
                   </div>
-                  <div className="mt-3 max-h-64 overflow-y-auto rounded-xl border border-slate-800/80 bg-slate-950/70 p-2.5 font-mono text-xs">
+                  <div
+                    ref={moveListContainerRef}
+                    className="mt-3 max-h-64 overflow-y-auto overscroll-contain rounded-xl border border-slate-800/80 bg-slate-950/70 p-2.5 font-mono text-xs"
+                  >
                     {movePairs.length === 0 ? (
                       <div className="py-4 text-center font-sans text-xs text-slate-500">
                         {t.chess.noMovesYet}
@@ -1240,7 +1243,6 @@ export function ChessArena() {
                             <span className="font-bold text-slate-300">{row.black ?? ""}</span>
                           </div>
                         ))}
-                        <div ref={moveListEndRef} />
                       </div>
                     )}
                   </div>
