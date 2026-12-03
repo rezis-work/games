@@ -159,21 +159,23 @@ export async function mountRouletteRenderer(options: {
 
   const renderHistory = () => {
     for (const c of historyLayer.removeChildren()) c.destroy({ children: true });
-    const items = history.slice(0, 10);
-    const size = 26;
-    const gap = 6;
-    const startX = 18;
+    const stacked = width < 600;
+    const items = history.slice(0, stacked ? 4 : 10);
+    const size = stacked ? 20 : 26;
+    const gap = stacked ? 4 : 6;
+    const startX = stacked ? 12 : 18;
+    const startY = stacked ? 36 : 14;
     items.forEach((pocket, idx) => {
       const pill = new Container();
       const bg = new Graphics();
-      bg.roundRect(0, 0, size, size, 7)
+      bg.roundRect(0, 0, size, size, 6)
         .fill(pocketHexColor(pocket))
         .stroke({ color: 0xffffff, width: 1, alpha: 0.25 });
       const txt = new Text({
         text: `${pocket}`,
         style: new TextStyle({
           fontFamily: CASINO_THEME.fontMono,
-          fontSize: 11,
+          fontSize: stacked ? 9 : 11,
           fontWeight: "800",
           fill: 0xffffff,
         }),
@@ -181,9 +183,20 @@ export async function mountRouletteRenderer(options: {
       txt.anchor.set(0.5);
       txt.position.set(size / 2, size / 2);
       pill.addChild(bg, txt);
-      pill.position.set(startX + idx * (size + gap), 14);
+      pill.position.set(startX, startY + (stacked ? idx * (size + gap) : 0));
+      if (!stacked) {
+        pill.position.set(startX + idx * (size + gap), startY);
+      }
       historyLayer.addChild(pill);
     });
+  };
+
+  const clampStatusText = () => {
+    const maxW = Math.max(180, width - 24);
+    statusText.scale.set(1);
+    if (statusText.width > maxW) {
+      statusText.scale.set(maxW / statusText.width);
+    }
   };
 
   const renderTable = () => {
@@ -195,18 +208,46 @@ export async function mountRouletteRenderer(options: {
       betTotals.set(k, (betTotals.get(k) ?? 0) + b.amount);
     }
 
-    // Table geometry on right side
-    const tableW = Math.max(320, width - wheelRadius * 2 - 76);
-    const cellW = Math.min(34, Math.floor(tableW / 14));
-    const cellH = Math.min(46, Math.floor((height - 130) / 5));
+    const stacked = width < 600;
+    let cellW: number;
+    let cellH: number;
+    let originX: number;
+    let originY: number;
+
+    if (stacked) {
+      const availW = Math.max(252, width - 28);
+      cellW = Math.max(18, Math.floor(availW / 14));
+      const wheelBottom = wheelRoot.y + wheelRadius + 16;
+      const availH = Math.max(130, height - wheelBottom - 18);
+      cellH = Math.max(24, Math.min(36, Math.floor(availH / 5)));
+      const totalGridW = cellW * 14;
+      const totalGridH = cellH * 5;
+      originX = Math.floor((width - totalGridW) / 2);
+      originY = Math.floor(wheelBottom + Math.max(6, (availH - totalGridH) / 2));
+    } else {
+      // Classic desktop table geometry on right side
+      const tableW = Math.max(320, width - wheelRadius * 2 - 76);
+      cellW = Math.min(34, Math.floor(tableW / 14));
+      cellH = Math.min(46, Math.floor((height - 130) / 5));
+      const totalGridW = cellW * 14;
+      const totalGridH = cellH * 5;
+      originX = wheelRoot.x + wheelRadius + 28 + Math.max(0, (tableW - totalGridW) / 2);
+      originY = Math.floor((height - totalGridH) / 2) + 14;
+    }
+
     const totalGridW = cellW * 14;
     const totalGridH = cellH * 5;
-    const originX = wheelRoot.x + wheelRadius + 28 + Math.max(0, (tableW - totalGridW) / 2);
-    const originY = Math.floor((height - totalGridH) / 2) + 14;
+    const padFelt = stacked ? 7 : 10;
 
     const feltBg = new Graphics();
     feltBg
-      .roundRect(originX - 10, originY - 10, totalGridW + 20, totalGridH + 20, 14)
+      .roundRect(
+        originX - padFelt,
+        originY - padFelt,
+        totalGridW + padFelt * 2,
+        totalGridH + padFelt * 2,
+        stacked ? 10 : 14,
+      )
       .fill(CASINO_THEME.feltDark)
       .stroke({ color: CASINO_THEME.gold, width: 1.8, alpha: 0.65 });
     tableRoot.addChild(feltBg);
@@ -222,7 +263,7 @@ export async function mountRouletteRenderer(options: {
     ) => {
       const cell = new Container();
       const bg = new Graphics();
-      bg.roundRect(x + 1, y + 1, w - 2, h - 2, 5)
+      bg.roundRect(x + 1, y + 1, w - 2, h - 2, stacked ? 4 : 5)
         .fill(fill)
         .stroke({
           color: isWinning ? CASINO_THEME.goldBright : 0xffffff,
@@ -234,12 +275,15 @@ export async function mountRouletteRenderer(options: {
         text: spot.label,
         style: new TextStyle({
           fontFamily: CASINO_THEME.fontMono,
-          fontSize: spot.label.length > 3 ? 10 : 12,
+          fontSize: stacked ? (spot.label.length > 3 ? 8 : 9.5) : spot.label.length > 3 ? 10 : 12,
           fontWeight: "800",
           fill: 0xf8fafc,
         }),
       });
       txt.anchor.set(0.5);
+      if (txt.width > w - 4) {
+        txt.scale.set((w - 4) / txt.width);
+      }
       txt.position.set(x + w / 2, y + h / 2);
       cell.addChild(bg, txt);
 
@@ -364,10 +408,21 @@ export async function mountRouletteRenderer(options: {
   const layout = (w: number, h: number) => {
     width = w;
     height = h;
-    wheelRadius = Math.max(84, Math.min(126, Math.floor(w * 0.16), Math.floor((h - 90) * 0.38)));
-    wheelRoot.position.set(wheelRadius + 30, Math.floor(h / 2) + 14);
-    glow.position.set(w * 0.55, h * 0.52);
-    statusText.position.set(w * 0.62, 26);
+    const stacked = w < 600;
+    if (stacked) {
+      wheelRadius = Math.max(54, Math.min(76, Math.floor(h * 0.175), Math.floor(w * 0.24)));
+      wheelRoot.position.set(Math.floor(w / 2), 38 + wheelRadius + 10);
+      glow.position.set(w / 2, h * 0.45);
+      statusText.position.set(w / 2, 18);
+      hubText.style.fontSize = Math.max(14, Math.round(wheelRadius * 0.24));
+    } else {
+      wheelRadius = Math.max(84, Math.min(126, Math.floor(w * 0.16), Math.floor((h - 90) * 0.38)));
+      wheelRoot.position.set(wheelRadius + 30, Math.floor(h / 2) + 14);
+      glow.position.set(w * 0.55, h * 0.52);
+      statusText.position.set(w * 0.62, 26);
+      hubText.style.fontSize = 22;
+    }
+    clampStatusText();
 
     renderWheel();
     renderTable();
@@ -400,6 +455,7 @@ export async function mountRouletteRenderer(options: {
       hubText.style.fill = CASINO_THEME.goldBright;
       statusText.text = "NO MORE BETS  •  WHEEL SPINNING";
       statusText.style.fill = CASINO_THEME.goldBright;
+      clampStatusText();
 
       const startWheelRot = wheelRotation;
       const endWheelRot = startWheelRot + 3 * TWO_PI + Math.random() * TWO_PI;
@@ -454,6 +510,7 @@ export async function mountRouletteRenderer(options: {
       if (outcome.won) {
         statusText.text = `${outcome.pocket} ${outcome.color.toUpperCase()}  •  WON ${formatMoney(outcome.totalPayout)}!`;
         statusText.style.fill = CASINO_THEME.emeraldBright;
+        clampStatusText();
         if (outcome.totalPayout >= outcome.totalWager * 5) {
           stage.sound.bigWin();
           stage.particles.coinShower(width, height, 38);
@@ -470,6 +527,7 @@ export async function mountRouletteRenderer(options: {
       } else {
         statusText.text = `${outcome.pocket} ${outcome.color.toUpperCase()}  •  HOUSE WINS`;
         statusText.style.fill = CASINO_THEME.rubyBright;
+        clampStatusText();
         stage.sound.lose();
       }
     },

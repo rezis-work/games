@@ -831,7 +831,7 @@ export async function mountJokerRenderer(
     const leftX = pad + (compact ? 54 : 86);
     const rightX = W - pad - (compact ? 54 : 86);
     const sideY = cy;
-    const handY = H - pad - (compact ? 58 : 74);
+    const handY = H - pad - (compact ? 50 : 70);
 
     const seatAnchor: Record<0 | 1 | 2 | 3, { x: number; y: number }> = {
       0: { x: cx, y: handY },
@@ -944,14 +944,14 @@ export async function mountJokerRenderer(
       0.09,
     );
 
-    // Bottom (My Seat) status pill above hand
-    renderSeatBadge(mySeat, cx, handY - (compact ? 68 : 82), compact, v, playback?.activeSeat);
+    // Bottom (My Seat) status pill cleanly separated above lifted playable cards
+    renderSeatBadge(mySeat, cx, handY - (compact ? 84 : 94), compact, v, playback?.activeSeat);
 
     if (playback?.callout) {
       const rp = relPos(playback.callout.seat, mySeat);
       const pos =
         rp === 0
-          ? { x: cx, y: handY - (compact ? 98 : 114) }
+          ? { x: cx, y: handY - (compact ? 114 : 126) }
           : rp === 1
             ? { x: leftX + (compact ? 10 : 20), y: sideY - (compact ? 48 : 60) }
             : rp === 2

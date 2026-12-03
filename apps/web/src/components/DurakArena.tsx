@@ -1326,10 +1326,12 @@ export function DurakArena() {
                     )}
                 </div>
 
-                {/* Live Action Controls & Event Ticker (Fixed-height single-row dock -> 0px layout shift!) */}
+                {/* Live Action Controls & Event Ticker (Fixed-height dock -> 0px layout shift & full mobile status readability!) */}
                 <div
-                  className={`flex shrink-0 flex-nowrap items-center justify-between gap-2 overflow-hidden rounded-2xl border px-3 transition-colors sm:px-4 ${
-                    isLiveBoardFullscreen ? "h-[60px] py-1.5" : "h-[64px] py-2"
+                  className={`flex shrink-0 flex-col justify-center gap-1.5 overflow-hidden rounded-2xl border px-3 transition-colors sm:flex-row sm:flex-nowrap sm:items-center sm:justify-between sm:gap-2 sm:px-4 ${
+                    isLiveBoardFullscreen
+                      ? "h-[82px] py-1.5 sm:h-[60px]"
+                      : "h-[88px] py-2 sm:h-[64px]"
                   } ${
                     activeMatch.status === "playing" && view.legalActions.canPass
                       ? "border-emerald-400/60 bg-emerald-950/45 shadow-lg shadow-emerald-500/10"
@@ -1339,7 +1341,7 @@ export function DurakArena() {
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className="shrink-0 rounded-lg border border-amber-500/30 bg-amber-950/40 px-2 py-1 font-mono text-xs font-black text-amber-300">
+                    <span className="shrink-0 rounded-lg border border-amber-500/30 bg-amber-950/40 px-2 py-0.5 font-mono text-[11px] font-black text-amber-300 sm:py-1 sm:text-xs">
                       {t.durak.trump} {SUIT_SYMBOL[view.trumpSuit]}
                     </span>
                     <span className="truncate text-xs font-semibold text-slate-200">
@@ -1355,13 +1357,13 @@ export function DurakArena() {
                     </span>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div className="flex shrink-0 items-center justify-end gap-2">
                     {activeMatch.status === "playing" && view.legalActions.canPass && (
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() => void handleDurakAction({ type: "pass" })}
-                        className="min-h-[40px] cursor-pointer rounded-xl bg-emerald-400 px-3.5 py-2 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-300 active:scale-[0.98] disabled:opacity-50"
+                        className="min-h-[34px] cursor-pointer rounded-xl bg-emerald-400 px-3.5 py-1.5 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-300 active:scale-[0.98] disabled:opacity-50 sm:min-h-[40px] sm:py-2"
                       >
                         {view.phase === "taking" ? t.durak.doneThrowingIn : t.durak.endBoutBita}
                       </button>
@@ -1372,7 +1374,7 @@ export function DurakArena() {
                         type="button"
                         disabled={busy}
                         onClick={() => void handleDurakAction({ type: "take" })}
-                        className="min-h-[40px] cursor-pointer rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950 shadow-lg shadow-amber-500/20 transition hover:bg-amber-300 active:scale-[0.98] disabled:opacity-50"
+                        className="min-h-[34px] cursor-pointer rounded-xl bg-amber-400 px-3.5 py-1.5 text-xs font-black text-slate-950 shadow-lg shadow-amber-500/20 transition hover:bg-amber-300 active:scale-[0.98] disabled:opacity-50 sm:min-h-[40px] sm:py-2"
                       >
                         {t.durak.takeCards}
                       </button>
@@ -1383,7 +1385,7 @@ export function DurakArena() {
                         type="button"
                         disabled={busy}
                         onClick={() => void handleForfeit()}
-                        className="min-h-[40px] cursor-pointer rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs font-bold text-rose-300 transition hover:bg-rose-900/50"
+                        className="min-h-[34px] cursor-pointer rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-1.5 text-xs font-bold text-rose-300 transition hover:bg-rose-900/50 sm:min-h-[40px] sm:py-2"
                       >
                         {t.pvp.resign}
                       </button>

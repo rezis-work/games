@@ -39,8 +39,13 @@ function getBucketColor(multiplier: number): number {
   return 0x334155;
 }
 
-function formatMultiplier(m: number): string {
+function formatMultiplier(m: number, compact = false): string {
   if (m >= 100) return `${Math.round(m)}x`;
+  if (compact) {
+    if (m >= 10) return `${Math.round(m)}x`;
+    if (Math.abs(m - Math.round(m)) < 0.05) return `${Math.round(m)}x`;
+    return `${Number(m.toFixed(1))}x`;
+  }
   if (m >= 10) return `${Number(m.toFixed(1))}x`;
   return `${Number(m.toFixed(2))}x`;
 }
@@ -71,12 +76,14 @@ export async function mountPlinkoRenderer(options: {
   root.addChild(glow, pegsLayer, flashLayer, bucketsLayer, ballsLayer, historyLayer);
 
   const getBoardMetrics = (rows: PlinkoRows) => {
-    const topY = 58;
-    const bottomY = height - 62;
+    const compact = width < 480;
+    const topY = compact ? 44 : 58;
+    const bottomY = height - (compact ? 54 : 62);
     const rowSpacing = (bottomY - topY) / rows;
     const maxSlots = rows + 2;
-    const colSpacing = Math.min(44, (width - 80) / maxSlots);
-    const pegRadius = Math.max(2.6, Math.min(4.5, colSpacing * 0.12));
+    const sidePad = compact ? 16 : 80;
+    const colSpacing = Math.min(44, (width - sidePad) / maxSlots);
+    const pegRadius = Math.max(2.4, Math.min(4.5, colSpacing * 0.12));
     return { topY, bottomY, rowSpacing, colSpacing, pegRadius };
   };
 
@@ -120,23 +127,24 @@ export async function mountPlinkoRenderer(options: {
     }
     pegsLayer.addChild(pegsGfx);
 
-    // Draw multiplier buckets
+    // Draw multiplier buckets (never wider than colSpacing - 2 so zero overlap on mobile!)
     const multipliers = getPlinkoMultipliers(config.rows, config.risk);
-    const bucketW = Math.max(20, colSpacing - 4);
-    const bucketH = 30;
-    const fontSize = config.rows >= 14 ? 9 : config.rows >= 12 ? 10 : 11;
+    const tight = colSpacing < 28;
+    const bucketW = Math.max(14, Math.floor(colSpacing - (tight ? 2 : 4)));
+    const bucketH = tight ? 26 : 30;
+    const fontSize = tight ? 8.5 : config.rows >= 14 ? 9 : config.rows >= 12 ? 10 : 11;
 
     multipliers.forEach((mult, idx) => {
       const { x, y } = getBucketPos(config.rows, idx);
       const bucket = new Container();
       const color = getBucketColor(mult);
       const bg = new Graphics();
-      bg.roundRect(-bucketW / 2, -bucketH / 2, bucketW, bucketH, 6)
+      bg.roundRect(-bucketW / 2, -bucketH / 2, bucketW, bucketH, tight ? 4 : 6)
         .fill(color)
         .stroke({ color: 0xffffff, width: 1, alpha: 0.2 });
 
       const label = new Text({
-        text: formatMultiplier(mult),
+        text: formatMultiplier(mult, tight),
         style: new TextStyle({
           fontFamily: CASINO_THEME.fontMono,
           fontSize,
@@ -145,6 +153,10 @@ export async function mountPlinkoRenderer(options: {
         }),
       });
       label.anchor.set(0.5);
+      const maxLabelW = Math.max(10, bucketW - 3);
+      if (label.width > maxLabelW) {
+        label.scale.set(maxLabelW / label.width);
+      }
       bucket.addChild(bg, label);
       bucket.position.set(x, y);
       bucketsLayer.addChild(bucket);
@@ -155,30 +167,35 @@ export async function mountPlinkoRenderer(options: {
 
   const renderHistory = () => {
     for (const c of historyLayer.removeChildren()) c.destroy();
-    const pillW = 54;
-    const gap = 6;
-    const maxVisible = Math.min(history.length, 8);
+    const compact = width < 480;
+    const pillW = compact ? 38 : 54;
+    const pillH = compact ? 20 : 24;
+    const gap = compact ? 4 : 6;
+    const maxVisible = Math.min(history.length, compact ? 4 : 8);
     const items = history.slice(0, maxVisible);
-    const startX = width - 16 - pillW;
+    const startX = width - (compact ? 10 : 16) - pillW;
 
     items.forEach((mult, idx) => {
       const pill = new Container();
       const color = getBucketColor(mult);
       const bg = new Graphics();
-      bg.roundRect(0, 0, pillW, 24, 8).fill({ color, alpha: 0.9 });
+      bg.roundRect(0, 0, pillW, pillH, 6).fill({ color, alpha: 0.9 });
       const txt = new Text({
-        text: formatMultiplier(mult),
+        text: formatMultiplier(mult, compact),
         style: new TextStyle({
           fontFamily: CASINO_THEME.fontMono,
-          fontSize: 10,
+          fontSize: compact ? 8.5 : 10,
           fontWeight: "800",
           fill: mult >= 1 ? 0x0b0f19 : CASINO_THEME.textPrimary,
         }),
       });
       txt.anchor.set(0.5);
-      txt.position.set(pillW / 2, 12);
+      if (txt.width > pillW - 4) {
+        txt.scale.set((pillW - 4) / txt.width);
+      }
+      txt.position.set(pillW / 2, pillH / 2);
       pill.addChild(bg, txt);
-      pill.position.set(startX, 16 + idx * (24 + gap));
+      pill.position.set(startX, (compact ? 10 : 16) + idx * (pillH + gap));
       historyLayer.addChild(pill);
     });
   };

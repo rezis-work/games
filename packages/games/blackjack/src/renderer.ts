@@ -77,9 +77,9 @@ export async function mountBlackjackRenderer(options: {
 
     const cx = width / 2;
     const cy = -height * 0.25;
-    const r = height * 0.72;
-    const a1 = Math.PI * 0.24;
-    const a2 = Math.PI * 0.76;
+    const r = Math.min(width * 0.62, height * 0.72);
+    const a1 = Math.PI * 0.28;
+    const a2 = Math.PI * 0.72;
     tableGfx
       .moveTo(cx + Math.cos(a1) * r, cy + Math.sin(a1) * r)
       .arc(cx, cy, r, a1, a2)
@@ -247,6 +247,15 @@ export async function mountBlackjackRenderer(options: {
     glow.position.set(w / 2, h / 2);
     tableBanner.position.set(w / 2, h * 0.49);
     idlePrompt.position.set(w / 2, h * 0.56);
+    const maxTextW = Math.max(160, w - 52);
+    tableBanner.scale.set(1);
+    if (tableBanner.width > maxTextW) {
+      tableBanner.scale.set(maxTextW / tableBanner.width);
+    }
+    idlePrompt.scale.set(1);
+    if (idlePrompt.width > maxTextW) {
+      idlePrompt.scale.set(maxTextW / idlePrompt.width);
+    }
     drawTableFelt();
     renderState(false);
   };

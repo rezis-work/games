@@ -187,7 +187,7 @@ export function Navbar() {
       {/* Subtle luminous top edge */}
       <div className="pointer-events-none h-[1.5px] w-full bg-gradient-to-r from-transparent via-emerald-400/60 to-transparent" />
 
-      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-5">
+      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-5 2xl:max-w-[1460px]">
         {/* LEFT: Brand Mark */}
         <Link
           href="/"
@@ -197,18 +197,18 @@ export function Navbar() {
             <NeonVaultMark className="h-8 w-8 drop-shadow-[0_0_10px_rgba(16,185,129,0.4)]" />
             <span className="text-xs font-black tracking-[0.14em] text-white">NV</span>
           </span>
-          <span className="hidden sm:inline-flex xl:hidden">
+          <span className="hidden sm:inline-flex 2xl:hidden">
             <NeonVaultLogo size="sm" showSubtitle={false} />
           </span>
-          <span className="hidden xl:inline-flex">
+          <span className="hidden 2xl:inline-flex">
             <NeonVaultLogo size="md" />
           </span>
         </Link>
 
-        {/* CENTER (Desktop xl+): Sleek Floating Frosted Glass Nav Dock */}
+        {/* CENTER (Ultrawide Desktop 2xl+): Sleek Floating Frosted Glass Full Nav Dock */}
         <nav
           aria-label="Primary navigation"
-          className="hidden items-center gap-1 rounded-2xl border border-white/[0.08] bg-slate-900/70 p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] xl:flex"
+          className="hidden items-center gap-1 rounded-2xl border border-white/[0.08] bg-slate-900/70 p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] 2xl:flex"
         >
           <Link
             href="/"
@@ -279,10 +279,10 @@ export function Navbar() {
           })}
         </nav>
 
-        {/* CENTER (Tablet/Laptop md..lg): Compact Lobby + Interactive PvP Arenas Mega-Dropdown */}
+        {/* CENTER (Tablet & Standard Desktop md..xl): Compact Lobby + Football + PvP Arenas Mega-Dropdown */}
         <nav
-          aria-label="Tablet navigation"
-          className="hidden items-center gap-1 rounded-2xl border border-white/[0.08] bg-slate-900/70 p-1 md:flex xl:hidden"
+          aria-label="Compact desktop navigation"
+          className="hidden items-center gap-1 rounded-2xl border border-white/[0.08] bg-slate-900/70 p-1 md:flex 2xl:hidden"
         >
           <Link
             href="/"

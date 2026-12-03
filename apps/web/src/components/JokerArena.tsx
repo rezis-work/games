@@ -863,9 +863,9 @@ export function JokerArena() {
         activeMatch ? (
           /* ======================== ACTIVE TABLE VIEW ======================== */
           <div className={isJokerFullscreen ? "flex min-h-0 flex-1 flex-col gap-2" : "space-y-4"}>
-            {/* Back & Match Meta Header (single-line non-wrapping -> 0px height jump!) */}
-            <div className="flex shrink-0 items-center justify-between gap-1.5 overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/80 px-2.5 py-2 sm:px-3.5 sm:py-2">
-              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {/* Back & Match Meta Header (2 compact rows on mobile, single row on sm+ -> zero horizontal overflow!) */}
+            <div className="flex shrink-0 flex-col gap-1.5 rounded-xl border border-slate-800 bg-slate-900/80 px-2.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:px-3.5 sm:py-2">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   onClick={leaveActiveView}
@@ -894,14 +894,14 @@ export function JokerArena() {
                     ? t.joker.khishtiPerTrickShort
                     : t.joker.khishtiFixedShort}
                 </span>
-                <span className="shrink-0 rounded-lg bg-emerald-500/15 px-2 py-1 font-mono text-[11px] font-black text-emerald-300 sm:px-2.5 sm:text-xs">
+                <span className="ml-auto shrink-0 rounded-lg bg-emerald-500/15 px-2 py-1 font-mono text-[11px] font-black text-emerald-300 sm:ml-0 sm:px-2.5 sm:text-xs">
                   {activeMatch.isPracticeMode
                     ? "$0"
                     : formatMoney(activeMatch.escrowPot > 0 ? activeMatch.escrowPot : projectedPot)}
                 </span>
               </div>
 
-              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 sm:justify-end sm:gap-2">
                 {activeMatch.status === "playing" && (
                   <button
                     type="button"
@@ -1985,15 +1985,17 @@ export function JokerArena() {
                         />
                       </div>
                     )}
-                    <MatchChat
-                      game="joker"
-                      matchId={activeMatch.id}
-                      opponentUsername={t.joker.tableChatLabel}
-                      opponentOnline={activeMatch.seats.some(
-                        (s) => s.online && s.userId !== user?.id,
-                      )}
-                      accent="purple"
-                    />
+                    {activeMatch.seats.filter((s) => s.type === "human").length > 1 && (
+                      <MatchChat
+                        game="joker"
+                        matchId={activeMatch.id}
+                        opponentUsername={t.joker.tableChatLabel}
+                        opponentOnline={activeMatch.seats.some(
+                          (s) => s.online && s.userId !== user?.id,
+                        )}
+                        accent="purple"
+                      />
+                    )}
                   </div>
                 )}
               </div>
