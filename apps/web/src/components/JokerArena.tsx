@@ -948,7 +948,11 @@ export function JokerArena() {
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void runMatchAction(() => jokerApi.forfeit(activeMatch.id))}
+                    onClick={() => {
+                      clearPlayback();
+                      setRoundSummary(null);
+                      void runMatchAction(() => jokerApi.forfeit(activeMatch.id));
+                    }}
                     className="shrink-0 cursor-pointer rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-bold text-rose-300 hover:bg-rose-500/25 disabled:opacity-50 sm:text-xs"
                   >
                     {t.joker.forfeit}
@@ -1577,12 +1581,12 @@ export function JokerArena() {
                     </div>
                   )}
 
-                  {/* Live Playback Progress Bar (matched min-height with Action Panel so zero jump!) */}
+                  {/* Live Playback Progress Bar (strict fixed height matching Playing panel -> zero jump!) */}
                   {activeMatch.status === "playing" &&
                     activeMatch.view &&
                     (playbackOverlay || pendingJokerPlayback) &&
                     !roundSummary && (
-                      <div className="flex min-h-[56px] items-center justify-between gap-2 rounded-2xl border border-purple-500/30 bg-[#11162a] px-3.5 py-2.5 text-xs font-bold text-purple-200 shadow-lg">
+                      <div className="flex h-[56px] shrink-0 items-center justify-between gap-2 overflow-hidden rounded-2xl border border-purple-500/30 bg-[#11162a] px-3.5 py-2 text-xs font-bold text-purple-200 shadow-lg">
                         <span className="truncate">
                           ✨{" "}
                           {playbackOverlay?.bannerText ?? playbackOverlay?.callout?.text ?? "..."}
@@ -1603,7 +1607,13 @@ export function JokerArena() {
                     !playbackOverlay &&
                     !pendingJokerPlayback &&
                     !roundSummary && (
-                      <div className="min-h-[56px] rounded-2xl border border-purple-500/30 bg-[#11162a] p-3 shadow-xl sm:p-4">
+                      <div
+                        className={`shrink-0 rounded-2xl border border-purple-500/30 bg-[#11162a] shadow-xl ${
+                          activeMatch.view.phase === "playing"
+                            ? "flex h-[56px] items-center justify-center overflow-hidden px-3.5 py-2"
+                            : "min-h-[56px] p-3 sm:p-4"
+                        }`}
+                      >
                         {/* 1. Calling Trump Phase (9-card hands, first 3 cards dealt) */}
                         {activeMatch.view.phase === "calling_trump" ? (
                           activeMatch.view.activeSeat === activeMatch.view.mySeat ? (
@@ -1841,7 +1851,9 @@ export function JokerArena() {
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
                             <div className="text-[11px] font-black uppercase tracking-widest text-amber-300">
-                              🏆 {t.joker.matchFinished}
+                              {activeMatch.winReason === "forfeit"
+                                ? `🏳️ ${t.pvp.resign} • ${t.joker.matchFinished}`
+                                : `🏆 ${t.joker.matchFinished}`}
                             </div>
                             <h3 className="mt-0.5 text-lg font-black text-white">
                               {activeMatch.winnerSeat !== null

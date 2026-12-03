@@ -702,8 +702,17 @@ export function DominoArena() {
     if (!activeMatch || busyAction) return;
     setBusyAction(true);
     try {
+      playbackRunIdRef.current += 1;
+      clearPlaybackTimers();
+      holdingForSummaryRef.current = false;
+      setPlayback(null);
+      setActiveRoundSummary(null);
       const res = await dominoApi.forfeit(activeMatch.id);
       setActiveMatch(res.match);
+      if (res.match.view) {
+        setDisplayView(res.match.view);
+        prevStableViewRef.current = res.match.view;
+      }
       void refreshUser();
       void dominoApi
         .leaderboard()
@@ -890,6 +899,7 @@ export function DominoArena() {
       if (kind === "domino") return t.domino.reasonDomino;
       if (kind === "blocked") return t.domino.reasonBlocked;
       if (kind === "blocked_draw") return t.domino.reasonBlockedDraw;
+      if (kind === "forfeit") return t.pvp.resign;
       return kind;
     };
 

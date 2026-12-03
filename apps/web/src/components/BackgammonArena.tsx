@@ -658,11 +658,18 @@ export function BackgammonArena() {
     const isMyTurn =
       activeMatch.status === "playing" && !isPlaybackActive && board?.turn === myColor;
     const canRoll = isMyTurn && board?.phase === "rolling";
+    const winnerColor = board?.winner ?? null;
     const winnerName =
-      activeMatch.winnerUserId === activeMatch.white.id
+      winnerColor === "white"
         ? activeMatch.white.username
-        : activeMatch.black.username;
-    const iWon = activeMatch.winnerUserId === user.id;
+        : winnerColor === "black"
+          ? activeMatch.black.username
+          : activeMatch.winnerUserId === activeMatch.white.id
+            ? activeMatch.white.username
+            : activeMatch.black.username;
+    const iWon =
+      activeMatch.status === "finished" &&
+      (winnerColor ? winnerColor === myColor : activeMatch.winnerUserId === user.id);
 
     const isLiveBoardFullscreen =
       isFullscreen && (activeMatch.status === "playing" || activeMatch.status === "finished");
@@ -1073,15 +1080,17 @@ export function BackgammonArena() {
                               ? t.backgammon.youWon
                               : formatTemplate(t.backgammon.opponentWon, { name: winnerName })}
                           </h3>
-                          <p className="mt-1 font-mono text-sm font-bold text-emerald-400">
-                            {iWon
-                              ? formatTemplate(t.backgammon.potCredited, {
-                                  pot: formatMoney(activeMatch.wager * 2),
-                                })
-                              : formatTemplate(t.backgammon.lostStake, {
-                                  stake: formatMoney(activeMatch.wager),
-                                })}
-                          </p>
+                          {!activeMatch.isBotMatch && activeMatch.wager > 0 && (
+                            <p className="mt-1 font-mono text-sm font-bold text-emerald-400">
+                              {iWon
+                                ? formatTemplate(t.backgammon.potCredited, {
+                                    pot: formatMoney(activeMatch.wager * 2),
+                                  })
+                                : formatTemplate(t.backgammon.lostStake, {
+                                    stake: formatMoney(activeMatch.wager),
+                                  })}
+                            </p>
+                          )}
                         </div>
 
                         <div className="rounded-2xl border border-slate-800 bg-slate-900/80 px-4 py-3 font-mono text-sm font-black text-white">
@@ -1118,23 +1127,27 @@ export function BackgammonArena() {
                   )}
                 </div>
 
-                {/* Bottom Controls */}
+                {/* Bottom Controls (Fixed-height single row -> zero board jump on Roll!) */}
                 {activeMatch.status === "playing" && (
-                  <div className="flex flex-col gap-3 rounded-2xl border border-slate-800 bg-[#0d1424] px-3.5 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5 sm:py-3.5">
-                    <div className="text-xs text-slate-400">
+                  <div
+                    className={`flex shrink-0 flex-nowrap items-center justify-between gap-2 overflow-hidden rounded-2xl border border-slate-800 bg-[#0d1424] px-3 sm:px-5 ${
+                      isLiveBoardFullscreen ? "h-[60px] py-1.5" : "h-[64px] py-2"
+                    }`}
+                  >
+                    <div className="min-w-0 truncate text-xs text-slate-300">
                       {canRoll
                         ? t.backgammon.tapToRoll
                         : isMyTurn
                           ? t.backgammon.tapToMove
                           : formatTemplate(t.backgammon.watchingLive, { name: opp.username })}
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex shrink-0 items-center gap-2">
                       {canRoll && (
                         <button
                           type="button"
                           disabled={busy}
                           onClick={() => void handleRollDice()}
-                          className="min-h-[44px] flex-1 cursor-pointer rounded-xl bg-emerald-500 px-5 py-2.5 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-emerald-400 active:scale-[0.98] disabled:opacity-50 sm:flex-none"
+                          className="min-h-[40px] shrink-0 cursor-pointer rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-emerald-400 active:scale-[0.98] disabled:opacity-50"
                         >
                           {t.backgammon.rollDice}
                         </button>
@@ -1143,7 +1156,7 @@ export function BackgammonArena() {
                         type="button"
                         disabled={busy}
                         onClick={() => void handleForfeit()}
-                        className="min-h-[44px] cursor-pointer rounded-xl border border-rose-500/40 bg-rose-950/30 px-4 py-2.5 text-xs font-bold text-rose-300 hover:bg-rose-950/50 disabled:opacity-40"
+                        className="min-h-[40px] shrink-0 cursor-pointer rounded-xl border border-rose-500/40 bg-rose-950/30 px-3.5 py-2 text-xs font-bold text-rose-300 hover:bg-rose-950/50 disabled:opacity-40"
                       >
                         {t.pvp.resign}
                       </button>

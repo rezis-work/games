@@ -817,8 +817,15 @@ export function DurakArena() {
         view.legalActions.canPass ||
         view.legalActions.canTake);
 
-    const iWon = activeMatch.winnerUserId === user.id;
-    const isDraw = activeMatch.status === "game_over" && activeMatch.winnerUserId === null;
+    const isDraw =
+      activeMatch.status === "game_over" &&
+      (view
+        ? Boolean(view.isDraw)
+        : activeMatch.winnerUserId === null && activeMatch.winReason !== "forfeit");
+    const iWon =
+      activeMatch.status === "game_over" &&
+      !isDraw &&
+      (view?.winnerSeat ? view.winnerSeat === mySeat : activeMatch.winnerUserId === user.id);
 
     const isLiveBoardFullscreen =
       isFullscreen && (activeMatch.status === "playing" || activeMatch.status === "game_over");
@@ -1256,7 +1263,9 @@ export function DurakArena() {
                         <div className="w-full max-w-md rounded-3xl border border-slate-700 bg-[#0d1424] p-6 text-center shadow-2xl">
                           <div className="text-xs font-black uppercase tracking-widest text-amber-400">
                             GAME #{activeMatch.gamesPlayed} COMPLETE •{" "}
-                            {(activeMatch.winReason ?? "emptied").toUpperCase()}
+                            {activeMatch.winReason === "forfeit"
+                              ? t.pvp.resign.toUpperCase()
+                              : (activeMatch.winReason ?? "emptied").toUpperCase()}
                           </div>
                           <h2
                             className={`mt-2 text-3xl font-black ${
@@ -1265,21 +1274,23 @@ export function DurakArena() {
                           >
                             {isDraw ? t.durak.draw : iWon ? t.durak.victory : t.durak.durakLost}
                           </h2>
-                          <p className="mt-1.5 text-xs text-slate-300">
-                            {isDraw
-                              ? formatTemplate(t.durak.drawDesc, {
-                                  stake: formatMoney(activeMatch.wager),
-                                })
-                              : iWon
-                                ? formatTemplate(t.durak.winDesc, {
-                                    pot: formatMoney(pot),
-                                    profit: formatMoney(activeMatch.wager),
+                          {!activeMatch.isBotMatch && (
+                            <p className="mt-1.5 text-xs text-slate-300">
+                              {isDraw
+                                ? formatTemplate(t.durak.drawDesc, {
+                                    stake: formatMoney(activeMatch.wager),
                                   })
-                                : formatTemplate(t.durak.lossDesc, {
-                                    name: opp.username,
-                                    pot: formatMoney(pot),
-                                  })}
-                          </p>
+                                : iWon
+                                  ? formatTemplate(t.durak.winDesc, {
+                                      pot: formatMoney(pot),
+                                      profit: formatMoney(activeMatch.wager),
+                                    })
+                                  : formatTemplate(t.durak.lossDesc, {
+                                      name: opp.username,
+                                      pot: formatMoney(pot),
+                                    })}
+                            </p>
+                          )}
 
                           <div className="mt-4 rounded-2xl border border-slate-800 bg-slate-950/70 px-4 py-3 font-mono text-sm font-black text-white">
                             {activeMatch.p1.username} {activeMatch.p1.score} –{" "}
@@ -1315,9 +1326,11 @@ export function DurakArena() {
                     )}
                 </div>
 
-                {/* Live Action Controls & Event Ticker (Fixed-height dock below board -> 0px layout shift!) */}
+                {/* Live Action Controls & Event Ticker (Fixed-height single-row dock -> 0px layout shift!) */}
                 <div
-                  className={`flex min-h-[60px] shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 transition-colors sm:flex-nowrap sm:px-4 ${
+                  className={`flex shrink-0 flex-nowrap items-center justify-between gap-2 overflow-hidden rounded-2xl border px-3 transition-colors sm:px-4 ${
+                    isLiveBoardFullscreen ? "h-[60px] py-1.5" : "h-[64px] py-2"
+                  } ${
                     activeMatch.status === "playing" && view.legalActions.canPass
                       ? "border-emerald-400/60 bg-emerald-950/45 shadow-lg shadow-emerald-500/10"
                       : activeMatch.status === "playing" && view.legalActions.canTake

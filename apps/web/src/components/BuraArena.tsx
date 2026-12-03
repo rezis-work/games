@@ -712,8 +712,17 @@ export function BuraArena() {
     if (!activeMatch || busyAction) return;
     setBusyAction(true);
     try {
+      playbackRunIdRef.current += 1;
+      clearPlaybackTimers();
+      holdingForSummaryRef.current = false;
+      setPlayback(null);
+      setActiveRoundSummary(null);
       const res = await buraApi.forfeit(activeMatch.id);
       setActiveMatch(res.match);
+      if (res.match.view) {
+        setDisplayView(res.match.view);
+        prevStableViewRef.current = res.match.view;
+      }
       void refreshUser();
       void buraApi
         .leaderboard()
@@ -923,6 +932,8 @@ export function BuraArena() {
           return t.bura.reasonShowdown;
         case "draw":
           return t.bura.reasonDraw;
+        case "forfeit":
+          return t.pvp.resign;
         default:
           return kind;
       }

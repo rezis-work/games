@@ -707,8 +707,19 @@ export function ChessArena() {
       myColor === "white" ? material.white - material.black : material.black - material.white;
     const oppMaterialAdv = -myMaterialAdv;
 
-    const iWon = activeMatch.winnerUserId === user.id;
-    const isDraw = activeMatch.status === "finished" && activeMatch.winnerUserId === null;
+    const isDraw =
+      activeMatch.status === "finished" &&
+      (displayedBoard
+        ? Boolean(displayedBoard.isDraw)
+        : activeMatch.winnerUserId === null &&
+          activeMatch.winReason !== "forfeit" &&
+          activeMatch.winReason !== "checkmate");
+    const iWon =
+      activeMatch.status === "finished" &&
+      !isDraw &&
+      (displayedBoard?.winner
+        ? displayedBoard.winner === myColor
+        : activeMatch.winnerUserId === user.id);
     const winReasonLabel = getWinReasonText(activeMatch.winReason, t);
 
     const statusText = (() => {
@@ -1174,9 +1185,21 @@ export function ChessArena() {
                 {activeMatch.status === "finished" && (
                   <div className="absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-slate-950/75 p-4 backdrop-blur-[2px]">
                     <div className="w-full max-w-sm rounded-3xl border border-amber-400/50 bg-[#0e1526]/95 p-6 text-center shadow-2xl">
-                      <div className="text-4xl">{isDraw ? "🤝" : iWon ? "🏆" : "♟️"}</div>
+                      <div className="text-4xl">
+                        {isDraw
+                          ? "🤝"
+                          : iWon
+                            ? "🏆"
+                            : activeMatch.winReason === "forfeit"
+                              ? "🏳️"
+                              : "♟️"}
+                      </div>
                       <h3 className="mt-2 text-2xl font-black text-white">
-                        {isDraw ? t.durak.draw : iWon ? t.durak.victory : `${opp.username} Wins`}
+                        {isDraw
+                          ? t.durak.draw
+                          : iWon
+                            ? t.durak.victory
+                            : formatTemplate(t.backgammon.opponentWon, { name: opp.username })}
                       </h3>
                       <p className="mt-1 text-xs font-semibold text-amber-300">{winReasonLabel}</p>
                       {!activeMatch.isBotMatch && activeMatch.wager > 0 && (
