@@ -179,12 +179,25 @@ export function ImpostorArena() {
       });
   }, [urlRoom, user, roomState]);
 
-  // Subscribe to real-time 30 Hz `au:state` updates over WebSocket!
+  const lastReactHudSyncRef = useRef<number>(0);
+  const lastUiSigRef = useRef<string>("");
+
+  // Subscribe to real-time 30 Hz `au:state` updates:
+  // Feed PixiJS canvas DIRECTLY at 0ms (bypassing React reconciler!) and commit HUD state cleanly!
   useEffect(() => {
     return subscribeRealtime((ev) => {
       if (ev.type === "au:state") {
         if (!activeRoomIdRef.current || ev.state.id === activeRoomIdRef.current) {
-          setRoomState(ev.state);
+          const next = ev.state;
+          rendererRef.current?.updateState(next);
+
+          const sig = `${next.phase}|${next.players.length}|${next.bodies.length}|${next.myCompletedTaskIds.length}|${next.sabotage?.kind ?? ""}|${next.sabotage?.remainingSec ?? ""}|${next.myInVentId ?? ""}|${next.myAlive}|${next.myKillCooldownSec}|${next.chat.length}|${next.meeting?.votedIds.length ?? ""}|${next.meeting?.remainingSec ?? ""}|${next.myDeathEvent?.id ?? ""}|${next.myLastKillEvent?.id ?? ""}|${next.camsActive}`;
+          const now = performance.now();
+          if (sig !== lastUiSigRef.current || now - lastReactHudSyncRef.current >= 95) {
+            lastUiSigRef.current = sig;
+            lastReactHudSyncRef.current = now;
+            setRoomState(next);
+          }
         }
       }
     });
@@ -849,6 +862,20 @@ export function ImpostorArena() {
               onEmergencyClick={() => sendAction({ action: "emergency" })}
               onUtilityClick={handleUtilityOpen}
               onKillClick={(targetId) => sendAction({ action: "kill", targetId })}
+              onLocalPositionSync={(pos) => {
+                const rid = activeRoomIdRef.current;
+                if (!rid) return;
+                sendRealtime({
+                  type: "au:move",
+                  roomId: rid,
+                  x: pos.x,
+                  y: pos.y,
+                  vx: pos.vx,
+                  vy: pos.vy,
+                  facing: pos.facing,
+                  walking: pos.walking,
+                });
+              }}
             />
 
             {/* Floating Killer Confirmation Banner (when YOU land a kill / Sheriff shot!) */}
@@ -1744,7 +1771,7 @@ export function ImpostorArena() {
           <div className="hidden flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-slate-950/75 px-4 py-2 text-[11px] text-slate-400 sm:flex">
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span>
-                <strong className="text-slate-100">WASD/Arrows</strong> Move
+                <strong className="text-slate-100">WASD / Arrows / Hold Click</strong> Move
               </span>
               <span>
                 <strong className="text-amber-300">E</strong> Task / Cams / Admin / Vitals

@@ -7,6 +7,7 @@ import {
   type ImpostorSettings,
   type PublicImpostorState,
   addRoomChat,
+  applyClientMove,
   castMeetingVote,
   createImpostorRoom,
   fillLobbyWithBots,
@@ -189,7 +190,15 @@ export class ImpostorRoomManager {
     if (type === "au:move") {
       const vx = typeof msg.vx === "number" && Number.isFinite(msg.vx) ? msg.vx : 0;
       const vy = typeof msg.vy === "number" && Number.isFinite(msg.vy) ? msg.vy : 0;
-      setPlayerVelocity(room, userId, vx, vy);
+      const x = typeof msg.x === "number" && Number.isFinite(msg.x) ? msg.x : undefined;
+      const y = typeof msg.y === "number" && Number.isFinite(msg.y) ? msg.y : undefined;
+      const facing = msg.facing === 1 || msg.facing === -1 ? msg.facing : undefined;
+      const walking = typeof msg.walking === "boolean" ? msg.walking : undefined;
+      if (x !== undefined && y !== undefined) {
+        applyClientMove(room, userId, { x, y, vx, vy, facing, walking });
+      } else {
+        setPlayerVelocity(room, userId, vx, vy);
+      }
     } else if (type === "au:chat" && typeof msg.text === "string") {
       addRoomChat(room, userId, msg.text);
       this.broadcastRoomState(room);

@@ -2,6 +2,7 @@
 
 import {
   type ImpostorRendererHandle,
+  type LocalPositionSyncPayload,
   type PublicImpostorState,
   mountImpostorRenderer,
 } from "@casino/game-impostor";
@@ -19,6 +20,7 @@ interface ImpostorCanvasProps {
   onEmergencyClick: () => void;
   onUtilityClick: (utilityId: "cams" | "admin_map" | "vitals") => void;
   onKillClick: (targetId: string) => void;
+  onLocalPositionSync: (payload: LocalPositionSyncPayload) => void;
 }
 
 export function ImpostorCanvas({
@@ -33,6 +35,7 @@ export function ImpostorCanvas({
   onEmergencyClick,
   onUtilityClick,
   onKillClick,
+  onLocalPositionSync,
 }: ImpostorCanvasProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<ImpostorRendererHandle | null>(null);
@@ -44,6 +47,7 @@ export function ImpostorCanvas({
     onEmergencyClick,
     onUtilityClick,
     onKillClick,
+    onLocalPositionSync,
   });
   const latestRef = useRef({ state, muted, cctvCamId });
 
@@ -55,6 +59,7 @@ export function ImpostorCanvas({
     onEmergencyClick,
     onUtilityClick,
     onKillClick,
+    onLocalPositionSync,
   };
   latestRef.current = { state, muted, cctvCamId };
 
@@ -72,6 +77,7 @@ export function ImpostorCanvas({
       onEmergencyClick: () => callbacksRef.current.onEmergencyClick(),
       onUtilityClick: (uid) => callbacksRef.current.onUtilityClick(uid),
       onKillClick: (targetId) => callbacksRef.current.onKillClick(targetId),
+      onLocalPositionSync: (payload) => callbacksRef.current.onLocalPositionSync(payload),
     }).then((handle) => {
       if (controller.signal.aborted) {
         handle.destroy();

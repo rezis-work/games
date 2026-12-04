@@ -637,7 +637,7 @@ export function isWalkable(x: number, y: number): boolean {
   return false;
 }
 
-/** Smooth wall-sliding movement clamp for alive players; ghosts fly freely within ship bounds */
+/** Smooth wall-sliding + doorway corner-nudge assist for alive players; ghosts fly freely */
 export function moveWithCollision(
   prevX: number,
   prevY: number,
@@ -660,6 +660,34 @@ export function moveWithCollision(
   // Try sliding along Y only
   if (isWalkable(prevX, cy)) {
     return { x: prevX, y: cy };
+  }
+
+  // Doorway corner-nudge assist: if pushing nearly straight into a corner near an opening,
+  // gently glide sideways toward the doorway so players never snag on doorframes!
+  const dx = cx - prevX;
+  const dy = cy - prevY;
+  const step = Math.hypot(dx, dy);
+  if (step > 0.2) {
+    const nudge = Math.min(step * 0.9, 6);
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      for (const probe of [12, 24, 34]) {
+        if (isWalkable(cx, prevY + probe) && isWalkable(prevX, prevY + nudge)) {
+          return { x: prevX, y: prevY + nudge };
+        }
+        if (isWalkable(cx, prevY - probe) && isWalkable(prevX, prevY - nudge)) {
+          return { x: prevX, y: prevY - nudge };
+        }
+      }
+    } else {
+      for (const probe of [12, 24, 34]) {
+        if (isWalkable(prevX + probe, cy) && isWalkable(prevX + nudge, prevY)) {
+          return { x: prevX + nudge, y: prevY };
+        }
+        if (isWalkable(prevX - probe, cy) && isWalkable(prevX - nudge, prevY)) {
+          return { x: prevX - nudge, y: prevY };
+        }
+      }
+    }
   }
   return { x: prevX, y: prevY };
 }

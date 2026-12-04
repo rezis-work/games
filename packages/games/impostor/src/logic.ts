@@ -257,6 +257,8 @@ export interface ImpostorPlayerState {
   vy: number;
   facing: 1 | -1;
   walking: boolean;
+  teleportSeq: number;
+  lastClientMoveAtMs: number;
   inVentId: string | null;
   watchingCams: boolean;
   killCooldownMs: number;
@@ -312,6 +314,7 @@ export interface PublicImpostorPlayer {
   readonly vy: number;
   readonly facing: 1 | -1;
   readonly walking: boolean;
+  readonly teleportSeq: number;
   readonly inVentId: string | null;
   readonly kills: number;
 }
@@ -453,6 +456,8 @@ export function createImpostorRoom(params: {
     vy: 0,
     facing: 1,
     walking: false,
+    teleportSeq: 1,
+    lastClientMoveAtMs: 0,
     inVentId: null,
     watchingCams: false,
     killCooldownMs: 0,
@@ -548,6 +553,8 @@ export function joinImpostorRoom(
     vy: 0,
     facing: 1,
     walking: false,
+    teleportSeq: 1,
+    lastClientMoveAtMs: 0,
     inVentId: null,
     watchingCams: false,
     killCooldownMs: 0,
@@ -638,6 +645,8 @@ export function fillLobbyWithBots(
       vy: 0,
       facing: 1,
       walking: false,
+      teleportSeq: 1,
+      lastClientMoveAtMs: 0,
       inVentId: null,
       watchingCams: false,
       killCooldownMs: 0,
@@ -809,6 +818,7 @@ export function startImpostorMatch(
     p.vx = 0;
     p.vy = 0;
     p.walking = false;
+    p.teleportSeq += 1;
     p.inVentId = null;
     p.watchingCams = false;
     p.emergenciesLeft = 1;
@@ -869,6 +879,7 @@ export function resetToLobby(room: ImpostorRoomState, nowMs = Date.now()): void 
     p.vx = 0;
     p.vy = 0;
     p.walking = false;
+    p.teleportSeq += 1;
     p.inVentId = null;
     p.watchingCams = false;
     p.killCooldownMs = 0;
@@ -982,6 +993,86 @@ export function setPlayerVelocity(
   }
 }
 
+/**
+ * Validated low-latency client movement sync:
+ * accepts client-predicted coordinates within an anti-speedhack & wall-collision envelope
+ * so local movement is 100% silky 60-144fps with ZERO rubber-banding over any ping!
+ */
+export function applyClientMove(
+  room: ImpostorRoomState,
+  playerId: string,
+  input: {
+    readonly x?: number;
+    readonly y?: number;
+    readonly vx: number;
+    readonly vy: number;
+    readonly facing?: 1 | -1;
+    readonly walking?: boolean;
+  },
+  nowMs = Date.now(),
+): void {
+  const p = room.players.find((x) => x.id === playerId);
+  if (!p || p.isBot) return;
+  if (room.phase !== "lobby" && room.phase !== "playing") {
+    p.vx = 0;
+    p.vy = 0;
+    p.walking = false;
+    return;
+  }
+  if (p.inVentId || p.watchingCams) {
+    p.vx = 0;
+    p.vy = 0;
+    p.walking = false;
+    return;
+  }
+
+  const mag = Math.hypot(input.vx, input.vy);
+  if (mag > 0.03) {
+    const scale = mag > 1 ? 1 / mag : 1;
+    p.vx = input.vx * scale;
+    p.vy = input.vy * scale;
+  } else {
+    p.vx = 0;
+    p.vy = 0;
+  }
+
+  if (input.facing === 1 || input.facing === -1) {
+    p.facing = input.facing;
+  } else if (Math.abs(p.vx) > 0.05) {
+    p.facing = p.vx >= 0 ? 1 : -1;
+  }
+  p.walking = typeof input.walking === "boolean" ? input.walking : mag > 0.03;
+
+  if (
+    typeof input.x === "number" &&
+    typeof input.y === "number" &&
+    Number.isFinite(input.x) &&
+    Number.isFinite(input.y)
+  ) {
+    const elapsedSec =
+      p.lastClientMoveAtMs > 0
+        ? Math.min(0.45, Math.max(0.05, (nowMs - p.lastClientMoveAtMs) / 1000))
+        : 0.25;
+    const maxAllowedStep = BASE_MOVE_SPEED * room.settings.speedMultiplier * elapsedSec * 1.45 + 32;
+    const dx = input.x - p.x;
+    const dy = input.y - p.y;
+    const dist = Math.hypot(dx, dy);
+
+    let targetX = input.x;
+    let targetY = input.y;
+    if (dist > maxAllowedStep) {
+      const clampScale = maxAllowedStep / dist;
+      targetX = p.x + dx * clampScale;
+      targetY = p.y + dy * clampScale;
+    }
+
+    const next = moveWithCollision(p.x, p.y, targetX, targetY, !p.alive);
+    p.x = next.x;
+    p.y = next.y;
+    p.lastClientMoveAtMs = nowMs;
+  }
+}
+
 export function performCompleteTask(
   room: ImpostorRoomState,
   playerId: string,
@@ -1052,6 +1143,7 @@ export function performKillAction(
   if (!misfire) {
     actor.x = victim.x;
     actor.y = victim.y;
+    actor.teleportSeq += 1;
     actor.kills += 1;
     actor.killCooldownMs = room.settings.killCooldownSec * 1000;
   }
@@ -1119,6 +1211,7 @@ export function performVentAction(
         p.inVentId = nextVent.id;
         p.x = nextVent.x;
         p.y = nextVent.y;
+        p.teleportSeq += 1;
         room.updatedAtMs = nowMs;
         return;
       }
@@ -1137,6 +1230,7 @@ export function performVentAction(
   p.inVentId = nearby.id;
   p.x = nearby.x;
   p.y = nearby.y;
+  p.teleportSeq += 1;
   p.vx = 0;
   p.vy = 0;
   p.walking = false;
@@ -1229,6 +1323,7 @@ export function triggerMeeting(
     p.vx = 0;
     p.vy = 0;
     p.walking = false;
+    p.teleportSeq += 1;
     p.inVentId = null;
     p.watchingCams = false;
     if (p.bot) {
@@ -1801,7 +1896,13 @@ export function tickImpostorRoom(room: ImpostorRoomState, dtMs: number, nowMs = 
       }
     }
 
-    if (!p.inVentId && (Math.abs(p.vx) > 0.01 || Math.abs(p.vy) > 0.01)) {
+    // Skip server double-integration when a human recently sent validated client-predicted coordinates
+    const recentlySyncedByClient = !p.isBot && nowMs - p.lastClientMoveAtMs < 240;
+    if (
+      !p.inVentId &&
+      !recentlySyncedByClient &&
+      (Math.abs(p.vx) > 0.01 || Math.abs(p.vy) > 0.01)
+    ) {
       const next = moveWithCollision(p.x, p.y, p.x + p.vx * speed, p.y + p.vy * speed, !p.alive);
       p.x = next.x;
       p.y = next.y;
@@ -1850,6 +1951,7 @@ export function projectRoomForPlayer(
       vy: Math.round(p.vy * 100) / 100,
       facing: p.facing,
       walking: p.walking,
+      teleportSeq: p.teleportSeq,
       inVentId: p.id === viewer.id || viewerIsImpostor || viewerIsGhost ? p.inVentId : null,
       kills: p.kills,
     }));

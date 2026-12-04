@@ -27,6 +27,16 @@ import {
   UTILITY_CONSOLES,
   moveWithCollision,
 } from "./map.js";
+import { buildStarshipStaticMap, renderAnimatedStarshipProps } from "./mapArt.js";
+
+export interface LocalPositionSyncPayload {
+  readonly x: number;
+  readonly y: number;
+  readonly vx: number;
+  readonly vy: number;
+  readonly facing: 1 | -1;
+  readonly walking: boolean;
+}
 
 export interface ImpostorRendererOptions {
   readonly container: HTMLElement;
@@ -36,6 +46,7 @@ export interface ImpostorRendererOptions {
   readonly onEmergencyClick?: () => void;
   readonly onUtilityClick?: (utilityId: "cams" | "admin_map" | "vitals") => void;
   readonly onKillClick?: (targetId: string) => void;
+  readonly onLocalPositionSync?: (payload: LocalPositionSyncPayload) => void;
   readonly signal?: AbortSignal;
 }
 
@@ -54,6 +65,7 @@ interface SmoothedEntity {
   serverY: number;
   serverVx: number;
   serverVy: number;
+  teleportSeq: number;
   facing: 1 | -1;
   walkPhase: number;
   dustTimer: number;
@@ -159,14 +171,12 @@ function createBeanSprite(
   const container = new Container();
   const bodyGroup = new Container();
 
-  // Soft ground shadow
   if (alive) {
     const shadow = new Graphics();
     shadow.ellipse(0, 22, 19, 7.5).fill({ color: 0x000000, alpha: 0.46 });
     container.addChild(shadow);
   }
 
-  // Legs (animated while walking)
   const leftLeg = new Graphics();
   const rightLeg = new Graphics();
   if (alive) {
@@ -178,12 +188,10 @@ function createBeanSprite(
     bodyGroup.addChild(leftLeg, rightLeg);
   }
 
-  // Backpack
   const pack = new Graphics();
   pack.roundRect(-22, -10, 9, 20, 4).fill(def.shadeHex).stroke({ color: 0x090d16, width: 2.5 });
   bodyGroup.addChild(pack);
 
-  // Bean torso
   const torso = new Graphics();
   if (alive) {
     torso.roundRect(-15, -22, 30, 36, 14).fill(def.bodyHex).stroke({ color: 0x090d16, width: 2.8 });
@@ -200,13 +208,11 @@ function createBeanSprite(
   }
   bodyGroup.addChild(torso);
 
-  // Glossy cyan visor
   const visor = new Graphics();
   visor.roundRect(-2, -15, 19, 12, 6).fill(0x7dd3fc).stroke({ color: 0x090d16, width: 2.4 });
   visor.roundRect(1, -13, 12, 4, 3).fill({ color: 0xffffff, alpha: 0.78 });
   bodyGroup.addChild(visor);
 
-  // Custom Hat Drip!
   const hatG = drawHatGraphics(hat);
   if (hatG) {
     bodyGroup.addChild(hatG);
@@ -272,8 +278,18 @@ export async function mountImpostorRenderer(
   const sound = new SoundEngine();
   let stageRef: PixiStage | null = null;
   let latestState: PublicImpostorState | null = null;
+
+  // Silky local velocity spring + optional hold-mouse-to-steer!
   let localHintVx = 0;
   let localHintVy = 0;
+  let smoothVx = 0;
+  let smoothVy = 0;
+  let mouseSteerActive = false;
+  let mouseSteerClientX = 0;
+  let mouseSteerClientY = 0;
+  let lastSyncAtMs = 0;
+  let lastSyncedWalking = false;
+
   let activeCctvCamId: string | null = null;
   let camX: number = EMERGENCY_BUTTON_POS.x;
   let camY: number = EMERGENCY_BUTTON_POS.y;
@@ -297,13 +313,13 @@ export async function mountImpostorRenderer(
 
   const worldContainer = new Container();
   const staticMapLayer = new Container();
-  const ambientPropsG = new Graphics(); // Animated props (redrawn cleanly via .clear() — 0 GC!)
-  const dustG = new Graphics(); // Footstep dust puffs
-  const beaconG = new Graphics(); // Pulsing beacons & pointers (0 GC!)
+  const ambientPropsG = new Graphics();
+  const dustG = new Graphics();
+  const beaconG = new Graphics();
   const bodiesLayer = new Container();
   const playersLayer = new Container();
-  const slashFxG = new Graphics(); // Visceral kill slash arc VFX
-  const worldOverlayLayer = new Container(); // Clickable hitboxes/vent pills (rebuilt only on change!)
+  const slashFxG = new Graphics();
+  const worldOverlayLayer = new Container();
 
   const hudLayer = new Container();
   const lightingG = new Graphics();
@@ -334,299 +350,25 @@ export async function mountImpostorRenderer(
   );
   hudLayer.addChild(lightingG, alarmG, minimapG, roomBannerText);
 
-  function buildStaticMap(): void {
-    // 1. Deep space starfield + soft cosmic nebula + ringed planet outside Navigation window!
-    const space = new Graphics();
-    space.circle(3120, 740, 290).fill({ color: 0x312e81, alpha: 0.22 });
-    space.circle(350, 1750, 260).fill({ color: 0x164e63, alpha: 0.16 });
-    space.circle(1650, -80, 240).fill({ color: 0x581c87, alpha: 0.14 });
-
-    // Glowing ringed planet visible through Navigation's panoramic cockpit glass!
-    space.circle(3240, 780, 120).fill({ color: 0x38bdf8, alpha: 0.28 });
-    space.circle(3240, 780, 96).fill({ color: 0x0284c7, alpha: 0.5 });
-    space.ellipse(3240, 780, 185, 36).stroke({ color: 0x7dd3fc, width: 7, alpha: 0.45 });
-
-    let seed = 42069;
-    const rand = () => {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      return seed / 4294967296;
-    };
-    for (let i = 0; i < 360; i++) {
-      const sx = -450 + rand() * (MAP_WIDTH + 900);
-      const sy = -350 + rand() * (MAP_HEIGHT + 700);
-      const sr = 0.8 + rand() * 2.2;
-      space.circle(sx, sy, sr).fill({
-        color: i % 9 === 0 ? 0xfef08a : i % 5 === 0 ? 0xbae6fd : 0xffffff,
-        alpha: 0.28 + rand() * 0.65,
-      });
-    }
-    staticMapLayer.addChild(space);
-
-    // 2. Outer metallic Starship hull walls
-    const hull = new Graphics();
-    for (const c of SHIP_CORRIDORS) {
-      hull
-        .roundRect(c.x - 16, c.y - 16, c.w + 32, c.h + 32, 14)
-        .fill(0x0b1220)
-        .stroke({ color: 0x475569, width: 3.5 });
-    }
-    for (const r of SHIP_ROOMS) {
-      hull
-        .roundRect(r.rect.x - 16, r.rect.y - 16, r.rect.w + 32, r.rect.h + 32, 22)
-        .fill(0x0b1220)
-        .stroke({ color: 0x64748b, width: 4 });
-    }
-    staticMapLayer.addChild(hull);
-
-    // 3. Corridor floors with subtle sci-fi walkway stripes
-    const floors = new Graphics();
-    for (const c of SHIP_CORRIDORS) {
-      floors.rect(c.x, c.y, c.w, c.h).fill(0x1b2538);
-      if (c.w > c.h) {
-        floors
-          .moveTo(c.x + 12, c.y + c.h / 2)
-          .lineTo(c.x + c.w - 12, c.y + c.h / 2)
-          .stroke({ color: 0x38bdf8, width: 1.5, alpha: 0.14 });
-      } else {
-        floors
-          .moveTo(c.x + c.w / 2, c.y + 12)
-          .lineTo(c.x + c.w / 2, c.y + c.h - 12)
-          .stroke({ color: 0x38bdf8, width: 1.5, alpha: 0.14 });
-      }
-    }
-
-    // 4. Room floors with rich themed colors, trim & floor grid
-    for (const r of SHIP_ROOMS) {
-      floors.roundRect(r.rect.x, r.rect.y, r.rect.w, r.rect.h, 14).fill(r.floorColor);
-      floors
-        .roundRect(r.rect.x + 7, r.rect.y + 7, r.rect.w - 14, r.rect.h - 14, 10)
-        .stroke({ color: r.accentColor, width: 1.8, alpha: 0.28 });
-
-      for (let gx = r.rect.x + 64; gx < r.rect.x + r.rect.w - 10; gx += 64) {
-        floors
-          .moveTo(gx, r.rect.y + 8)
-          .lineTo(gx, r.rect.y + r.rect.h - 8)
-          .stroke({ color: 0xffffff, width: 1, alpha: 0.045 });
-      }
-      for (let gy = r.rect.y + 64; gy < r.rect.y + r.rect.h - 10; gy += 64) {
-        floors
-          .moveTo(r.rect.x + 8, gy)
-          .lineTo(r.rect.x + r.rect.w - 8, gy)
-          .stroke({ color: 0xffffff, width: 1, alpha: 0.045 });
-      }
-    }
-    staticMapLayer.addChild(floors);
-
-    // 5. Room floor watermarks
-    for (const r of SHIP_ROOMS) {
-      const lbl = new Text({
-        text: r.name.toUpperCase(),
-        style: new TextStyle({
-          fontFamily: "JetBrains Mono, ui-monospace, monospace",
-          fontSize: 17,
-          fontWeight: "900",
-          letterSpacing: 3.5,
-          fill: r.accentColor,
-        }),
-      });
-      lbl.anchor.set(0.5);
-      lbl.alpha = 0.24;
-      lbl.position.set(
-        r.rect.x + r.rect.w / 2,
-        r.rect.y + r.rect.h / 2 + (r.id === "cafeteria" ? 150 : 0),
-      );
-      staticMapLayer.addChild(lbl);
-    }
-
-    // 6. Rich Handcrafted Room Props!
-    const props = new Graphics();
-
-    // Cafeteria Emergency Table + 4 Dining Tables with stools
-    props
-      .circle(EMERGENCY_BUTTON_POS.x, EMERGENCY_BUTTON_POS.y, 74)
-      .fill(0x334155)
-      .stroke({ color: 0x94a3b8, width: 4.5 });
-    props
-      .circle(EMERGENCY_BUTTON_POS.x, EMERGENCY_BUTTON_POS.y, 50)
-      .fill(0x1e293b)
-      .stroke({ color: 0x38bdf8, width: 2, alpha: 0.55 });
-    props
-      .roundRect(EMERGENCY_BUTTON_POS.x - 20, EMERGENCY_BUTTON_POS.y - 18, 40, 36, 7)
-      .fill(0x475569)
-      .stroke({ color: 0xf8fafc, width: 1.5, alpha: 0.55 });
-    props
-      .circle(EMERGENCY_BUTTON_POS.x, EMERGENCY_BUTTON_POS.y, 13)
-      .fill(0xef4444)
-      .stroke({ color: 0xfca5a5, width: 2.2 });
-
-    const diningTables = [
-      { x: 1320, y: 230 },
-      { x: 1720, y: 230 },
-      { x: 1320, y: 455 },
-      { x: 1700, y: 440 },
-    ];
-    for (const dt of diningTables) {
-      props.circle(dt.x, dt.y, 30).fill(0x334155).stroke({ color: 0x64748b, width: 2.5 });
-      props.circle(dt.x, dt.y, 14).fill(0x1e293b);
-      for (const [ox, oy] of [
-        [-38, 0],
-        [38, 0],
-        [0, -38],
-        [0, 38],
-      ] as const) {
-        props
-          .circle(dt.x + ox, dt.y + oy, 7)
-          .fill(0x475569)
-          .stroke({ color: 0x0f172a, width: 1.5 });
-      }
-    }
-
-    // Weapons: Twin Laser Turret Chair + Targeting Radar
-    props
-      .circle(2260, 290, 44)
-      .fill({ color: 0xf43f5e, alpha: 0.14 })
-      .stroke({ color: 0xf43f5e, width: 2.5, alpha: 0.6 });
-    props.roundRect(2235, 265, 50, 50, 12).fill(0x334155).stroke({ color: 0xfb7185, width: 2 });
-    props.rect(2285, 276, 36, 8).fill(0x94a3b8);
-    props.rect(2285, 296, 36, 8).fill(0x94a3b8);
-
-    // O2: Botanical Glass Terrarium + Trees
-    props
-      .roundRect(2140, 625, 110, 74, 16)
-      .fill({ color: 0x14532d, alpha: 0.55 })
-      .stroke({ color: 0x4ade80, width: 2.5 });
-    props.circle(2172, 662, 18).fill(0x22c55e);
-    props.circle(2216, 658, 22).fill(0x16a34a);
-    props.circle(2196, 672, 15).fill(0x4ade80);
-
-    // Navigation: Giant Panoramic Cockpit Glass Window + Steering Helm
-    props
-      .roundRect(3024, 600, 18, 400, 6)
-      .fill({ color: 0x38bdf8, alpha: 0.45 })
-      .stroke({ color: 0xbae6fd, width: 2 });
-    props.roundRect(2840, 750, 62, 96, 12).fill(0x1e293b).stroke({ color: 0x818cf8, width: 2.5 });
-
-    // Shields: Hexagonal Golden Shield Matrix Pad
-    for (const [hx, hy] of [
-      [2340, 1390],
-      [2390, 1390],
-      [2365, 1435],
-      [2415, 1435],
-      [2340, 1480],
-      [2390, 1480],
-    ] as const) {
-      props
-        .circle(hx, hy, 18)
-        .fill({ color: 0xf59e0b, alpha: 0.25 })
-        .stroke({ color: 0xfbbf24, width: 2 });
-    }
-
-    // Comms: Satellite Array Desk & Waveform Screens
-    props.roundRect(1780, 1630, 195, 58, 10).fill(0x1e293b).stroke({ color: 0x60a5fa, width: 2.5 });
-    props.rect(1800, 1645, 52, 26).fill({ color: 0x38bdf8, alpha: 0.55 });
-    props.rect(1866, 1645, 52, 26).fill({ color: 0x34d399, alpha: 0.45 });
-
-    // Storage: Neon Cargo Crates & Fuel Drums
-    const crates = [
-      { x: 1320, y: 1290, w: 72, h: 52, col: 0x78350f },
-      { x: 1410, y: 1290, w: 58, h: 52, col: 0x92400e },
-      { x: 1560, y: 1530, w: 86, h: 62, col: 0x7c2d12 },
-      { x: 1390, y: 1555, w: 62, h: 48, col: 0x9a3412 },
-    ];
-    for (const cr of crates) {
-      props
-        .roundRect(cr.x, cr.y, cr.w, cr.h, 6)
-        .fill(cr.col)
-        .stroke({ color: 0xfb923c, width: 2, alpha: 0.7 });
-      props
-        .moveTo(cr.x + 6, cr.y + 6)
-        .lineTo(cr.x + cr.w - 6, cr.y + cr.h - 6)
-        .stroke({ color: 0xfdba74, width: 1.5, alpha: 0.35 });
-    }
-
-    // Admin: Glowing Emerald Holographic Radar Table
-    props.roundRect(1775, 950, 142, 80, 14).fill(0x064e3b).stroke({ color: 0x34d399, width: 3 });
-    props
-      .roundRect(1790, 964, 112, 52, 8)
-      .fill({ color: 0x10b981, alpha: 0.28 })
-      .stroke({ color: 0x6ee7b7, width: 1.5 });
-
-    // Electrical: High-Voltage Breaker Banks
-    props.roundRect(895, 1175, 102, 74, 10).fill(0x1e293b).stroke({ color: 0xfacc15, width: 2.5 });
-
-    // Upper & Lower Engine Thruster Bases
-    for (const ey of [320, 1540] as const) {
-      props
-        .circle(450, ey, 58)
-        .fill({ color: 0xf59e0b, alpha: 0.14 })
-        .stroke({ color: 0xf59e0b, width: 3 });
-      props.circle(450, ey, 34).fill(0x1e293b).stroke({ color: 0x38bdf8, width: 2.5 });
-    }
-
-    // Reactor Fusion Base
-    props
-      .circle(245, 980, 56)
-      .fill({ color: 0x7c3aed, alpha: 0.2 })
-      .stroke({ color: 0xc084fc, width: 3 });
-
-    // Security CCTV Desk (4 mini monitor screens!)
-    props.roundRect(635, 822, 96, 48, 8).fill(0x0f172a).stroke({ color: 0x38bdf8, width: 2.5 });
-    for (let i = 0; i < 4; i++) {
-      props.rect(644 + i * 21, 832, 17, 14).fill({ color: 0x22d3ee, alpha: 0.6 });
-    }
-
-    // MedBay: Scanner Pad + Medical Cots + Vitals Terminal
-    props
-      .circle(910, 675, 40)
-      .fill({ color: 0x06b6d4, alpha: 0.22 })
-      .stroke({ color: 0x22d3ee, width: 2.5 });
-    props.roundRect(805, 530, 56, 32, 6).fill(0x334155).stroke({ color: 0x67e8f9, width: 1.5 });
-    props.roundRect(805, 575, 56, 32, 6).fill(0x334155).stroke({ color: 0x67e8f9, width: 1.5 });
-    props.roundRect(995, 535, 62, 46, 8).fill(0x0f172a).stroke({ color: 0x34d399, width: 2.5 });
-
-    staticMapLayer.addChild(props);
-
-    // 7. Vents (10 vents across 3 networks)
-    const ventsG = new Graphics();
-    for (const v of SHIP_VENTS) {
-      ventsG
-        .roundRect(v.x - 24, v.y - 16, 48, 32, 6)
-        .fill(0x334155)
-        .stroke({ color: 0x94a3b8, width: 2.2 });
-      for (let s = -14; s <= 14; s += 7) {
-        ventsG.rect(v.x + s - 1.8, v.y - 10, 3.6, 20).fill(0x0f172a);
-      }
-    }
-    staticMapLayer.addChild(ventsG);
-
-    // 8. Static Task Consoles (20 consoles)
-    const consolesG = new Graphics();
-    for (const t of TASK_STATIONS) {
-      consolesG
-        .roundRect(t.x - 17, t.y - 14, 34, 28, 6)
-        .fill(0x1e293b)
-        .stroke({ color: 0x64748b, width: 2 });
-      consolesG.roundRect(t.x - 11, t.y - 8, 22, 11, 2.5).fill({ color: 0x38bdf8, alpha: 0.78 });
-    }
-    staticMapLayer.addChild(consolesG);
-
-    // 9. Utility Station Labels (CAMS / ADMIN RADAR / VITALS)
-    for (const u of UTILITY_CONSOLES) {
-      const tag = new Text({
-        text: u.id === "cams" ? "📹 CAMS" : u.id === "admin_map" ? "🗺️ RADAR" : "💓 VITALS",
-        style: new TextStyle({
-          fontFamily: "JetBrains Mono, ui-monospace, monospace",
-          fontSize: 9.5,
-          fontWeight: "900",
-          fill: u.id === "cams" ? 0x38bdf8 : u.id === "admin_map" ? 0x34d399 : 0x4ade80,
-          stroke: { color: 0x020617, width: 2.8 },
-        }),
-      });
-      tag.anchor.set(0.5);
-      tag.position.set(u.x, u.y - 30);
-      staticMapLayer.addChild(tag);
-    }
-  }
+  // Optional hold-left-click mouse steering on desktop (smoothly glides toward cursor!)
+  const onPointerDown = (e: PointerEvent) => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    mouseSteerActive = true;
+    mouseSteerClientX = e.clientX;
+    mouseSteerClientY = e.clientY;
+  };
+  const onPointerMove = (e: PointerEvent) => {
+    if (!mouseSteerActive) return;
+    mouseSteerClientX = e.clientX;
+    mouseSteerClientY = e.clientY;
+  };
+  const onPointerUp = () => {
+    mouseSteerActive = false;
+  };
+  options.container.addEventListener("pointerdown", onPointerDown);
+  window.addEventListener("pointermove", onPointerMove);
+  window.addEventListener("pointerup", onPointerUp);
+  window.addEventListener("blur", onPointerUp);
 
   function rebuildBodies(state: PublicImpostorState): void {
     const key = state.bodies.map((b) => b.id).join("|");
@@ -671,6 +413,7 @@ export async function mountImpostorRenderer(
           serverY: p.y,
           serverVx: p.vx,
           serverVy: p.vy,
+          teleportSeq: p.teleportSeq,
           facing: p.facing,
           walkPhase: existing?.walkPhase ?? 0,
           dustTimer: 0,
@@ -686,6 +429,16 @@ export async function mountImpostorRenderer(
         existing.serverY = p.y;
         existing.serverVx = p.vx;
         existing.serverVy = p.vy;
+        // Snap immediately ONLY on real server teleports (spawn, meeting, vent jump, kill lunge)!
+        if (p.teleportSeq !== existing.teleportSeq) {
+          existing.teleportSeq = p.teleportSeq;
+          existing.x = p.x;
+          existing.y = p.y;
+          if (p.id === state.myPlayerId) {
+            smoothVx = 0;
+            smoothVy = 0;
+          }
+        }
       }
     }
 
@@ -694,65 +447,6 @@ export async function mountImpostorRenderer(
         playersLayer.removeChild(ent.container);
         ent.container.destroy({ children: true });
         entities.delete(id);
-      }
-    }
-  }
-
-  function renderAnimatedMapProps(state: PublicImpostorState): void {
-    ambientPropsG.clear();
-    const t = elapsedSec;
-
-    // 1. Reactor spinning fusion rings
-    const rx = 245;
-    const ry = 980;
-    const rPulse = 18 + Math.sin(t * 4.5) * 4;
-    ambientPropsG.circle(rx, ry, rPulse).fill({ color: 0xa855f7, alpha: 0.7 });
-    for (let i = 0; i < 3; i++) {
-      const a = t * 1.9 + (i * Math.PI * 2) / 3;
-      ambientPropsG
-        .circle(rx + Math.cos(a) * 38, ry + Math.sin(a) * 38, 5.5)
-        .fill({ color: 0xe879f9, alpha: 0.85 });
-    }
-
-    // 2. Upper & Lower Engine rotating plasma cores
-    for (const ey of [320, 1540] as const) {
-      const ePulse = 14 + Math.sin(t * 5 + ey) * 3.5;
-      ambientPropsG.circle(450, ey, ePulse).fill({ color: 0x38bdf8, alpha: 0.75 });
-      const ang = t * 2.4 * (ey === 320 ? 1 : -1);
-      ambientPropsG
-        .moveTo(450 + Math.cos(ang) * 28, ey + Math.sin(ang) * 28)
-        .lineTo(450 - Math.cos(ang) * 28, ey - Math.sin(ang) * 28)
-        .stroke({ color: 0xfbbf24, width: 3, alpha: 0.65 });
-    }
-
-    // 3. MedBay holographic scanner pulse ring
-    const medR = 14 + ((t * 22) % 26);
-    ambientPropsG
-      .circle(910, 675, medR)
-      .stroke({ color: 0x67e8f9, width: 2, alpha: Math.max(0.08, 1 - (medR - 14) / 26) });
-
-    // 4. Electrical flickering arc sparks
-    if (Math.sin(t * 17) > 0.65) {
-      ambientPropsG
-        .poly([922, 1205, 938, 1196, 948, 1212, 964, 1201])
-        .stroke({ color: 0xfef08a, width: 2.2, alpha: 0.9 });
-    }
-
-    // 5. Wall-Mounted Hallway Security CCTV Cameras — blink bright RED when anyone is watching Cams!
-    for (const cam of SECURITY_CAMERAS) {
-      const cx = cam.x;
-      const cy = cam.y - 54;
-      ambientPropsG
-        .roundRect(cx - 10, cy - 6, 20, 12, 3)
-        .fill(0x1e293b)
-        .stroke({
-          color: 0x94a3b8,
-          width: 1.5,
-        });
-      const blinkingRed = state.camsActive && Math.sin(t * 9) > -0.15;
-      ambientPropsG.circle(cx + 5, cy, 3.2).fill(blinkingRed ? 0xef4444 : 0x22c55e);
-      if (blinkingRed) {
-        ambientPropsG.circle(cx + 5, cy, 9).fill({ color: 0xef4444, alpha: 0.25 });
       }
     }
   }
@@ -784,7 +478,6 @@ export async function mountImpostorRenderer(
       }
     }
 
-    // Utility consoles highlight (Security Cams, Admin Radar, MedBay Vitals)
     const nearbyUtilityIds: Array<"cams" | "admin_map" | "vitals"> = [];
     if (state.phase === "playing" && state.myAlive) {
       for (const u of UTILITY_CONSOLES) {
@@ -800,7 +493,6 @@ export async function mountImpostorRenderer(
       }
     }
 
-    // Active Sabotage Fix Console pulsing red beacon
     let nearSabotage = false;
     if (state.sabotage) {
       const consoleDef = SABOTAGE_CONSOLES.find((c) => c.id === state.sabotage!.kind);
@@ -817,7 +509,6 @@ export async function mountImpostorRenderer(
       }
     }
 
-    // Emergency Button ring
     const nearEmergency =
       state.phase === "playing" &&
       state.myAlive &&
@@ -831,7 +522,7 @@ export async function mountImpostorRenderer(
         .stroke({ color: 0xf87171, width: 3.5, alpha: 0.92 });
     }
 
-    // Directional Pointer Arrow around player pointing to sabotage or nearest task
+    // Directional Pointer Arrow around player
     if (state.phase === "playing" && !activeCctvCamId) {
       if (state.sabotage) {
         const sc = SABOTAGE_CONSOLES.find((c) => c.id === state.sabotage!.kind);
@@ -880,7 +571,7 @@ export async function mountImpostorRenderer(
       }
     }
 
-    // Impostor / Jester fake-task beacons (subtle amber ring so Impostors can blend in & fake tasks!)
+    // Impostor / Jester fake-task beacons
     if (state.myFakeTaskIds.length > 0 && state.phase === "playing") {
       for (const tid of state.myFakeTaskIds) {
         const st = TASK_STATIONS.find((t) => t.id === tid);
@@ -893,7 +584,7 @@ export async function mountImpostorRenderer(
       }
     }
 
-    // Kill target tactical crosshair lock-on reticle for Impostor / Sheriff!
+    // Kill target tactical crosshair lock-on reticle
     let lockedKillTargetId: string | null = null;
     let lockedKillPos: { x: number; y: number } | null = null;
     if (
@@ -924,12 +615,10 @@ export async function mountImpostorRenderer(
           lockedKillPos = { x: ent.x, y: ent.y };
           const ringColor = state.myRole === "sheriff" ? 0xfbbf24 : 0xef4444;
           const r = 30 + pulse * 4;
-          // Subtle sightline from killer to target
           beaconG
             .moveTo(meX, meY)
             .lineTo(ent.x, ent.y)
             .stroke({ color: ringColor, width: 1.6, alpha: 0.3 });
-          // Glowing lock-on ring + 4 rotating tactical crosshair ticks
           beaconG
             .circle(ent.x, ent.y, r)
             .fill({ color: ringColor, alpha: 0.1 })
@@ -971,7 +660,6 @@ export async function mountImpostorRenderer(
       }
     }
 
-    // Only rebuild clickable Pixi interactive sprites when nearby set or vent changes (ZERO per-frame GC!)
     const killKey = lockedKillTargetId
       ? `${lockedKillTargetId}:${Math.round((lockedKillPos?.x ?? 0) / 14)},${Math.round((lockedKillPos?.y ?? 0) / 14)}`
       : "";
@@ -1036,7 +724,6 @@ export async function mountImpostorRenderer(
       worldOverlayLayer.addChild(hit);
     }
 
-    // Vent travel pills when inside a vent
     if (state.myInVentId) {
       const curVent = SHIP_VENTS.find((v) => v.id === state.myInVentId);
       if (curVent) {
@@ -1079,7 +766,6 @@ export async function mountImpostorRenderer(
     w: number,
     h: number,
   ): void {
-    // 1. Dynamic Fog-of-War Darkness (disabled during live CCTV view!)
     lightingG.clear();
     const isLightsOut =
       state.phase === "playing" &&
@@ -1088,7 +774,6 @@ export async function mountImpostorRenderer(
       state.myRole !== "impostor";
 
     if (activeCctvCamId) {
-      // Crisp CRT Security Cam scanlines & vignette
       lightingG.rect(0, 0, w, h).stroke({ color: 0x22d3ee, width: 10, alpha: 0.45 });
       for (let sy = 4; sy < h; sy += 6) {
         lightingG.moveTo(0, sy).lineTo(w, sy).stroke({ color: 0x000000, width: 1, alpha: 0.14 });
@@ -1097,9 +782,9 @@ export async function mountImpostorRenderer(
       const visionR = isLightsOut
         ? Math.min(w, h) * 0.25
         : state.myRole === "impostor"
-          ? Math.min(w, h) * 0.65
-          : Math.min(w, h) * 0.5;
-      const darkAlpha = isLightsOut ? 0.92 : 0.36;
+          ? Math.min(w, h) * 0.66
+          : Math.min(w, h) * 0.52;
+      const darkAlpha = isLightsOut ? 0.92 : 0.34;
 
       lightingG
         .rect(0, 0, w, h)
@@ -1108,10 +793,9 @@ export async function mountImpostorRenderer(
         .cut();
       lightingG
         .circle(w / 2, h / 2, visionR)
-        .stroke({ color: 0x020617, width: isLightsOut ? 36 : 28, alpha: isLightsOut ? 0.6 : 0.24 });
+        .stroke({ color: 0x020617, width: isLightsOut ? 36 : 28, alpha: isLightsOut ? 0.6 : 0.22 });
     }
 
-    // 2. Reactor / O2 pulsing red alarm border + crimson Kill impact vignette
     alarmG.clear();
     if (
       state.phase === "playing" &&
@@ -1131,7 +815,6 @@ export async function mountImpostorRenderer(
         .stroke({ color: 0xef4444, width: 26, alpha: killFlashAlpha * 0.85 });
     }
 
-    // 3. Room Name Banner top-center
     if (activeCctvCamId) {
       const camDef = SECURITY_CAMERAS.find((c) => c.id === activeCctvCamId);
       roomBannerText.text = `● REC  ${camDef?.label ?? "SECURITY CAM"}`;
@@ -1149,7 +832,6 @@ export async function mountImpostorRenderer(
     }
     roomBannerText.position.set(w / 2, 12);
 
-    // 4. Compact Corner Minimap (top-right, zero GC!)
     minimapG.clear();
     const compact = w < 640;
     const mmW = compact ? 124 : 184;
@@ -1191,7 +873,6 @@ export async function mountImpostorRenderer(
       }
     }
 
-    // Active CCTV camera location indicator on minimap
     if (activeCctvCamId) {
       const camDef = SECURITY_CAMERAS.find((c) => c.id === activeCctvCamId);
       if (camDef) {
@@ -1221,7 +902,22 @@ export async function mountImpostorRenderer(
     const moveSpeed = BASE_MOVE_SPEED * state.settings.speedMultiplier;
     const canLocalMove =
       (state.phase === "playing" || state.phase === "lobby") && !me.inVentId && !activeCctvCamId;
-    const remoteBlend = 1 - Math.exp(-15 * dt);
+    const remoteBlend = 1 - Math.exp(-16 * dt);
+
+    // Combine keyboard/joystick velocity with optional hold-left-click mouse steering
+    let desiredVx = localHintVx;
+    let desiredVy = localHintVy;
+    if (canLocalMove && mouseSteerActive && Math.hypot(desiredVx, desiredVy) < 0.05) {
+      const rect = options.container.getBoundingClientRect();
+      const relX = mouseSteerClientX - (rect.left + rect.width / 2);
+      const relY = mouseSteerClientY - (rect.top + rect.height / 2);
+      const md = Math.hypot(relX, relY);
+      if (md > 26) {
+        const strength = Math.min(1, (md - 26) / 70);
+        desiredVx = (relX / md) * strength;
+        desiredVy = (relY / md) * strength;
+      }
+    }
 
     for (const p of state.players) {
       const ent = entities.get(p.id);
@@ -1230,48 +926,86 @@ export async function mountImpostorRenderer(
       const isLocal = p.id === me.id;
       let isWalking = p.walking;
 
-      if (isLocal && canLocalMove) {
-        // TRUE 60FPS CLIENT-SIDE PREDICTION! Zero latency, silky wall-sliding!
-        const mag = Math.hypot(localHintVx, localHintVy);
-        if (mag > 0.04) {
-          const scale = mag > 1 ? 1 / mag : 1;
-          const vx = localHintVx * scale;
-          const vy = localHintVy * scale;
-          const next = moveWithCollision(
-            ent.x,
-            ent.y,
-            ent.x + vx * moveSpeed * dt,
-            ent.y + vy * moveSpeed * dt,
-            !p.alive,
-          );
-          ent.x = next.x;
-          ent.y = next.y;
-          if (Math.abs(vx) > 0.04) ent.facing = vx >= 0 ? 1 : -1;
-          isWalking = true;
+      if (isLocal) {
+        if (canLocalMove) {
+          // Smooth spring acceleration & crisp inertia stop (ZERO rubber-banding!)
+          const hasInput = Math.hypot(desiredVx, desiredVy) > 0.03;
+          const ramp = 1 - Math.exp(-(hasInput ? 24 : 22) * dt);
+          smoothVx += (desiredVx - smoothVx) * ramp;
+          smoothVy += (desiredVy - smoothVy) * ramp;
+          if (!hasInput && Math.hypot(smoothVx, smoothVy) < 0.02) {
+            smoothVx = 0;
+            smoothVy = 0;
+          }
+
+          const mag = Math.hypot(smoothVx, smoothVy);
+          if (mag > 0.02) {
+            const scale = mag > 1 ? 1 / mag : 1;
+            const vx = smoothVx * scale;
+            const vy = smoothVy * scale;
+            const next = moveWithCollision(
+              ent.x,
+              ent.y,
+              ent.x + vx * moveSpeed * dt,
+              ent.y + vy * moveSpeed * dt,
+              !p.alive,
+            );
+            ent.x = next.x;
+            ent.y = next.y;
+            if (Math.abs(vx) > 0.04) ent.facing = vx >= 0 ? 1 : -1;
+            isWalking = true;
+          } else {
+            isWalking = false;
+          }
+
+          // Stream validated smooth coordinates to server at ~22 Hz (and immediately on stop!)
+          const nowMs = performance.now();
+          if (
+            options.onLocalPositionSync &&
+            ((isWalking && nowMs - lastSyncAtMs >= 45) || (!isWalking && lastSyncedWalking))
+          ) {
+            lastSyncAtMs = nowMs;
+            lastSyncedWalking = isWalking;
+            options.onLocalPositionSync({
+              x: Math.round(ent.x * 10) / 10,
+              y: Math.round(ent.y * 10) / 10,
+              vx: Math.round(smoothVx * 100) / 100,
+              vy: Math.round(smoothVy * 100) / 100,
+              facing: ent.facing,
+              walking: isWalking,
+            });
+          }
         } else {
+          smoothVx = 0;
+          smoothVy = 0;
           isWalking = false;
+          if (lastSyncedWalking && options.onLocalPositionSync) {
+            lastSyncedWalking = false;
+            options.onLocalPositionSync({
+              x: Math.round(ent.x * 10) / 10,
+              y: Math.round(ent.y * 10) / 10,
+              vx: 0,
+              vy: 0,
+              facing: ent.facing,
+              walking: false,
+            });
+          }
         }
 
-        // Ultra-soft authoritative server reconciliation (never snaps or fights movement!)
-        const errDist = Math.hypot(ent.serverX - ent.x, ent.serverY - ent.y);
-        if (errDist > 190) {
+        // Only correct catastrophic desync (> 340px); normal walking NEVER rubber-bands!
+        if (Math.hypot(ent.serverX - ent.x, ent.serverY - ent.y) > 340) {
           ent.x = ent.serverX;
           ent.y = ent.serverY;
-        } else if (errDist > (isWalking ? 18 : 1.5)) {
-          const reconBlend = 1 - Math.exp(-(isWalking ? 5.5 : 13) * dt);
-          ent.x += (ent.serverX - ent.x) * reconBlend;
-          ent.y += (ent.serverY - ent.y) * reconBlend;
         }
       } else {
-        // SMOOTH VELOCITY DEAD-RECKONING for remote humans & NPC bots!
+        // Silky velocity dead-reckoning + spring interpolation for remote friends & NPC bots!
         const dist = Math.hypot(ent.serverX - ent.x, ent.serverY - ent.y);
-        if (dist > 220) {
+        if (dist > 260) {
           ent.x = ent.serverX;
           ent.y = ent.serverY;
         } else {
-          // Advance smoothly along server velocity while converging to server anchor
-          ent.serverX += ent.serverVx * moveSpeed * dt * 0.85;
-          ent.serverY += ent.serverVy * moveSpeed * dt * 0.85;
+          ent.serverX += ent.serverVx * moveSpeed * dt * 0.9;
+          ent.serverY += ent.serverVy * moveSpeed * dt * 0.9;
           ent.x += (ent.serverX - ent.x) * remoteBlend;
           ent.y += (ent.serverY - ent.y) * remoteBlend;
         }
@@ -1287,16 +1021,15 @@ export async function mountImpostorRenderer(
         ent.bodyGroup.y = Math.sin(elapsedSec * 3.5 + ent.x * 0.02) * 5;
         ent.bodyGroup.rotation = 0;
       } else if (isWalking) {
-        ent.walkPhase += dt * 16;
+        ent.walkPhase += dt * 16.5;
         const stride = Math.sin(ent.walkPhase);
-        ent.bodyGroup.y = -Math.abs(stride) * 4.2;
+        ent.bodyGroup.y = -Math.abs(stride) * 4.4;
         ent.bodyGroup.rotation = stride * 0.055;
-        ent.leftLeg.y = stride * 3.8;
-        ent.rightLeg.y = -stride * 3.8;
+        ent.leftLeg.y = stride * 4;
+        ent.rightLeg.y = -stride * 4;
 
-        // Spawn cute subtle footstep dust puffs!
         ent.dustTimer += dt;
-        if (ent.dustTimer >= 0.14 && !p.inVentId) {
+        if (ent.dustTimer >= 0.13 && !p.inVentId) {
           ent.dustTimer = 0;
           dustPuffs.push({
             x: ent.x - ent.facing * 6 + (Math.random() - 0.5) * 8,
@@ -1307,14 +1040,14 @@ export async function mountImpostorRenderer(
           });
         }
       } else {
-        ent.bodyGroup.y *= Math.max(0, 1 - dt * 18);
-        ent.bodyGroup.rotation *= Math.max(0, 1 - dt * 18);
-        ent.leftLeg.y *= Math.max(0, 1 - dt * 18);
-        ent.rightLeg.y *= Math.max(0, 1 - dt * 18);
+        const settle = Math.max(0, 1 - dt * 20);
+        ent.bodyGroup.y *= settle;
+        ent.bodyGroup.rotation *= settle;
+        ent.leftLeg.y *= settle;
+        ent.rightLeg.y *= settle;
       }
     }
 
-    // Update & render footstep dust puffs
     dustG.clear();
     for (let i = dustPuffs.length - 1; i >= 0; i--) {
       const d = dustPuffs[i]!;
@@ -1330,16 +1063,14 @@ export async function mountImpostorRenderer(
       });
     }
 
-    // Z-sort beans by Y
     playersLayer.children.sort((a, b) => a.y - b.y);
 
-    // Critically-damped smooth camera with subtle directional look-ahead (or live Security CCTV feed!)
     const meEnt = entities.get(me.id);
     const meX = meEnt ? meEnt.x : me.x;
     const meY = meEnt ? meEnt.y : me.y;
 
-    let targetCamX = meX + (canLocalMove ? localHintVx * 34 : 0);
-    let targetCamY = meY + (canLocalMove ? localHintVy * 24 : 0);
+    let targetCamX = meX + (canLocalMove ? smoothVx * 38 : 0);
+    let targetCamY = meY + (canLocalMove ? smoothVy * 26 : 0);
 
     if (activeCctvCamId) {
       const camDef = SECURITY_CAMERAS.find((c) => c.id === activeCctvCamId);
@@ -1354,12 +1085,11 @@ export async function mountImpostorRenderer(
       camX = targetCamX;
       camY = targetCamY;
     } else {
-      const camBlend = 1 - Math.exp(-(activeCctvCamId ? 14 : 9.5) * dt);
+      const camBlend = 1 - Math.exp(-(activeCctvCamId ? 14 : 11.5) * dt);
       camX += (targetCamX - camX) * camBlend;
       camY += (targetCamY - camY) * camBlend;
     }
 
-    // Update & render visceral kill slash arc VFX
     slashFxG.clear();
     if (killSlashFx) {
       killSlashFx.life -= dt;
@@ -1393,7 +1123,7 @@ export async function mountImpostorRenderer(
     worldContainer.scale.set(zoom);
     worldContainer.position.set(w / 2 - camX * zoom + shakeX, h / 2 - camY * zoom + shakeY);
 
-    renderAnimatedMapProps(state);
+    renderAnimatedStarshipProps(ambientPropsG, state, elapsedSec);
     renderDynamicBeaconsAndClickables(state, meX, meY);
     renderHudOverlays(state, meX, meY, w, h);
   }
@@ -1406,7 +1136,7 @@ export async function mountImpostorRenderer(
   });
   stageRef = stage;
 
-  buildStaticMap();
+  buildStarshipStaticMap(staticMapLayer);
   stage.root.addChild(worldContainer, hudLayer);
 
   return {
@@ -1513,6 +1243,10 @@ export async function mountImpostorRenderer(
     },
 
     destroy() {
+      options.container.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("blur", onPointerUp);
       sound.destroy();
       stage.destroy();
     },
