@@ -32,6 +32,7 @@ import type {
 } from "@casino/game-durak/logic";
 import type {
   BeanColorId,
+  BeanHatId,
   ImpostorSettings,
   PublicImpostorState,
 } from "@casino/game-impostor/logic";
@@ -1400,6 +1401,11 @@ export const impostorApi = {
       method: "POST",
       body: JSON.stringify({ color }),
     }),
+  changeHat: (id: string, hat: BeanHatId) =>
+    apiFetch<{ state: PublicImpostorState }>(`/api/impostor/rooms/${id}/hat`, {
+      method: "POST",
+      body: JSON.stringify({ hat }),
+    }),
   manageBots: (id: string, mode: "fill" | "add" | "remove" | "clear") =>
     apiFetch<{ state: PublicImpostorState }>(`/api/impostor/rooms/${id}/bots`, {
       method: "POST",
@@ -1427,12 +1433,14 @@ export const impostorApi = {
         | "report"
         | "emergency"
         | "vote"
-        | "chat";
+        | "chat"
+        | "cams";
       taskId?: string;
       targetId?: string;
       targetVentId?: string;
-      kind?: "lights" | "reactor";
+      kind?: "lights" | "reactor" | "o2";
       text?: string;
+      active?: boolean;
     },
   ) =>
     apiFetch<{ state: PublicImpostorState }>(`/api/impostor/rooms/${id}/action`, {

@@ -11,35 +11,48 @@ interface ImpostorCanvasProps {
   state: PublicImpostorState | null;
   muted: boolean;
   fullscreen?: boolean;
-  localVelocity: { vx: number; vy: number };
+  cctvCamId: string | null;
+  onRendererReady?: (handle: ImpostorRendererHandle | null) => void;
   onVentJump: (targetVentId: string) => void;
   onTaskClick: (taskId: string) => void;
   onSabotageFixClick: () => void;
   onEmergencyClick: () => void;
+  onUtilityClick: (utilityId: "cams" | "admin_map" | "vitals") => void;
 }
 
 export function ImpostorCanvas({
   state,
   muted,
   fullscreen = false,
-  localVelocity,
+  cctvCamId,
+  onRendererReady,
   onVentJump,
   onTaskClick,
   onSabotageFixClick,
   onEmergencyClick,
+  onUtilityClick,
 }: ImpostorCanvasProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<ImpostorRendererHandle | null>(null);
   const callbacksRef = useRef({
+    onRendererReady,
     onVentJump,
     onTaskClick,
     onSabotageFixClick,
     onEmergencyClick,
+    onUtilityClick,
   });
-  const latestRef = useRef({ state, muted });
+  const latestRef = useRef({ state, muted, cctvCamId });
 
-  callbacksRef.current = { onVentJump, onTaskClick, onSabotageFixClick, onEmergencyClick };
-  latestRef.current = { state, muted };
+  callbacksRef.current = {
+    onRendererReady,
+    onVentJump,
+    onTaskClick,
+    onSabotageFixClick,
+    onEmergencyClick,
+    onUtilityClick,
+  };
+  latestRef.current = { state, muted, cctvCamId };
 
   useEffect(() => {
     const host = hostRef.current;
@@ -53,6 +66,7 @@ export function ImpostorCanvas({
       onTaskClick: (tid) => callbacksRef.current.onTaskClick(tid),
       onSabotageFixClick: () => callbacksRef.current.onSabotageFixClick(),
       onEmergencyClick: () => callbacksRef.current.onEmergencyClick(),
+      onUtilityClick: (uid) => callbacksRef.current.onUtilityClick(uid),
     }).then((handle) => {
       if (controller.signal.aborted) {
         handle.destroy();
@@ -60,11 +74,14 @@ export function ImpostorCanvas({
       }
       rendererRef.current = handle;
       handle.setMuted(latestRef.current.muted);
+      handle.setCctvCamera(latestRef.current.cctvCamId);
       handle.updateState(latestRef.current.state);
+      callbacksRef.current.onRendererReady?.(handle);
     });
 
     return () => {
       controller.abort();
+      callbacksRef.current.onRendererReady?.(null);
       rendererRef.current?.destroy();
       rendererRef.current = null;
     };
@@ -79,13 +96,13 @@ export function ImpostorCanvas({
   }, [state]);
 
   useEffect(() => {
-    rendererRef.current?.setLocalVelocityHint(localVelocity.vx, localVelocity.vy);
-  }, [localVelocity.vx, localVelocity.vy]);
+    rendererRef.current?.setCctvCamera(cctvCamId);
+  }, [cctvCamId]);
 
   return (
     <div
-      className={`relative w-full touch-none select-none overflow-hidden rounded-2xl border border-cyan-500/30 bg-[#030712] shadow-2xl ${
-        fullscreen ? "h-full min-h-[280px]" : "h-[410px] sm:h-[520px] lg:h-[580px]"
+      className={`relative w-full touch-none select-none overflow-hidden rounded-2xl border border-cyan-500/35 bg-[#030712] shadow-[0_0_50px_rgba(6,182,212,0.12)] ${
+        fullscreen ? "h-full min-h-[300px]" : "h-[470px] sm:h-[590px] lg:h-[660px]"
       }`}
     >
       <div ref={hostRef} className="h-full w-full touch-none select-none" />

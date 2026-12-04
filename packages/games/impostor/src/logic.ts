@@ -1,10 +1,13 @@
 import {
   EMERGENCY_BUTTON_POS,
   SABOTAGE_CONSOLES,
+  SHIP_ROOMS,
   SHIP_VENTS,
+  type SabotageKind,
   TASK_STATIONS,
   findPathWaypoints,
   getCafeteriaSpawn,
+  getRoomAt,
   getRoomNameAt,
   moveWithCollision,
 } from "./map.js";
@@ -47,6 +50,57 @@ export const BEAN_COLORS: readonly BeanColorDef[] = [
 ];
 
 export const BEAN_COLOR_MAP = new Map<BeanColorId, BeanColorDef>(BEAN_COLORS.map((c) => [c.id, c]));
+
+export type BeanHatId =
+  | "none"
+  | "crown"
+  | "cap"
+  | "cowboy"
+  | "horns"
+  | "halo"
+  | "tophat"
+  | "banana"
+  | "sprout"
+  | "shades"
+  | "chef"
+  | "headphones";
+
+export interface BeanHatDef {
+  readonly id: BeanHatId;
+  readonly name: string;
+  readonly icon: string;
+}
+
+export const BEAN_HATS: readonly BeanHatDef[] = [
+  { id: "none", name: "None", icon: "🚫" },
+  { id: "crown", name: "King Crown", icon: "👑" },
+  { id: "cap", name: "Sidemen Cap", icon: "🧢" },
+  { id: "cowboy", name: "Sheriff Hat", icon: "🤠" },
+  { id: "horns", name: "Devil Horns", icon: "😈" },
+  { id: "halo", name: "Angel Halo", icon: "😇" },
+  { id: "tophat", name: "Top Hat", icon: "🎩" },
+  { id: "banana", name: "Banana Peel", icon: "🍌" },
+  { id: "sprout", name: "Leaf Sprout", icon: "🌱" },
+  { id: "shades", name: "VIP Shades", icon: "😎" },
+  { id: "chef", name: "Chef Toque", icon: "👨‍🍳" },
+  { id: "headphones", name: "Headphones", icon: "🎧" },
+];
+
+export const BEAN_HAT_MAP = new Map<BeanHatId, BeanHatDef>(BEAN_HATS.map((h) => [h.id, h]));
+
+const BOT_HAT_POOL: readonly BeanHatId[] = [
+  "crown",
+  "cap",
+  "cowboy",
+  "horns",
+  "halo",
+  "tophat",
+  "banana",
+  "sprout",
+  "shades",
+  "chef",
+  "headphones",
+];
 
 export const SIDEMEN_BOT_NAMES = [
   "KSI_Chaos",
@@ -121,9 +175,9 @@ export interface ImpostorBody {
 }
 
 export interface ImpostorSabotage {
-  readonly kind: "lights" | "reactor";
+  readonly kind: SabotageKind;
   readonly startedAtMs: number;
-  readonly deadlineMs: number | null; // non-null for reactor meltdown
+  readonly deadlineMs: number | null; // non-null for reactor meltdown & o2 depletion
 }
 
 export interface ImpostorChatMsg {
@@ -178,6 +232,7 @@ export interface ImpostorPlayerState {
   isBot: boolean;
   isHost: boolean;
   color: BeanColorId;
+  hat: BeanHatId;
   role: ImpostorRole;
   alive: boolean;
   x: number;
@@ -187,6 +242,7 @@ export interface ImpostorPlayerState {
   facing: 1 | -1;
   walking: boolean;
   inVentId: string | null;
+  watchingCams: boolean;
   killCooldownMs: number;
   ventCooldownMs: number;
   emergenciesLeft: number;
@@ -229,10 +285,13 @@ export interface PublicImpostorPlayer {
   readonly isBot: boolean;
   readonly isHost: boolean;
   readonly color: BeanColorId;
+  readonly hat: BeanHatId;
   readonly role: ImpostorRole | null; // hidden unless self, fellow impostor, ghost, or finished
   readonly alive: boolean;
   readonly x: number;
   readonly y: number;
+  readonly vx: number;
+  readonly vy: number;
   readonly facing: 1 | -1;
   readonly walking: boolean;
   readonly inVentId: string | null;
@@ -265,11 +324,13 @@ export interface PublicImpostorState {
     readonly roomName: string;
   }>;
   readonly sabotage: {
-    readonly kind: "lights" | "reactor";
+    readonly kind: SabotageKind;
     readonly remainingSec: number | null;
   } | null;
   readonly sabotageCooldownSec: number;
   readonly emergencyCooldownSec: number;
+  readonly camsActive: boolean;
+  readonly roomCounts: Record<string, number>;
   readonly taskProgress: {
     readonly completed: number;
     readonly total: number;
@@ -294,12 +355,13 @@ export interface PublicImpostorState {
   readonly nowMs: number;
 }
 
-const BASE_MOVE_SPEED = 240; // px/sec at 1.0x speed
-export const KILL_RANGE = 135;
-export const REPORT_RANGE = 155;
-export const TASK_RANGE = 135;
-export const VENT_RANGE = 105;
-export const EMERGENCY_RANGE = 140;
+export const BASE_MOVE_SPEED = 260; // px/sec at 1.0x speed
+export const KILL_RANGE = 140;
+export const REPORT_RANGE = 160;
+export const TASK_RANGE = 145;
+export const VENT_RANGE = 115;
+export const EMERGENCY_RANGE = 150;
+export const UTILITY_RANGE = 140;
 
 let msgSeq = 0;
 function nextMsgId(): string {
@@ -361,6 +423,7 @@ export function createImpostorRoom(params: {
     isBot: false,
     isHost: true,
     color: "red",
+    hat: "crown",
     role: "crewmate",
     alive: true,
     x: spawn.x,
@@ -370,6 +433,7 @@ export function createImpostorRoom(params: {
     facing: 1,
     walking: false,
     inVentId: null,
+    watchingCams: false,
     killCooldownMs: 0,
     ventCooldownMs: 0,
     emergenciesLeft: 1,
@@ -452,6 +516,7 @@ export function joinImpostorRoom(
     isBot: false,
     isHost: false,
     color: pickAvailableColor(room.players),
+    hat: "none",
     role: "crewmate",
     alive: true,
     x: spawn.x,
@@ -461,6 +526,7 @@ export function joinImpostorRoom(
     facing: 1,
     walking: false,
     inVentId: null,
+    watchingCams: false,
     killCooldownMs: 0,
     ventCooldownMs: 0,
     emergenciesLeft: 1,
@@ -539,6 +605,7 @@ export function fillLobbyWithBots(
       isBot: true,
       isHost: false,
       color: pickAvailableColor(room.players),
+      hat: BOT_HAT_POOL[room.players.length % BOT_HAT_POOL.length] ?? "none",
       role: "crewmate",
       alive: true,
       x: spawn.x,
@@ -548,6 +615,7 @@ export function fillLobbyWithBots(
       facing: 1,
       walking: false,
       inVentId: null,
+      watchingCams: false,
       killCooldownMs: 0,
       ventCooldownMs: 0,
       emergenciesLeft: 1,
@@ -605,6 +673,28 @@ export function setPlayerColor(
     }
   }
   me.color = color;
+}
+
+export function setPlayerHat(room: ImpostorRoomState, playerId: string, hat: BeanHatId): void {
+  if (room.phase !== "lobby") return;
+  const me = room.players.find((p) => p.id === playerId);
+  if (!me) return;
+  me.hat = hat;
+}
+
+export function setPlayerWatchingCams(
+  room: ImpostorRoomState,
+  playerId: string,
+  watching: boolean,
+): void {
+  const me = room.players.find((p) => p.id === playerId);
+  if (!me) return;
+  me.watchingCams = room.phase === "playing" && me.alive && watching;
+  if (me.watchingCams) {
+    me.vx = 0;
+    me.vy = 0;
+    me.walking = false;
+  }
 }
 
 export function updateLobbySettings(
@@ -695,6 +785,7 @@ export function startImpostorMatch(
     p.vy = 0;
     p.walking = false;
     p.inVentId = null;
+    p.watchingCams = false;
     p.emergenciesLeft = 1;
     p.kills = 0;
     p.killCooldownMs =
@@ -751,6 +842,7 @@ export function resetToLobby(room: ImpostorRoomState, nowMs = Date.now()): void 
     p.vy = 0;
     p.walking = false;
     p.inVentId = null;
+    p.watchingCams = false;
     p.killCooldownMs = 0;
     p.ventCooldownMs = 0;
     p.assignedTaskIds = [];
@@ -1019,7 +1111,7 @@ export function performVentAction(
 export function performSabotage(
   room: ImpostorRoomState,
   playerId: string,
-  kind: "lights" | "reactor",
+  kind: SabotageKind,
   nowMs = Date.now(),
 ): void {
   if (room.phase !== "playing" || room.sabotage || room.sabotageCooldownMs > 0) return;
@@ -1029,7 +1121,7 @@ export function performSabotage(
   room.sabotage = {
     kind,
     startedAtMs: nowMs,
-    deadlineMs: kind === "reactor" ? nowMs + 42_000 : null,
+    deadlineMs: kind === "reactor" ? nowMs + 42_000 : kind === "o2" ? nowMs + 45_000 : null,
   };
   room.sabotageCooldownMs = 30_000;
   room.updatedAtMs = nowMs;
@@ -1093,6 +1185,7 @@ export function triggerMeeting(
     p.vy = 0;
     p.walking = false;
     p.inVentId = null;
+    p.watchingCams = false;
     if (p.bot) {
       p.bot.meetingChatSent = false;
       p.bot.meetingVoteAtMs = nowMs + 6_000 + Math.random() * 11_000;
@@ -1381,7 +1474,9 @@ function stepBotAi(
     if (!room.sabotage && room.sabotageCooldownMs <= 0 && nowMs >= mem.nextSabotageCheckMs) {
       mem.nextSabotageCheckMs = nowMs + 28_000 + Math.random() * 18_000;
       if (Math.random() < 0.45) {
-        performSabotage(room, bot.id, Math.random() < 0.55 ? "lights" : "reactor", nowMs);
+        const r = Math.random();
+        const kind: SabotageKind = r < 0.42 ? "lights" : r < 0.72 ? "reactor" : "o2";
+        performSabotage(room, bot.id, kind, nowMs);
       }
     }
   }
@@ -1632,13 +1727,16 @@ export function tickImpostorRoom(room: ImpostorRoomState, dtMs: number, nowMs = 
     room.emergencyCooldownMs = Math.max(0, room.emergencyCooldownMs - dtMs);
 
     if (
-      room.sabotage?.kind === "reactor" &&
+      (room.sabotage?.kind === "reactor" || room.sabotage?.kind === "o2") &&
       room.sabotage.deadlineMs &&
       nowMs >= room.sabotage.deadlineMs
     ) {
       room.phase = "finished";
       room.winner = "impostors";
-      room.winReason = "☢️ Reactor Meltdown! Crewmates failed to stabilize the core in time.";
+      room.winReason =
+        room.sabotage.kind === "o2"
+          ? "🫁 Oxygen Depleted! Crewmates failed to restore O2 in time."
+          : "☢️ Reactor Meltdown! Crewmates failed to stabilize the core in time.";
       room.phaseEndsAtMs = null;
       room.updatedAtMs = nowMs;
       return;
@@ -1695,6 +1793,7 @@ export function projectRoomForPlayer(
       isBot: p.isBot,
       isHost: p.isHost,
       color: p.color,
+      hat: p.hat,
       role:
         revealAllRoles || p.id === viewer.id || (viewerIsImpostor && p.role === "impostor")
           ? p.role
@@ -1702,6 +1801,8 @@ export function projectRoomForPlayer(
       alive: p.alive,
       x: Math.round(p.x * 10) / 10,
       y: Math.round(p.y * 10) / 10,
+      vx: Math.round(p.vx * 100) / 100,
+      vy: Math.round(p.vy * 100) / 100,
       facing: p.facing,
       walking: p.walking,
       inVentId: p.id === viewer.id || viewerIsImpostor || viewerIsGhost ? p.inVentId : null,
@@ -1711,6 +1812,23 @@ export function projectRoomForPlayer(
   const visibleChat = room.chat.filter(
     (m) => !m.isGhostOnly || viewerIsGhost || room.phase === "finished",
   );
+
+  // Anonymous room occupancy counts for Admin Table Radar (includes alive beans & uncollected bodies, exact Among Us mechanic!)
+  const roomCounts: Record<string, number> = {};
+  for (const r of SHIP_ROOMS) {
+    roomCounts[r.id] = 0;
+  }
+  for (const p of room.players) {
+    if (!p.alive || p.inVentId) continue;
+    const rm = getRoomAt(p.x, p.y);
+    if (rm) roomCounts[rm.id] = (roomCounts[rm.id] ?? 0) + 1;
+  }
+  for (const b of room.bodies) {
+    const rm = getRoomAt(b.x, b.y);
+    if (rm) roomCounts[rm.id] = (roomCounts[rm.id] ?? 0) + 1;
+  }
+
+  const camsActive = room.players.some((p) => p.alive && p.watchingCams);
 
   return {
     id: room.id,
@@ -1749,6 +1867,8 @@ export function projectRoomForPlayer(
       : null,
     sabotageCooldownSec: Math.ceil(room.sabotageCooldownMs / 1000),
     emergencyCooldownSec: Math.ceil(room.emergencyCooldownMs / 1000),
+    camsActive,
+    roomCounts,
     taskProgress: computeTaskProgress(room),
     meeting: room.meeting
       ? {

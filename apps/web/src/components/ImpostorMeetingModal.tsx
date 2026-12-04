@@ -1,6 +1,10 @@
 "use client";
 
-import { BEAN_COLOR_MAP, type PublicImpostorState } from "@casino/game-impostor/logic";
+import {
+  BEAN_COLOR_MAP,
+  BEAN_HAT_MAP,
+  type PublicImpostorState,
+} from "@casino/game-impostor/logic";
 import { useEffect, useRef, useState } from "react";
 
 interface ImpostorMeetingModalProps {
@@ -8,6 +12,15 @@ interface ImpostorMeetingModalProps {
   onVote: (targetId: string) => void;
   onSendChat: (text: string) => void;
 }
+
+const QUICK_CHATS = [
+  "Where?",
+  "Self report! 👀",
+  "Skip?",
+  "I was on Cams",
+  "Trust me!",
+  "Saw them vent!",
+] as const;
 
 export function ImpostorMeetingModal({ state, onVote, onSendChat }: ImpostorMeetingModalProps) {
   const [chatInput, setChatInput] = useState("");
@@ -45,18 +58,18 @@ export function ImpostorMeetingModal({ state, onVote, onSendChat }: ImpostorMeet
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-2.5 backdrop-blur-md sm:p-5">
-      <div className="flex max-h-[92dvh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-rose-500/50 bg-[#0c1122] shadow-2xl">
+      <div className="flex max-h-[92dvh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-rose-500/50 bg-gradient-to-b from-[#11182c] to-[#0a0f1f] shadow-[0_0_80px_rgba(244,63,94,0.22)]">
         {/* Dramatic Top Alarm Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-gradient-to-r from-rose-950/90 via-[#1b1130] to-slate-900 px-4 py-3 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-gradient-to-r from-rose-950/90 via-[#1d1233] to-slate-900 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-rose-500/25 text-2xl">
+            <span className="flex h-11 w-11 items-center justify-center rounded-2xl border border-rose-400/40 bg-rose-500/25 text-2xl shadow-lg">
               {meeting.reason === "body" ? "☠️" : "🚨"}
             </span>
             <div>
-              <div className="text-xs font-black uppercase tracking-widest text-rose-300">
+              <div className="text-[11px] font-black uppercase tracking-[0.2em] text-rose-300">
                 {meeting.reason === "body" ? "DEAD BODY REPORTED" : "EMERGENCY MEETING"}
               </div>
-              <div className="text-sm font-black text-white">
+              <div className="text-sm font-black text-white sm:text-base">
                 {meeting.reason === "body" && meeting.victimName
                   ? `${meeting.callerName} found ${meeting.victimName} in ${meeting.roomName}`
                   : `${meeting.callerName} slammed the Cafeteria Red Button!`}
@@ -64,14 +77,14 @@ export function ImpostorMeetingModal({ state, onVote, onSendChat }: ImpostorMeet
             </div>
           </div>
 
-          <div className="flex items-center gap-2 rounded-xl border border-amber-400/40 bg-amber-950/40 px-3.5 py-1.5 font-mono text-sm font-black text-amber-300">
+          <div className="flex items-center gap-2 rounded-2xl border border-amber-400/45 bg-amber-950/45 px-4 py-1.5 font-mono text-sm font-black text-amber-300">
             <span>⏱</span>
             <span>{meeting.remainingSec}s</span>
           </div>
         </div>
 
         {/* Body: Left = Crewmate Voting Grid, Right = Live Sidemen Chat */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_350px]">
           {/* Voting Grid */}
           <div className="space-y-3 p-4 sm:p-5">
             <div className="flex items-center justify-between text-xs text-slate-400">
@@ -82,14 +95,15 @@ export function ImpostorMeetingModal({ state, onVote, onSendChat }: ImpostorMeet
                     ? "✓ Vote locked! Waiting for remaining crewmates..."
                     : "Tap a suspect to vote them out, or Skip Vote."}
               </span>
-              <span className="font-mono font-bold text-slate-300">
-                {meeting.votedIds.length}/{state.players.filter((p) => p.alive).length} voted
+              <span className="rounded-lg bg-slate-900 px-2.5 py-1 font-mono text-[11px] font-black text-cyan-300">
+                {meeting.votedIds.length}/{state.players.filter((p) => p.alive).length} VOTED
               </span>
             </div>
 
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {state.players.map((p) => {
                 const col = BEAN_COLOR_MAP.get(p.color);
+                const hat = BEAN_HAT_MAP.get(p.hat);
                 const hasVoted = meeting.votedIds.includes(p.id);
                 const isMyChoice = meeting.myVote === p.id;
                 const voters = votesForTarget(p.id);
@@ -103,23 +117,26 @@ export function ImpostorMeetingModal({ state, onVote, onSendChat }: ImpostorMeet
                     onClick={() => onVote(p.id)}
                     className={`flex flex-col gap-1.5 rounded-2xl border p-3 text-left transition ${
                       !p.alive
-                        ? "border-slate-800/70 bg-slate-950/60 opacity-50"
+                        ? "border-slate-800/70 bg-slate-950/60 opacity-45"
                         : isMyChoice
                           ? "border-rose-400 bg-rose-500/20 ring-1 ring-rose-400"
                           : canVote
-                            ? "cursor-pointer border-white/10 bg-slate-900/90 hover:border-amber-400/60 hover:bg-slate-800"
+                            ? "cursor-pointer border-white/10 bg-slate-900/90 hover:-translate-y-0.5 hover:border-amber-400/60 hover:bg-slate-800"
                             : "border-white/10 bg-slate-900/80"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2.5">
                         <span
-                          className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-slate-950 shadow"
+                          className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-slate-950 shadow"
                           style={{ backgroundColor: col?.cssHex ?? "#ef4444" }}
                         >
                           <span className="h-2.5 w-4 translate-x-0.5 rounded-full bg-sky-200/90" />
+                          {hat && hat.id !== "none" && (
+                            <span className="absolute -top-2.5 text-xs">{hat.icon}</span>
+                          )}
                           {!p.alive && (
-                            <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/60 text-xs">
+                            <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/65 text-xs">
                               ☠
                             </span>
                           )}
@@ -140,8 +157,8 @@ export function ImpostorMeetingModal({ state, onVote, onSendChat }: ImpostorMeet
                       </div>
 
                       {p.alive && hasVoted && (
-                        <span className="shrink-0 rounded-md bg-emerald-500/20 px-2 py-0.5 font-mono text-[10px] font-black text-emerald-300">
-                          VOTED
+                        <span className="shrink-0 rounded-lg bg-emerald-500/20 px-2 py-0.5 font-mono text-[10px] font-black text-emerald-300">
+                          ✓ VOTED
                         </span>
                       )}
                     </div>
@@ -152,7 +169,7 @@ export function ImpostorMeetingModal({ state, onVote, onSendChat }: ImpostorMeet
                           <span
                             key={v.id}
                             title={v.username}
-                            className="h-4 w-4 rounded-full border border-white/60"
+                            className="h-4 w-4 rounded-full border border-white/70 shadow"
                             style={{
                               backgroundColor: BEAN_COLOR_MAP.get(v.color)?.cssHex ?? "#94a3b8",
                             }}
@@ -187,7 +204,7 @@ export function ImpostorMeetingModal({ state, onVote, onSendChat }: ImpostorMeet
                     <span
                       key={v.id}
                       title={v.username}
-                      className="h-4 w-4 rounded-full border border-white/60"
+                      className="h-4 w-4 rounded-full border border-white/70"
                       style={{
                         backgroundColor: BEAN_COLOR_MAP.get(v.color)?.cssHex ?? "#94a3b8",
                       }}
@@ -198,8 +215,8 @@ export function ImpostorMeetingModal({ state, onVote, onSendChat }: ImpostorMeet
             </div>
           </div>
 
-          {/* Live Chat Panel */}
-          <div className="flex h-[280px] flex-col border-t border-white/10 bg-slate-950/70 lg:h-auto lg:border-l lg:border-t-0">
+          {/* Live Chat Panel + Quick Chat Chips */}
+          <div className="flex h-[300px] flex-col border-t border-white/10 bg-slate-950/75 lg:h-auto lg:border-l lg:border-t-0">
             <div className="border-b border-white/10 px-4 py-2.5 text-xs font-black uppercase tracking-wider text-cyan-300">
               💬 Discussion Chat {!state.myAlive && "(Ghost Mode)"}
             </div>
@@ -233,10 +250,21 @@ export function ImpostorMeetingModal({ state, onVote, onSendChat }: ImpostorMeet
               ))}
             </div>
 
-            <form
-              onSubmit={handleSubmitChat}
-              className="flex items-center gap-2 border-t border-white/10 p-2.5"
-            >
+            {/* 1-Tap Quick Chat Pills */}
+            <div className="flex flex-wrap gap-1 border-t border-white/[0.06] px-2.5 pt-2">
+              {QUICK_CHATS.map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => onSendChat(q)}
+                  className="cursor-pointer rounded-full border border-white/10 bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-slate-300 transition hover:border-cyan-400/50 hover:text-cyan-200"
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+
+            <form onSubmit={handleSubmitChat} className="flex items-center gap-2 p-2.5">
               <input
                 type="text"
                 maxLength={180}
@@ -247,7 +275,7 @@ export function ImpostorMeetingModal({ state, onVote, onSendChat }: ImpostorMeet
               />
               <button
                 type="submit"
-                className="cursor-pointer rounded-xl bg-cyan-500 px-3.5 py-2 text-xs font-black text-slate-950 hover:bg-cyan-400"
+                className="cursor-pointer rounded-xl bg-cyan-400 px-3.5 py-2 text-xs font-black text-slate-950 hover:bg-cyan-300"
               >
                 Send
               </button>

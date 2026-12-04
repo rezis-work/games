@@ -9,14 +9,24 @@ import {
   performSabotage,
   performVentAction,
   projectRoomForPlayer,
+  setPlayerHat,
+  setPlayerWatchingCams,
   startImpostorMatch,
   tickImpostorRoom,
   triggerMeeting,
 } from "../src/logic.js";
-import { MAP_WAYPOINTS, TASK_STATIONS, isWalkable } from "../src/map.js";
+import {
+  EMERGENCY_BUTTON_POS,
+  MAP_WAYPOINTS,
+  SHIP_ROOMS,
+  SHIP_VENTS,
+  TASK_STATIONS,
+  isWalkable,
+} from "../src/map.js";
 
 describe("@casino/game-impostor Sidemen Chaos Engine & Starship Map", () => {
-  it("has 100% continuous walkable corridors along every waypoint edge between all 10 rooms", () => {
+  it("has 100% continuous walkable corridors along every waypoint edge between all 14 rooms", () => {
+    expect(SHIP_ROOMS).toHaveLength(14);
     const byId = new Map(MAP_WAYPOINTS.map((w) => [w.id, w]));
     for (const wp of MAP_WAYPOINTS) {
       expect(isWalkable(wp.x, wp.y)).toBe(true);
@@ -109,8 +119,8 @@ describe("@casino/game-impostor Sidemen Chaos Engine & Starship Map", () => {
     const caller = room.players.find((p) => p.role === "crewmate")!;
     const jester = room.players.find((p) => p.role === "jester")!;
     room.emergencyCooldownMs = 0;
-    caller.x = 1200;
-    caller.y = 310;
+    caller.x = EMERGENCY_BUTTON_POS.x;
+    caller.y = EMERGENCY_BUTTON_POS.y;
 
     expect(triggerMeeting(room, caller.id, "emergency", t0 + 6_000)).toBe(true);
     expect(room.phase).toBe("meeting");
@@ -144,8 +154,9 @@ describe("@casino/game-impostor Sidemen Chaos Engine & Starship Map", () => {
 
     const imp = room.players.find((p) => p.role === "impostor")!;
     // Vent test at Electrical vent
-    imp.x = 705;
-    imp.y = 950;
+    const elecVent = SHIP_VENTS.find((v) => v.id === "vent_elec")!;
+    imp.x = elecVent.x;
+    imp.y = elecVent.y;
     performVentAction(room, imp.id, undefined, t0 + 5_000);
     expect(imp.inVentId).toBe("vent_elec");
     performVentAction(room, imp.id, "vent_medbay", t0 + 5_200);
@@ -153,8 +164,14 @@ describe("@casino/game-impostor Sidemen Chaos Engine & Starship Map", () => {
     performVentAction(room, imp.id, undefined, t0 + 5_400);
     expect(imp.inVentId).toBeNull();
 
-    // Complete 1 task for a crewmate
+    // Cams active flag & hats
     const crew = room.players.find((p) => p.assignedTaskIds.length > 0)!;
+    setPlayerWatchingCams(room, crew.id, true);
+    expect(projectRoomForPlayer(room, imp.id, t0 + 5_500).camsActive).toBe(true);
+    setPlayerWatchingCams(room, crew.id, false);
+    setPlayerHat(room, crew.id, "crown"); // ignored mid-game
+
+    // Complete 1 task for a crewmate
     const tid = crew.assignedTaskIds[0]!;
     const st = TASK_STATIONS.find((t) => t.id === tid)!;
     crew.x = st.x;
@@ -162,11 +179,11 @@ describe("@casino/game-impostor Sidemen Chaos Engine & Starship Map", () => {
     performCompleteTask(room, crew.id, tid, t0 + 6_000);
     expect(crew.completedTaskIds).toContain(tid);
 
-    // Reactor sabotage countdown -> Impostor win on timeout
+    // O2 sabotage countdown -> Impostor win on timeout
     room.sabotageCooldownMs = 0;
-    performSabotage(room, imp.id, "reactor", t0 + 7_000);
-    expect(room.sabotage?.kind).toBe("reactor");
-    tickImpostorRoom(room, 100, t0 + 52_000);
+    performSabotage(room, imp.id, "o2", t0 + 7_000);
+    expect(room.sabotage?.kind).toBe("o2");
+    tickImpostorRoom(room, 100, t0 + 55_000);
     expect(room.phase).toBe("finished");
     expect(room.winner).toBe("impostors");
   });

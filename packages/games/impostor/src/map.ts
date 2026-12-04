@@ -7,15 +7,19 @@ export interface MapRect {
 
 export type RoomId =
   | "cafeteria"
-  | "medbay"
-  | "upper_engine"
-  | "reactor"
-  | "security"
-  | "lower_engine"
-  | "electrical"
+  | "weapons"
+  | "o2"
+  | "navigation"
+  | "shields"
+  | "comms"
   | "storage"
   | "admin"
-  | "navigation";
+  | "electrical"
+  | "lower_engine"
+  | "reactor"
+  | "security"
+  | "upper_engine"
+  | "medbay";
 
 export interface ShipRoomDef {
   readonly id: RoomId;
@@ -32,7 +36,10 @@ export type TaskMiniGameType =
   | "manifolds"
   | "medbay_scan"
   | "download"
-  | "calibrate";
+  | "calibrate"
+  | "asteroids"
+  | "prime_shields"
+  | "o2_filter";
 
 export interface TaskStationDef {
   readonly id: string;
@@ -51,8 +58,25 @@ export interface VentDef {
   readonly links: readonly string[];
 }
 
+export type SabotageKind = "lights" | "reactor" | "o2";
+
 export interface SabotageConsoleDef {
-  readonly id: "lights" | "reactor";
+  readonly id: SabotageKind;
+  readonly roomId: RoomId;
+  readonly title: string;
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface SecurityCameraDef {
+  readonly id: string;
+  readonly label: string;
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface UtilityConsoleDef {
+  readonly id: "cams" | "admin_map" | "vitals";
   readonly roomId: RoomId;
   readonly title: string;
   readonly x: number;
@@ -67,116 +91,148 @@ export interface WaypointNode {
   readonly neighbors: readonly string[];
 }
 
-export const MAP_WIDTH = 2400;
-export const MAP_HEIGHT = 1500;
+export const MAP_WIDTH = 3200;
+export const MAP_HEIGHT = 2050;
 export const PLAYER_RADIUS = 20;
 
-export const EMERGENCY_BUTTON_POS = { x: 1200, y: 310 } as const;
+export const EMERGENCY_BUTTON_POS = { x: 1520, y: 340 } as const;
 
 /**
- * Handcrafted Skeld-inspired Starship Vault layout (10 interconnected rooms + wide corridors).
- * Every corridor overlaps its neighboring rooms cleanly so walkability union is 100% seamless.
+ * Expanded 14-room Skeld-inspired Starship Vault (3200×2050) built for 4–12 players.
+ * Every corridor overlaps its neighboring rooms by >= 60px so walkability is 100% snag-free.
  */
 export const SHIP_ROOMS: readonly ShipRoomDef[] = [
   {
     id: "cafeteria",
     name: "Cafeteria",
-    rect: { x: 930, y: 90, w: 540, h: 430 },
-    floorColor: 0x263248,
+    rect: { x: 1200, y: 100, w: 640, h: 480 },
+    floorColor: 0x243148,
     accentColor: 0x38bdf8,
     spawnable: true,
   },
   {
-    id: "medbay",
-    name: "MedBay",
-    rect: { x: 640, y: 420, w: 250, h: 260 },
-    floorColor: 0x16343d,
-    accentColor: 0x22d3ee,
+    id: "weapons",
+    name: "Weapons",
+    rect: { x: 2040, y: 120, w: 360, h: 310 },
+    floorColor: 0x2c2038,
+    accentColor: 0xf43f5e,
   },
   {
-    id: "upper_engine",
-    name: "Upper Engine",
-    rect: { x: 260, y: 120, w: 300, h: 270 },
-    floorColor: 0x2d2438,
-    accentColor: 0xf59e0b,
+    id: "o2",
+    name: "O2",
+    rect: { x: 2040, y: 580, w: 310, h: 270 },
+    floorColor: 0x163632,
+    accentColor: 0x4ade80,
   },
   {
-    id: "reactor",
-    name: "Reactor",
-    rect: { x: 80, y: 510, w: 260, h: 420 },
-    floorColor: 0x261a3b,
-    accentColor: 0xa855f7,
+    id: "navigation",
+    name: "Navigation",
+    rect: { x: 2640, y: 560, w: 400, h: 480 },
+    floorColor: 0x172544,
+    accentColor: 0x818cf8,
   },
   {
-    id: "security",
-    name: "Security",
-    rect: { x: 430, y: 560, w: 180, h: 260 },
-    floorColor: 0x1e293b,
+    id: "shields",
+    name: "Shields",
+    rect: { x: 2200, y: 1280, w: 360, h: 330 },
+    floorColor: 0x2d281a,
+    accentColor: 0xfbbf24,
+  },
+  {
+    id: "comms",
+    name: "Comms",
+    rect: { x: 1700, y: 1560, w: 360, h: 290 },
+    floorColor: 0x1c283d,
     accentColor: 0x60a5fa,
-  },
-  {
-    id: "lower_engine",
-    name: "Lower Engine",
-    rect: { x: 260, y: 1040, w: 300, h: 270 },
-    floorColor: 0x2d2438,
-    accentColor: 0xf59e0b,
-  },
-  {
-    id: "electrical",
-    name: "Electrical",
-    rect: { x: 660, y: 840, w: 270, h: 280 },
-    floorColor: 0x2e2a17,
-    accentColor: 0xfacc15,
   },
   {
     id: "storage",
     name: "Storage",
-    rect: { x: 1010, y: 940, w: 390, h: 420 },
-    floorColor: 0x2a2420,
+    rect: { x: 1260, y: 1220, w: 460, h: 460 },
+    floorColor: 0x2b231e,
     accentColor: 0xfb923c,
   },
   {
     id: "admin",
     name: "Admin",
-    rect: { x: 1490, y: 650, w: 310, h: 290 },
-    floorColor: 0x18342b,
+    rect: { x: 1680, y: 840, w: 340, h: 300 },
+    floorColor: 0x15352c,
     accentColor: 0x34d399,
   },
   {
-    id: "navigation",
-    name: "Navigation",
-    rect: { x: 1930, y: 460, w: 340, h: 440 },
-    floorColor: 0x192742,
-    accentColor: 0x818cf8,
+    id: "electrical",
+    name: "Electrical",
+    rect: { x: 780, y: 1060, w: 330, h: 320 },
+    floorColor: 0x2e2916,
+    accentColor: 0xfacc15,
+  },
+  {
+    id: "lower_engine",
+    name: "Lower Engine",
+    rect: { x: 280, y: 1380, w: 340, h: 320 },
+    floorColor: 0x2d2238,
+    accentColor: 0xf59e0b,
+  },
+  {
+    id: "reactor",
+    name: "Reactor",
+    rect: { x: 90, y: 740, w: 300, h: 480 },
+    floorColor: 0x25193d,
+    accentColor: 0xa855f7,
+  },
+  {
+    id: "security",
+    name: "Security",
+    rect: { x: 520, y: 790, w: 230, h: 300 },
+    floorColor: 0x1a263b,
+    accentColor: 0x38bdf8,
+  },
+  {
+    id: "upper_engine",
+    name: "Upper Engine",
+    rect: { x: 280, y: 160, w: 340, h: 320 },
+    floorColor: 0x2d2238,
+    accentColor: 0xf59e0b,
+  },
+  {
+    id: "medbay",
+    name: "MedBay",
+    rect: { x: 780, y: 500, w: 310, h: 310 },
+    floorColor: 0x13353f,
+    accentColor: 0x22d3ee,
   },
 ];
 
-/** Wide 120–130px corridors with generous 60px room overlaps so every doorway is 100% snag-free */
+/** Wide 130px corridors with >= 60px room overlaps so every doorway is 100% snag-free */
 export const SHIP_CORRIDORS: readonly MapRect[] = [
-  // Upper Engine <-> Cafeteria top hall
-  { x: 500, y: 190, w: 490, h: 120 },
-  // MedBay vertical connector up to top hall
-  { x: 700, y: 250, w: 120, h: 230 },
-  // Left vertical spine: Upper Engine <-> Reactor/Security <-> Lower Engine
-  { x: 340, y: 330, w: 120, h: 770 },
-  // Reactor <-> left spine <-> Security continuous bridge
-  { x: 280, y: 640, w: 220, h: 120 },
-  // Center vertical spine: Cafeteria <-> Storage
-  { x: 1135, y: 460, w: 130, h: 540 },
-  // Lower horizontal hall: Lower Engine <-> Storage
-  { x: 500, y: 1130, w: 570, h: 120 },
-  // Electrical entrance down to lower hall
-  { x: 740, y: 1060, w: 120, h: 130 },
-  // Center hall <-> Admin bridge
-  { x: 1205, y: 720, w: 350, h: 120 },
-  // Cafeteria right <-> Navigation upper-right corridor
-  { x: 1410, y: 240, w: 610, h: 120 },
-  { x: 1890, y: 240, w: 130, h: 280 },
-  // Storage right <-> Navigation lower-right corridor
-  { x: 1340, y: 1080, w: 680, h: 120 },
-  { x: 1890, y: 840, w: 130, h: 360 },
-  // Admin <-> Navigation direct east connector
-  { x: 1740, y: 720, w: 250, h: 120 },
+  // C1: Upper Engine <-> Cafeteria top hall
+  { x: 560, y: 240, w: 700, h: 130 },
+  // C2: MedBay vertical connector up to C1
+  { x: 870, y: 310, w: 130, h: 250 },
+  // C3: Left vertical spine: Upper Engine <-> Reactor/Security <-> Lower Engine
+  { x: 385, y: 420, w: 130, h: 1020 },
+  // C4: Reactor <-> left spine <-> Security continuous bridge
+  { x: 330, y: 890, w: 250, h: 130 },
+  // C5: Center vertical spine: Cafeteria <-> Storage
+  { x: 1455, y: 520, w: 130, h: 760 },
+  // C6: Lower horizontal hall: Lower Engine <-> Storage
+  { x: 560, y: 1475, w: 760, h: 130 },
+  // C7: Electrical vertical connector down to C6
+  { x: 880, y: 1320, w: 130, h: 220 },
+  // C8: Center spine <-> Admin hall
+  { x: 1525, y: 925, w: 215, h: 130 },
+  // C9: Cafeteria right <-> Weapons hall
+  { x: 1780, y: 240, w: 320, h: 130 },
+  // C10: East vertical spine: Weapons <-> O2/Nav/Admin <-> Shields
+  { x: 2340, y: 240, w: 130, h: 1120 },
+  // C11: O2 <-> East spine <-> Navigation bridge
+  { x: 2290, y: 690, w: 410, h: 130 },
+  // C12: Admin <-> East spine shortcut
+  { x: 1960, y: 925, w: 450, h: 130 },
+  // C13: Storage <-> Shields lower-right hall
+  { x: 1660, y: 1380, w: 600, h: 130 },
+  // C14: Comms vertical connector up to C13
+  { x: 1815, y: 1450, w: 130, h: 180 },
 ];
 
 export const WALKABLE_RECTS: readonly MapRect[] = [
@@ -184,240 +240,383 @@ export const WALKABLE_RECTS: readonly MapRect[] = [
   ...SHIP_CORRIDORS,
 ];
 
+/** 20 diverse tasks distributed across all 14 Starship rooms! */
 export const TASK_STATIONS: readonly TaskStationDef[] = [
   {
     id: "task_cafe_wires",
     roomId: "cafeteria",
     title: "Fix Cafeteria Wiring",
     miniGame: "wiring",
-    x: 1000,
-    y: 145,
+    x: 1275,
+    y: 165,
   },
   {
     id: "task_cafe_download",
     roomId: "cafeteria",
     title: "Upload Cafe Logs",
     miniGame: "download",
-    x: 1405,
-    y: 155,
+    x: 1765,
+    y: 165,
   },
   {
-    id: "task_medbay_scan",
-    roomId: "medbay",
-    title: "Submit MedBay Scan",
-    miniGame: "medbay_scan",
-    x: 765,
-    y: 565,
-  },
-  {
-    id: "task_upper_align",
-    roomId: "upper_engine",
-    title: "Align Upper Engine",
-    miniGame: "calibrate",
-    x: 330,
+    id: "task_weapons_asteroids",
+    roomId: "weapons",
+    title: "Clear Asteroids",
+    miniGame: "asteroids",
+    x: 2225,
     y: 185,
   },
   {
-    id: "task_reactor_manifolds",
-    roomId: "reactor",
-    title: "Unlock Manifolds",
-    miniGame: "manifolds",
-    x: 155,
-    y: 635,
-  },
-  {
-    id: "task_reactor_start",
-    roomId: "reactor",
-    title: "Start Reactor Core",
-    miniGame: "manifolds",
-    x: 155,
-    y: 810,
-  },
-  {
-    id: "task_security_wires",
-    roomId: "security",
-    title: "Fix Security Feeds",
-    miniGame: "wiring",
-    x: 525,
-    y: 615,
-  },
-  {
-    id: "task_lower_fuel",
-    roomId: "lower_engine",
-    title: "Calibrate Lower Engine",
-    miniGame: "calibrate",
-    x: 335,
-    y: 1230,
-  },
-  {
-    id: "task_elec_wires",
-    roomId: "electrical",
-    title: "Fix Electrical Wiring",
-    miniGame: "wiring",
-    x: 735,
-    y: 895,
-  },
-  {
-    id: "task_elec_calibrate",
-    roomId: "electrical",
-    title: "Calibrate Distributor",
-    miniGame: "calibrate",
-    x: 870,
-    y: 900,
-  },
-  {
-    id: "task_storage_download",
-    roomId: "storage",
-    title: "Sync Cargo Manifest",
+    id: "task_weapons_download",
+    roomId: "weapons",
+    title: "Download Weapon Telemetry",
     miniGame: "download",
-    x: 1280,
-    y: 1285,
+    x: 2105,
+    y: 365,
   },
   {
-    id: "task_admin_swipe",
-    roomId: "admin",
-    title: "Swipe Admin Keycard",
-    miniGame: "card_swipe",
-    x: 1645,
-    y: 745,
+    id: "task_o2_filter",
+    roomId: "o2",
+    title: "Clean O2 Filter",
+    miniGame: "o2_filter",
+    x: 2115,
+    y: 650,
   },
   {
     id: "task_nav_chart",
     roomId: "navigation",
     title: "Chart Starship Course",
     miniGame: "download",
-    x: 2175,
-    y: 600,
+    x: 2945,
+    y: 680,
   },
   {
     id: "task_nav_manifolds",
     roomId: "navigation",
     title: "Stabilize Steering",
     miniGame: "manifolds",
-    x: 2175,
-    y: 770,
+    x: 2945,
+    y: 915,
+  },
+  {
+    id: "task_shields_prime",
+    roomId: "shields",
+    title: "Prime Shields",
+    miniGame: "prime_shields",
+    x: 2475,
+    y: 1465,
+  },
+  {
+    id: "task_comms_download",
+    roomId: "comms",
+    title: "Download Comms Signal",
+    miniGame: "download",
+    x: 1985,
+    y: 1755,
+  },
+  {
+    id: "task_comms_calibrate",
+    roomId: "comms",
+    title: "Tune Satellite Array",
+    miniGame: "calibrate",
+    x: 1775,
+    y: 1755,
+  },
+  {
+    id: "task_storage_download",
+    roomId: "storage",
+    title: "Sync Cargo Manifest",
+    miniGame: "download",
+    x: 1345,
+    y: 1605,
+  },
+  {
+    id: "task_storage_wires",
+    roomId: "storage",
+    title: "Fix Cargo Wiring",
+    miniGame: "wiring",
+    x: 1630,
+    y: 1290,
+  },
+  {
+    id: "task_admin_swipe",
+    roomId: "admin",
+    title: "Swipe Admin Keycard",
+    miniGame: "card_swipe",
+    x: 1945,
+    y: 910,
+  },
+  {
+    id: "task_elec_wires",
+    roomId: "electrical",
+    title: "Fix Electrical Wiring",
+    miniGame: "wiring",
+    x: 845,
+    y: 1125,
+  },
+  {
+    id: "task_elec_calibrate",
+    roomId: "electrical",
+    title: "Calibrate Distributor",
+    miniGame: "calibrate",
+    x: 1035,
+    y: 1125,
+  },
+  {
+    id: "task_lower_fuel",
+    roomId: "lower_engine",
+    title: "Align Lower Engine",
+    miniGame: "calibrate",
+    x: 355,
+    y: 1625,
+  },
+  {
+    id: "task_reactor_manifolds",
+    roomId: "reactor",
+    title: "Unlock Manifolds",
+    miniGame: "manifolds",
+    x: 165,
+    y: 830,
+  },
+  {
+    id: "task_reactor_start",
+    roomId: "reactor",
+    title: "Start Reactor Core",
+    miniGame: "manifolds",
+    x: 165,
+    y: 1120,
+  },
+  {
+    id: "task_security_wires",
+    roomId: "security",
+    title: "Fix Security Feeds",
+    miniGame: "wiring",
+    x: 580,
+    y: 1030,
+  },
+  {
+    id: "task_upper_align",
+    roomId: "upper_engine",
+    title: "Align Upper Engine",
+    miniGame: "calibrate",
+    x: 355,
+    y: 230,
+  },
+  {
+    id: "task_medbay_scan",
+    roomId: "medbay",
+    title: "Submit MedBay Scan",
+    miniGame: "medbay_scan",
+    x: 910,
+    y: 675,
   },
 ];
 
+/** 10 Vents across 3 connected tactical networks! */
 export const SHIP_VENTS: readonly VentDef[] = [
-  // Classic Skeld Triangle: Electrical <-> MedBay <-> Security
+  // Network 1 — Classic Skeld Triangle: Electrical <-> MedBay <-> Security
   {
     id: "vent_elec",
     roomId: "electrical",
-    x: 705,
-    y: 950,
+    x: 845,
+    y: 1275,
     links: ["vent_medbay", "vent_security"],
   },
-  { id: "vent_medbay", roomId: "medbay", x: 690, y: 625, links: ["vent_elec", "vent_security"] },
-  { id: "vent_security", roomId: "security", x: 480, y: 775, links: ["vent_elec", "vent_medbay"] },
-  // Outer Wing Network: Upper Engine <-> Reactor <-> Lower Engine <-> Navigation <-> Cafeteria
+  {
+    id: "vent_medbay",
+    roomId: "medbay",
+    x: 835,
+    y: 745,
+    links: ["vent_elec", "vent_security"],
+  },
+  {
+    id: "vent_security",
+    roomId: "security",
+    x: 580,
+    y: 855,
+    links: ["vent_elec", "vent_medbay"],
+  },
+  // Network 2 — West & Central Wing: Upper Engine <-> Reactor <-> Lower Engine <-> Cafeteria
   {
     id: "vent_upper",
     roomId: "upper_engine",
-    x: 490,
-    y: 165,
+    x: 550,
+    y: 215,
     links: ["vent_reactor", "vent_cafe"],
   },
-  { id: "vent_reactor", roomId: "reactor", x: 225, y: 560, links: ["vent_upper", "vent_lower"] },
+  {
+    id: "vent_reactor",
+    roomId: "reactor",
+    x: 265,
+    y: 805,
+    links: ["vent_upper", "vent_lower"],
+  },
   {
     id: "vent_lower",
     roomId: "lower_engine",
-    x: 490,
-    y: 1255,
-    links: ["vent_reactor", "vent_nav"],
+    x: 550,
+    y: 1635,
+    links: ["vent_reactor", "vent_cafe"],
   },
-  { id: "vent_nav", roomId: "navigation", x: 2010, y: 520, links: ["vent_cafe", "vent_lower"] },
-  { id: "vent_cafe", roomId: "cafeteria", x: 1410, y: 465, links: ["vent_upper", "vent_nav"] },
+  {
+    id: "vent_cafe",
+    roomId: "cafeteria",
+    x: 1765,
+    y: 515,
+    links: ["vent_upper", "vent_weapons", "vent_admin"],
+  },
+  // Network 3 — East Wing: Weapons <-> Navigation <-> Shields <-> Admin
+  {
+    id: "vent_weapons",
+    roomId: "weapons",
+    x: 2105,
+    y: 185,
+    links: ["vent_nav", "vent_cafe"],
+  },
+  {
+    id: "vent_nav",
+    roomId: "navigation",
+    x: 2725,
+    y: 625,
+    links: ["vent_weapons", "vent_shields"],
+  },
+  {
+    id: "vent_shields",
+    roomId: "shields",
+    x: 2265,
+    y: 1540,
+    links: ["vent_nav", "vent_admin"],
+  },
+  {
+    id: "vent_admin",
+    roomId: "admin",
+    x: 1745,
+    y: 1085,
+    links: ["vent_shields", "vent_cafe"],
+  },
 ];
 
 export const SABOTAGE_CONSOLES: readonly SabotageConsoleDef[] = [
-  { id: "lights", roomId: "electrical", title: "Fix Lights Panel", x: 805, y: 970 },
-  { id: "reactor", roomId: "reactor", title: "Stabilize Reactor", x: 215, y: 720 },
+  { id: "lights", roomId: "electrical", title: "Fix Lights Panel", x: 945, y: 1215 },
+  { id: "reactor", roomId: "reactor", title: "Stabilize Reactor Core", x: 245, y: 980 },
+  { id: "o2", roomId: "o2", title: "Restore O2 Scrubber", x: 2195, y: 745 },
 ];
 
-/** Connected orthogonal waypoint graph so NPC Bots pathfind cleanly through the dead-center of every doorway */
+/** 4 Live CCTV Hallway Security Cameras! */
+export const SECURITY_CAMERAS: readonly SecurityCameraDef[] = [
+  { id: "cam_upper", label: "CAM 1 • MedBay / Upper Hall", x: 935, y: 305 },
+  { id: "cam_west", label: "CAM 2 • Reactor / Security Hall", x: 450, y: 955 },
+  { id: "cam_center", label: "CAM 3 • Admin / Central Hall", x: 1520, y: 990 },
+  { id: "cam_east", label: "CAM 4 • Nav / O2 Junction", x: 2405, y: 755 },
+];
+
+/** 3 Live Interactive Ship Utility Consoles (Cams, Admin Radar, MedBay Vitals) */
+export const UTILITY_CONSOLES: readonly UtilityConsoleDef[] = [
+  { id: "cams", roomId: "security", title: "Security CCTV Cams", x: 690, y: 865 },
+  { id: "admin_map", roomId: "admin", title: "Admin Crew Radar", x: 1845, y: 990 },
+  { id: "vitals", roomId: "medbay", title: "MedBay Vitals ECG", x: 1025, y: 565 },
+];
+
+/** Connected orthogonal waypoint graph so NPC Bots glide cleanly through the dead-center of every doorway */
 export const MAP_WAYPOINTS: readonly WaypointNode[] = [
   {
     id: "wp_cafe",
-    x: 1200,
-    y: 410,
+    x: 1520,
+    y: 440,
     roomId: "cafeteria",
-    neighbors: ["wp_cafe_w", "wp_mid_spine", "wp_cafe_e"],
+    neighbors: ["wp_cafe_w", "wp_cafe_e", "wp_mid_spine"],
   },
-  { id: "wp_cafe_w", x: 980, y: 250, roomId: "cafeteria", neighbors: ["wp_cafe", "wp_top_hall"] },
-  { id: "wp_cafe_e", x: 1420, y: 300, roomId: "cafeteria", neighbors: ["wp_cafe", "wp_ne_corner"] },
-  { id: "wp_top_hall", x: 760, y: 250, neighbors: ["wp_cafe_w", "wp_medbay", "wp_upper"] },
-  { id: "wp_medbay", x: 760, y: 530, roomId: "medbay", neighbors: ["wp_top_hall"] },
+  { id: "wp_cafe_w", x: 1260, y: 305, roomId: "cafeteria", neighbors: ["wp_cafe", "wp_top_hall"] },
+  { id: "wp_cafe_e", x: 1780, y: 305, roomId: "cafeteria", neighbors: ["wp_cafe", "wp_weapons"] },
+  { id: "wp_top_hall", x: 935, y: 305, neighbors: ["wp_cafe_w", "wp_medbay", "wp_upper"] },
+  { id: "wp_medbay", x: 935, y: 655, roomId: "medbay", neighbors: ["wp_top_hall"] },
   {
     id: "wp_upper",
-    x: 400,
-    y: 250,
+    x: 450,
+    y: 305,
     roomId: "upper_engine",
     neighbors: ["wp_top_hall", "wp_left_mid"],
   },
   {
     id: "wp_left_mid",
-    x: 400,
-    y: 700,
+    x: 450,
+    y: 955,
     neighbors: ["wp_upper", "wp_reactor", "wp_security", "wp_lower"],
   },
-  { id: "wp_reactor", x: 215, y: 700, roomId: "reactor", neighbors: ["wp_left_mid"] },
-  { id: "wp_security", x: 520, y: 700, roomId: "security", neighbors: ["wp_left_mid"] },
+  { id: "wp_reactor", x: 245, y: 955, roomId: "reactor", neighbors: ["wp_left_mid"] },
+  { id: "wp_security", x: 635, y: 955, roomId: "security", neighbors: ["wp_left_mid"] },
   {
     id: "wp_lower",
-    x: 400,
-    y: 1185,
+    x: 450,
+    y: 1540,
     roomId: "lower_engine",
     neighbors: ["wp_left_mid", "wp_bot_hall"],
   },
-  { id: "wp_bot_hall", x: 800, y: 1185, neighbors: ["wp_lower", "wp_electrical", "wp_storage"] },
-  { id: "wp_electrical", x: 800, y: 980, roomId: "electrical", neighbors: ["wp_bot_hall"] },
-  { id: "wp_mid_spine", x: 1200, y: 780, neighbors: ["wp_cafe", "wp_storage", "wp_admin"] },
+  { id: "wp_bot_hall", x: 945, y: 1540, neighbors: ["wp_lower", "wp_electrical", "wp_storage_w"] },
+  { id: "wp_electrical", x: 945, y: 1220, roomId: "electrical", neighbors: ["wp_bot_hall"] },
+  { id: "wp_mid_spine", x: 1520, y: 990, neighbors: ["wp_cafe", "wp_storage", "wp_admin"] },
   {
-    id: "wp_storage",
-    x: 1200,
-    y: 1185,
+    id: "wp_storage_w",
+    x: 1350,
+    y: 1540,
     roomId: "storage",
-    neighbors: ["wp_mid_spine", "wp_bot_hall", "wp_storage_e"],
+    neighbors: ["wp_bot_hall", "wp_storage"],
   },
   {
-    id: "wp_storage_e",
-    x: 1350,
-    y: 1140,
+    id: "wp_storage",
+    x: 1520,
+    y: 1445,
     roomId: "storage",
-    neighbors: ["wp_storage", "wp_se_corner"],
+    neighbors: ["wp_mid_spine", "wp_storage_w", "wp_comms_hall"],
+  },
+  {
+    id: "wp_comms_hall",
+    x: 1880,
+    y: 1445,
+    neighbors: ["wp_storage", "wp_comms", "wp_shields"],
+  },
+  { id: "wp_comms", x: 1880, y: 1705, roomId: "comms", neighbors: ["wp_comms_hall"] },
+  {
+    id: "wp_shields",
+    x: 2405,
+    y: 1445,
+    roomId: "shields",
+    neighbors: ["wp_comms_hall", "wp_east_admin"],
   },
   {
     id: "wp_admin",
-    x: 1645,
-    y: 780,
+    x: 1850,
+    y: 990,
     roomId: "admin",
-    neighbors: ["wp_mid_spine", "wp_east_spine"],
-  },
-  { id: "wp_ne_corner", x: 1955, y: 300, neighbors: ["wp_cafe_e", "wp_nav_top"] },
-  {
-    id: "wp_nav_top",
-    x: 1955,
-    y: 540,
-    roomId: "navigation",
-    neighbors: ["wp_ne_corner", "wp_nav"],
+    neighbors: ["wp_mid_spine", "wp_east_admin"],
   },
   {
-    id: "wp_nav",
-    x: 2080,
-    y: 680,
-    roomId: "navigation",
-    neighbors: ["wp_nav_top", "wp_east_spine", "wp_nav_bot"],
+    id: "wp_east_admin",
+    x: 2405,
+    y: 990,
+    neighbors: ["wp_admin", "wp_east_o2", "wp_shields"],
   },
   {
-    id: "wp_nav_bot",
-    x: 1955,
-    y: 820,
-    roomId: "navigation",
-    neighbors: ["wp_nav", "wp_east_spine", "wp_se_corner"],
+    id: "wp_east_o2",
+    x: 2405,
+    y: 755,
+    neighbors: ["wp_weapons_e", "wp_o2", "wp_nav", "wp_east_admin"],
   },
-  { id: "wp_east_spine", x: 1955, y: 780, neighbors: ["wp_admin", "wp_nav", "wp_nav_bot"] },
-  { id: "wp_se_corner", x: 1955, y: 1140, neighbors: ["wp_storage_e", "wp_nav_bot"] },
+  { id: "wp_o2", x: 2195, y: 755, roomId: "o2", neighbors: ["wp_east_o2"] },
+  { id: "wp_nav", x: 2820, y: 755, roomId: "navigation", neighbors: ["wp_east_o2"] },
+  {
+    id: "wp_weapons",
+    x: 2220,
+    y: 305,
+    roomId: "weapons",
+    neighbors: ["wp_cafe_e", "wp_weapons_e"],
+  },
+  {
+    id: "wp_weapons_e",
+    x: 2405,
+    y: 305,
+    neighbors: ["wp_weapons", "wp_east_o2"],
+  },
 ];
 
 const WAYPOINT_BY_ID = new Map(MAP_WAYPOINTS.map((w) => [w.id, w]));
@@ -446,8 +645,8 @@ export function moveWithCollision(
   nextY: number,
   isGhost: boolean,
 ): { x: number; y: number } {
-  const cx = Math.max(60, Math.min(MAP_WIDTH - 60, nextX));
-  const cy = Math.max(60, Math.min(MAP_HEIGHT - 60, nextY));
+  const cx = Math.max(70, Math.min(MAP_WIDTH - 70, nextX));
+  const cy = Math.max(70, Math.min(MAP_HEIGHT - 70, nextY));
   if (isGhost) {
     return { x: cx, y: cy };
   }
@@ -483,8 +682,8 @@ export function getCafeteriaSpawn(
   totalPlayers: number,
 ): { x: number; y: number } {
   const angle = (slotIndex / Math.max(1, totalPlayers)) * Math.PI * 2 - Math.PI / 2;
-  const rx = 148;
-  const ry = 108;
+  const rx = 165;
+  const ry = 122;
   return {
     x: Math.round(EMERGENCY_BUTTON_POS.x + Math.cos(angle) * rx),
     y: Math.round(EMERGENCY_BUTTON_POS.y + Math.sin(angle) * ry),

@@ -6,24 +6,32 @@ import {
   impostorApi,
 } from "@/lib/apiTransport";
 import { useI18n } from "@/lib/i18n";
+import type { ImpostorRendererHandle } from "@casino/game-impostor";
 import {
   BEAN_COLORS,
   BEAN_COLOR_MAP,
+  BEAN_HATS,
+  BEAN_HAT_MAP,
   type BeanColorId,
+  type BeanHatId,
   EMERGENCY_RANGE,
   type ImpostorRole,
   KILL_RANGE,
   type PublicImpostorState,
   REPORT_RANGE,
   TASK_RANGE,
+  UTILITY_RANGE,
   VENT_RANGE,
 } from "@casino/game-impostor/logic";
 import {
   EMERGENCY_BUTTON_POS,
   SABOTAGE_CONSOLES,
+  SECURITY_CAMERAS,
   SHIP_VENTS,
+  type SabotageKind,
   TASK_STATIONS,
   type TaskStationDef,
+  UTILITY_CONSOLES,
 } from "@casino/game-impostor/map";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -33,13 +41,14 @@ import { GameIcon } from "./GameIcon";
 import { GameNavigatorBar } from "./GameNavigatorBar";
 import { ImpostorMeetingModal } from "./ImpostorMeetingModal";
 import { ImpostorTaskModal } from "./ImpostorTaskModal";
+import { type ActiveUtilityModal, ImpostorUtilitiesModal } from "./ImpostorUtilitiesModal";
 import { FullscreenButton, useFullscreenMode } from "./useFullscreenMode";
 
 const ImpostorCanvas = dynamic(() => import("./ImpostorCanvas").then((m) => m.ImpostorCanvas), {
   ssr: false,
   loading: () => (
-    <div className="flex h-[410px] w-full items-center justify-center rounded-2xl border border-cyan-500/30 bg-[#030712] font-mono text-xs text-cyan-300 sm:h-[520px]">
-      Launching Starship Vault...
+    <div className="flex h-[470px] w-full items-center justify-center rounded-2xl border border-cyan-500/30 bg-[#030712] font-mono text-xs text-cyan-300 sm:h-[590px] lg:h-[660px]">
+      Launching 14-Room Starship Vault...
     </div>
   ),
 });
@@ -50,6 +59,7 @@ const ROLE_META: Record<
     readonly label: string;
     readonly icon: string;
     readonly badgeCls: string;
+    readonly glowHex: string;
     readonly desc: string;
   }
 > = {
@@ -57,37 +67,43 @@ const ROLE_META: Record<
     label: "CREWMATE",
     icon: "👨‍🚀",
     badgeCls: "border-cyan-400/50 bg-cyan-500/20 text-cyan-200",
-    desc: "Finish all Starship tasks or vote out every Impostor to win!",
+    glowHex: "rgba(34,211,238,0.28)",
+    desc: "Finish all Starship tasks, watch Cams/Admin/Vitals, or vote out every Impostor to win!",
   },
   impostor: {
     label: "IMPOSTOR",
     icon: "🔪",
     badgeCls: "border-rose-500/60 bg-rose-500/25 text-rose-200",
-    desc: "Eliminate Crewmates, use Vents, and trigger Lights/Reactor Sabotages!",
+    glowHex: "rgba(244,63,94,0.32)",
+    desc: "Eliminate Crewmates, use 3 Vent networks, and trigger Lights, Reactor, or O2 Sabotages!",
   },
   sheriff: {
     label: "SHERIFF",
     icon: "⭐",
     badgeCls: "border-amber-400/60 bg-amber-500/25 text-amber-200",
+    glowHex: "rgba(251,191,36,0.3)",
     desc: "Shoot Impostors or Jester cleanly — misfiring on innocent Crew eliminates YOU!",
   },
   jester: {
     label: "JESTER",
     icon: "🃏",
     badgeCls: "border-fuchsia-400/60 bg-fuchsia-500/25 text-fuchsia-200",
+    glowHex: "rgba(232,121,249,0.3)",
     desc: "Act sus and trick the lobby into voting YOU out to steal an instant solo win!",
   },
   engineer: {
     label: "ENGINEER",
     icon: "🔧",
     badgeCls: "border-emerald-400/60 bg-emerald-500/25 text-emerald-200",
-    desc: "Crewmate with Vent access — hop through vents to patrol and catch killers!",
+    glowHex: "rgba(52,211,153,0.3)",
+    desc: "Crewmate with full Vent access — zip through vents to patrol and catch killers!",
   },
   detective: {
     label: "DETECTIVE",
     icon: "🔍",
     badgeCls: "border-sky-400/60 bg-sky-500/25 text-sky-200",
-    desc: "Reporting a dead body reveals exact time-of-death & killer suit color clue!",
+    glowHex: "rgba(56,189,248,0.3)",
+    desc: "Reporting a dead body reveals exact time-of-death & killer suit color forensic clue!",
   },
 };
 
@@ -109,12 +125,15 @@ export function ImpostorArena() {
   const [notice, setNotice] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [sabotageMenuOpen, setSabotageMenuOpen] = useState(false);
+  const [tasksCollapsed, setTasksCollapsed] = useState(false);
   const [activeTaskModal, setActiveTaskModal] = useState<TaskStationDef | null>(null);
-  const [activeSabotageModal, setActiveSabotageModal] = useState<"lights" | "reactor" | null>(null);
-  const [localVel, setLocalVel] = useState<{ vx: number; vy: number }>({ vx: 0, vy: 0 });
+  const [activeSabotageModal, setActiveSabotageModal] = useState<SabotageKind | null>(null);
+  const [activeUtilityModal, setActiveUtilityModal] = useState<ActiveUtilityModal>(null);
+  const [cctvCamId, setCctvCamId] = useState<string | null>(null);
   const [joyKnob, setJoyKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const { isFullscreen, toggleFullscreen, exitFullscreen } = useFullscreenMode();
 
+  const rendererRef = useRef<ImpostorRendererHandle | null>(null);
   const keysPressedRef = useRef<Set<string>>(new Set());
   const joyVecRef = useRef<{ vx: number; vy: number }>({ vx: 0, vy: 0 });
   const joyCenterRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
@@ -147,7 +166,7 @@ export function ImpostorArena() {
     return () => window.clearInterval(timer);
   }, [loadHub]);
 
-  // Auto-join room from URL `?room=CODE` when signed in
+  // Auto-join room from URL `?room=CODE`
   useEffect(() => {
     if (!urlRoom || !user || roomState) return;
     if (autoJoinedRef.current === urlRoom) return;
@@ -160,7 +179,7 @@ export function ImpostorArena() {
       });
   }, [urlRoom, user, roomState]);
 
-  // Subscribe to real-time 15 Hz `au:state` updates over WebSocket!
+  // Subscribe to real-time 30 Hz `au:state` updates over WebSocket!
   useEffect(() => {
     return subscribeRealtime((ev) => {
       if (ev.type === "au:state") {
@@ -171,7 +190,7 @@ export function ImpostorArena() {
     });
   }, [subscribeRealtime]);
 
-  // Light fallback HTTP sync if WS momentarily disconnects while in a room
+  // Fallback HTTP sync if WS momentarily disconnects
   useEffect(() => {
     const rid = roomState?.id;
     if (!rid || !user) return;
@@ -180,18 +199,9 @@ export function ImpostorArena() {
         .getRoom(rid)
         .then((res) => setRoomState(res.state))
         .catch(() => {});
-    }, 3_500);
+    }, 4_000);
     return () => window.clearInterval(id);
   }, [roomState?.id, user]);
-
-  // Close task modals automatically if meeting starts or game finishes
-  useEffect(() => {
-    if (roomState && roomState.phase !== "playing") {
-      setActiveTaskModal(null);
-      setActiveSabotageModal(null);
-      setSabotageMenuOpen(false);
-    }
-  }, [roomState?.phase, roomState]);
 
   const sendAction = useCallback(
     (payload: Parameters<typeof impostorApi.action>[1]) => {
@@ -212,7 +222,34 @@ export function ImpostorArena() {
     [sendRealtime],
   );
 
-  // Compute local player proximity states for dynamic action buttons & keyboard shortcuts
+  const openCams = useCallback(
+    (camId = SECURITY_CAMERAS[0]!.id) => {
+      setCctvCamId(camId);
+      setActiveUtilityModal(null);
+      sendAction({ action: "cams", active: true });
+    },
+    [sendAction],
+  );
+
+  const closeCams = useCallback(() => {
+    setCctvCamId((prev) => {
+      if (prev) sendAction({ action: "cams", active: false });
+      return null;
+    });
+  }, [sendAction]);
+
+  // Close overlays automatically if meeting starts or game finishes
+  useEffect(() => {
+    if (roomState && roomState.phase !== "playing") {
+      setActiveTaskModal(null);
+      setActiveSabotageModal(null);
+      setActiveUtilityModal(null);
+      setSabotageMenuOpen(false);
+      setCctvCamId(null);
+    }
+  }, [roomState?.phase, roomState]);
+
+  // Compute local player proximity states
   const myPlayer = useMemo(
     () => roomState?.players.find((p) => p.id === roomState.myPlayerId) ?? null,
     [roomState],
@@ -232,10 +269,20 @@ export function ImpostorArena() {
     return null;
   }, [roomState, myPlayer]);
 
+  const nearbyUtility = useMemo(() => {
+    if (!roomState || !myPlayer || !roomState.myAlive || roomState.phase !== "playing") return null;
+    for (const u of UTILITY_CONSOLES) {
+      if (Math.hypot(u.x - myPlayer.x, u.y - myPlayer.y) <= UTILITY_RANGE) {
+        return u;
+      }
+    }
+    return null;
+  }, [roomState, myPlayer]);
+
   const canFixSabotage = useMemo(() => {
     if (!roomState || !myPlayer || !roomState.myAlive || !roomState.sabotage) return false;
     const sc = SABOTAGE_CONSOLES.find((c) => c.id === roomState.sabotage!.kind);
-    return Boolean(sc && Math.hypot(sc.x - myPlayer.x, sc.y - myPlayer.y) <= TASK_RANGE + 20);
+    return Boolean(sc && Math.hypot(sc.x - myPlayer.x, sc.y - myPlayer.y) <= TASK_RANGE + 25);
   }, [roomState, myPlayer]);
 
   const canReport = useMemo(() => {
@@ -295,75 +342,164 @@ export function ImpostorArena() {
     return SHIP_VENTS.some((v) => Math.hypot(v.x - myPlayer.x, v.y - myPlayer.y) <= VENT_RANGE);
   }, [roomState, myPlayer]);
 
-  // Keyboard movement (WASD + Arrows) + action hotkeys (E, Q, R, V, Space)
-  useEffect(() => {
-    if (!roomState) return;
-    const isMovePhase = roomState.phase === "lobby" || roomState.phase === "playing";
+  // Ref snapshot so keyboard & joystick input loop NEVER re-mounts on 30Hz state updates!
+  const inputCtxRef = useRef({
+    roomState,
+    activeTaskModal,
+    activeSabotageModal,
+    activeUtilityModal,
+    cctvCamId,
+    canFixSabotage,
+    nearbyTask,
+    nearbyUtility,
+    canKill,
+    canReport,
+    canVent,
+    canEmergency,
+    sendRealtime,
+    sendAction,
+    openCams,
+    closeCams,
+  });
+  inputCtxRef.current = {
+    roomState,
+    activeTaskModal,
+    activeSabotageModal,
+    activeUtilityModal,
+    cctvCamId,
+    canFixSabotage,
+    nearbyTask,
+    nearbyUtility,
+    canKill,
+    canReport,
+    canVent,
+    canEmergency,
+    sendRealtime,
+    sendAction,
+    openCams,
+    closeCams,
+  };
 
-    const computeAndPushVel = () => {
-      if (!isMovePhase || activeTaskModal || activeSabotageModal) {
-        if (lastSentVelRef.current.vx !== 0 || lastSentVelRef.current.vy !== 0) {
-          lastSentVelRef.current = { vx: 0, vy: 0 };
-          setLocalVel({ vx: 0, vy: 0 });
-          sendRealtime({ type: "au:move", roomId: roomState.id, vx: 0, vy: 0 });
-        }
-        return;
-      }
+  const pushVelocityNow = useCallback((force = false) => {
+    const ctx = inputCtxRef.current;
+    const rs = ctx.roomState;
+    if (!rs) return;
+
+    const blocked =
+      (rs.phase !== "lobby" && rs.phase !== "playing") ||
+      Boolean(ctx.activeTaskModal) ||
+      Boolean(ctx.activeSabotageModal) ||
+      Boolean(ctx.activeUtilityModal) ||
+      Boolean(ctx.cctvCamId);
+
+    let vx = 0;
+    let vy = 0;
+    if (!blocked) {
       const k = keysPressedRef.current;
-      let vx = joyVecRef.current.vx;
-      let vy = joyVecRef.current.vy;
+      vx = joyVecRef.current.vx;
+      vy = joyVecRef.current.vy;
       if (k.has("a") || k.has("arrowleft")) vx -= 1;
       if (k.has("d") || k.has("arrowright")) vx += 1;
       if (k.has("w") || k.has("arrowup")) vy -= 1;
       if (k.has("s") || k.has("arrowdown")) vy += 1;
-
       const mag = Math.hypot(vx, vy);
       if (mag > 1) {
         vx /= mag;
         vy /= mag;
       }
-      const rvx = Math.round(vx * 100) / 100;
-      const rvy = Math.round(vy * 100) / 100;
-      if (
-        Math.abs(rvx - lastSentVelRef.current.vx) > 0.04 ||
-        Math.abs(rvy - lastSentVelRef.current.vy) > 0.04
-      ) {
-        lastSentVelRef.current = { vx: rvx, vy: rvy };
-        setLocalVel({ vx: rvx, vy: rvy });
-        sendRealtime({ type: "au:move", roomId: roomState.id, vx: rvx, vy: rvy });
-      }
-    };
+    }
 
+    const rvx = Math.round(vx * 100) / 100;
+    const rvy = Math.round(vy * 100) / 100;
+
+    // Update PixiJS local client-side prediction at 0ms latency!
+    rendererRef.current?.setLocalVelocityHint(rvx, rvy);
+
+    if (
+      force ||
+      Math.abs(rvx - lastSentVelRef.current.vx) > 0.03 ||
+      Math.abs(rvy - lastSentVelRef.current.vy) > 0.03
+    ) {
+      lastSentVelRef.current = { vx: rvx, vy: rvy };
+      ctx.sendRealtime({ type: "au:move", roomId: rs.id, vx: rvx, vy: rvy });
+    }
+  }, []);
+
+  const isMovementBlocked =
+    (roomState?.phase !== "lobby" && roomState?.phase !== "playing") ||
+    Boolean(activeTaskModal) ||
+    Boolean(activeSabotageModal) ||
+    Boolean(activeUtilityModal) ||
+    Boolean(cctvCamId);
+
+  // Re-sync zero velocity immediately if movement lock state changes
+  useEffect(() => {
+    if (isMovementBlocked) {
+      pushVelocityNow(true);
+    } else {
+      pushVelocityNow(false);
+    }
+  }, [isMovementBlocked, pushVelocityNow]);
+
+  // SINGLE-MOUNT keyboard engine (zero teardown stutter!)
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const ctx = inputCtxRef.current;
+      const rs = ctx.roomState;
+      if (!rs) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA") return;
+
       const key = e.key.toLowerCase();
+      if (key === "escape") {
+        setActiveTaskModal(null);
+        setActiveSabotageModal(null);
+        setActiveUtilityModal(null);
+        setSabotageMenuOpen(false);
+        ctx.closeCams();
+        return;
+      }
+
+      if ((key === "m" || key === "tab") && (rs.phase === "playing" || rs.phase === "lobby")) {
+        e.preventDefault();
+        ctx.closeCams();
+        setActiveUtilityModal((prev) => (prev === "tactical_map" ? null : "tactical_map"));
+        return;
+      }
+
       if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) {
         e.preventDefault();
-        keysPressedRef.current.add(key);
-        computeAndPushVel();
-      } else if (key === "e" && roomState.phase === "playing") {
-        if (canFixSabotage && roomState.sabotage) {
-          setActiveSabotageModal(roomState.sabotage.kind);
-        } else if (nearbyTask) {
-          setActiveTaskModal(nearbyTask);
+        if (!keysPressedRef.current.has(key)) {
+          keysPressedRef.current.add(key);
+          pushVelocityNow();
         }
-      } else if (key === "q" && canKill) {
-        sendAction({ action: "kill" });
-      } else if (key === "r" && canReport) {
-        sendAction({ action: "report" });
-      } else if (key === "v" && canVent) {
-        sendAction({ action: "vent" });
-      } else if (key === " " && canEmergency) {
+      } else if (key === "e" && rs.phase === "playing") {
+        if (ctx.cctvCamId) {
+          ctx.closeCams();
+        } else if (ctx.canFixSabotage && rs.sabotage) {
+          setActiveSabotageModal(rs.sabotage.kind);
+        } else if (ctx.nearbyTask) {
+          setActiveTaskModal(ctx.nearbyTask);
+        } else if (ctx.nearbyUtility) {
+          if (ctx.nearbyUtility.id === "cams") ctx.openCams();
+          else setActiveUtilityModal(ctx.nearbyUtility.id);
+        }
+      } else if (key === "q" && ctx.canKill) {
+        ctx.sendAction({ action: "kill" });
+      } else if (key === "r" && ctx.canReport) {
+        ctx.sendAction({ action: "report" });
+      } else if (key === "v" && ctx.canVent) {
+        ctx.sendAction({ action: "vent" });
+      } else if (key === " " && ctx.canEmergency) {
         e.preventDefault();
-        sendAction({ action: "emergency" });
+        ctx.sendAction({ action: "emergency" });
       }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
       if (keysPressedRef.current.delete(key)) {
-        computeAndPushVel();
+        pushVelocityNow();
       }
     };
 
@@ -371,11 +507,11 @@ export function ImpostorArena() {
       keysPressedRef.current.clear();
       joyVecRef.current = { vx: 0, vy: 0 };
       setJoyKnob({ x: 0, y: 0 });
-      computeAndPushVel();
+      pushVelocityNow(true);
     };
 
-    // Keep joystick/keyboard velocity synced smoothly
-    const syncId = window.setInterval(computeAndPushVel, 80);
+    // Gentle heartbeat keeps analog joystick smooth
+    const syncId = window.setInterval(() => pushVelocityNow(false), 60);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
@@ -386,19 +522,7 @@ export function ImpostorArena() {
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [
-    roomState,
-    activeTaskModal,
-    activeSabotageModal,
-    canFixSabotage,
-    nearbyTask,
-    canKill,
-    canReport,
-    canVent,
-    canEmergency,
-    sendRealtime,
-    sendAction,
-  ]);
+  }, [pushVelocityNow]);
 
   const handleQuickStart = async (maxPlayers: 10 | 12, impostorCount: 2 | 3) => {
     if (busy) return;
@@ -459,6 +583,7 @@ export function ImpostorArena() {
 
   const handleLeaveRoom = async () => {
     const rid = roomState?.id;
+    closeCams();
     exitFullscreen();
     setRoomState(null);
     autoJoinedRef.current = null;
@@ -501,7 +626,7 @@ export function ImpostorArena() {
   const handleJoyMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const c = joyCenterRef.current;
     if (!c || c.pointerId !== e.pointerId) return;
-    const maxR = 36;
+    const maxR = 38;
     const dx = e.clientX - c.x;
     const dy = e.clientY - c.y;
     const dist = Math.hypot(dx, dy);
@@ -514,6 +639,7 @@ export function ImpostorArena() {
       vx: dist > 6 ? Math.cos(ang) * (clampedDist / maxR) : 0,
       vy: dist > 6 ? Math.sin(ang) * (clampedDist / maxR) : 0,
     };
+    pushVelocityNow();
   };
 
   const handleJoyEnd = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -521,8 +647,20 @@ export function ImpostorArena() {
       joyCenterRef.current = null;
       joyVecRef.current = { vx: 0, vy: 0 };
       setJoyKnob({ x: 0, y: 0 });
+      pushVelocityNow(true);
     }
   };
+
+  const handleUtilityOpen = useCallback(
+    (uid: "cams" | "admin_map" | "vitals") => {
+      if (uid === "cams") {
+        openCams();
+      } else {
+        setActiveUtilityModal(uid);
+      }
+    },
+    [openCams],
+  );
 
   // ==========================
   // RENDER: ACTIVE ROOM / LIVE STARSHIP
@@ -532,44 +670,54 @@ export function ImpostorArena() {
     const roleInfo = ROLE_META[roomState.myRole];
     const inLobby = roomState.phase === "lobby";
     const isPlaying = roomState.phase === "playing";
+    const aliveCount = roomState.players.filter((p) => p.alive).length;
     const fellowImpostors =
       roomState.myRole === "impostor"
         ? roomState.players.filter((p) => p.role === "impostor" && p.id !== roomState.myPlayerId)
         : [];
     const liveFull = isFullscreen && !inLobby;
+    const myColorHex = BEAN_COLOR_MAP.get(myPlayer?.color ?? "red")?.cssHex ?? "#ef4444";
+    const myHatIcon = BEAN_HAT_MAP.get(myPlayer?.hat ?? "none")?.icon ?? "";
 
     return (
       <div
         className={
           liveFull
             ? "fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col gap-2 overflow-hidden bg-[#030712] p-2 sm:p-3"
-            : "mx-auto max-w-7xl space-y-3 px-3 py-4 pb-20 sm:px-6 sm:py-5 lg:pb-8"
+            : "mx-auto max-w-[1440px] space-y-2.5 px-2.5 py-3 pb-20 sm:px-5 sm:py-4 lg:pb-8"
         }
       >
-        {/* Top Starship HUD Bar */}
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-cyan-500/30 bg-[#0b1224] px-3 py-2 sm:px-4">
-          <div className="flex items-center gap-2">
+        {/* Sleek Glass Starship Top HUD */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-cyan-500/30 bg-gradient-to-r from-[#0b1328]/95 via-[#0f1933]/95 to-[#091225]/95 px-3 py-2 shadow-lg backdrop-blur-xl sm:px-4">
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={() => void handleLeaveRoom()}
-              className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-slate-300 hover:bg-slate-800 hover:text-white"
+              className="cursor-pointer rounded-xl border border-white/10 bg-slate-900/90 px-2.5 py-1.5 text-xs font-bold text-slate-300 transition hover:border-white/25 hover:bg-slate-800 hover:text-white"
             >
-              ← Leave
+              ← Exit
             </button>
             <GameIcon slug="impostor" className="hidden h-7 w-7 sm:block" />
             <div>
               <div className="flex items-center gap-1.5">
-                <span className="text-xs font-black text-white sm:text-sm">
-                  Starship #{roomState.code}
+                <span className="font-mono text-xs font-black tracking-tight text-white sm:text-sm">
+                  #{roomState.code}
                 </span>
-                <span className="rounded-md bg-cyan-500/20 px-1.5 py-0.5 font-mono text-[10px] font-black text-cyan-300">
-                  {roomState.players.length}/{roomState.settings.maxPlayers}
+                <span className="rounded-md border border-cyan-400/30 bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[10px] font-black text-cyan-200">
+                  {inLobby
+                    ? `${roomState.players.length}/${roomState.settings.maxPlayers}`
+                    : `${aliveCount}/${roomState.players.length} ALIVE`}
                 </span>
+                {roomState.camsActive && isPlaying && (
+                  <span className="hidden animate-pulse items-center gap-1 rounded-md border border-rose-400/40 bg-rose-500/20 px-1.5 py-0.5 font-mono text-[9px] font-black text-rose-200 sm:inline-flex">
+                    ● CAMS ON
+                  </span>
+                )}
               </div>
               {!inLobby && (
-                <div className="flex items-center gap-1.5">
+                <div className="mt-0.5 flex items-center gap-1.5">
                   <span
-                    className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-black ${roleInfo.badgeCls}`}
+                    className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-black ${roleInfo.badgeCls}`}
                   >
                     {roleInfo.icon} {roleInfo.label} {!roomState.myAlive && "• GHOST"}
                   </span>
@@ -578,19 +726,19 @@ export function ImpostorArena() {
             </div>
           </div>
 
-          {/* Center Global Task Progress Bar */}
+          {/* Iconic Segmented Among Us Green Task Progress Bar */}
           {!inLobby && (
-            <div className="flex min-w-[160px] flex-1 max-w-xs flex-col gap-1">
+            <div className="flex min-w-[165px] max-w-sm flex-1 flex-col gap-1">
               <div className="flex items-center justify-between font-mono text-[10px] font-black">
-                <span className="text-emerald-300">TOTAL TASKS</span>
+                <span className="tracking-wider text-emerald-300">STARSHIP TASKS</span>
                 <span className="text-white">
                   {roomState.taskProgress.completed}/{roomState.taskProgress.total} (
                   {roomState.taskProgress.pct}%)
                 </span>
               </div>
-              <div className="h-2.5 w-full overflow-hidden rounded-full border border-emerald-500/40 bg-slate-900">
+              <div className="relative h-3 w-full overflow-hidden rounded-full border border-emerald-400/45 bg-slate-950/90 p-0.5 shadow-inner">
                 <div
-                  className="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-300"
+                  className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-emerald-400 to-cyan-300 shadow-[0_0_14px_rgba(52,211,153,0.65)] transition-all duration-500"
                   style={{ width: `${roomState.taskProgress.pct}%` }}
                 />
               </div>
@@ -598,42 +746,57 @@ export function ImpostorArena() {
           )}
 
           <div className="flex items-center gap-1.5">
-            {inLobby && (
+            {inLobby ? (
               <button
                 type="button"
                 onClick={handleCopyInviteLink}
-                className="cursor-pointer rounded-xl border border-cyan-400/50 bg-cyan-500/15 px-3 py-1.5 text-xs font-black text-cyan-200 hover:bg-cyan-500/25"
+                className="cursor-pointer rounded-xl border border-cyan-400/50 bg-cyan-500/15 px-3 py-1.5 text-xs font-black text-cyan-200 transition hover:bg-cyan-500/25"
               >
-                {copiedLink ? "✓ Copied!" : `🔗 Share (${roomState.code})`}
+                {copiedLink ? "✓ Link Copied!" : `🔗 Invite (${roomState.code})`}
               </button>
-            )}
-            {!inLobby && (
-              <FullscreenButton
-                isFullscreen={isFullscreen}
-                onToggle={toggleFullscreen}
-                enterLabel={t.common.fullscreen}
-                exitLabel={t.common.exitFullscreen}
-                compact
-              />
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeCams();
+                    setActiveUtilityModal((prev) =>
+                      prev === "tactical_map" ? null : "tactical_map",
+                    );
+                  }}
+                  className="cursor-pointer rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3 py-1.5 text-xs font-black text-cyan-200 transition hover:bg-cyan-500/25"
+                >
+                  🧭 Map <span className="hidden opacity-65 sm:inline">[M]</span>
+                </button>
+                <FullscreenButton
+                  isFullscreen={isFullscreen}
+                  onToggle={toggleFullscreen}
+                  enterLabel={t.common.fullscreen}
+                  exitLabel={t.common.exitFullscreen}
+                  compact
+                />
+              </>
             )}
           </div>
         </div>
 
-        {/* Sabotage Alert Banner */}
+        {/* Urgent Sabotage Alert Strip */}
         {roomState.sabotage && isPlaying && (
-          <div className="flex shrink-0 items-center justify-between rounded-xl border border-rose-500/70 bg-rose-950/75 px-4 py-2 text-xs font-black text-rose-200 animate-pulse">
+          <div className="flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-rose-500/70 bg-gradient-to-r from-rose-950/90 via-rose-900/70 to-amber-950/80 px-4 py-2 text-xs font-black text-rose-100 shadow-[0_0_24px_rgba(244,63,94,0.3)] animate-pulse">
             <span>
               {roomState.sabotage.kind === "lights"
-                ? "⚡ LIGHTS SABOTAGED! Head to Electrical to flip the breakers!"
-                : `☢️ REACTOR MELTDOWN IN ${roomState.sabotage.remainingSec ?? 0}s! Rush to Reactor!`}
+                ? "⚡ LIGHTS SABOTAGED! Rush to Electrical to flip the 5 circuit breakers!"
+                : roomState.sabotage.kind === "o2"
+                  ? `🫁 OXYGEN DEPLETING IN ${roomState.sabotage.remainingSec ?? 0}s! Enter the override code in O2!`
+                  : `☢️ REACTOR MELTDOWN IN ${roomState.sabotage.remainingSec ?? 0}s! Stabilize Reactor Core!`}
             </span>
             {canFixSabotage && (
               <button
                 type="button"
                 onClick={() => setActiveSabotageModal(roomState.sabotage!.kind)}
-                className="cursor-pointer rounded-lg bg-amber-400 px-3 py-1 text-slate-950"
+                className="shrink-0 cursor-pointer rounded-xl bg-amber-400 px-3.5 py-1 text-slate-950 shadow hover:bg-amber-300"
               >
-                FIX NOW
+                FIX NOW [E]
               </button>
             )}
           </div>
@@ -650,13 +813,13 @@ export function ImpostorArena() {
           </div>
         )}
 
-        {/* Main Workspace: PixiJS Starship Canvas + Interactive Controls Overlay */}
+        {/* Main Workspace: PixiJS 60fps Starship Canvas + Overlays */}
         <div
           className={
             liveFull
               ? "relative min-h-0 flex-1"
               : inLobby
-                ? "grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_360px]"
+                ? "grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_380px]"
                 : "relative"
           }
         >
@@ -665,7 +828,10 @@ export function ImpostorArena() {
               state={roomState}
               muted={muted}
               fullscreen={liveFull}
-              localVelocity={localVel}
+              cctvCamId={cctvCamId}
+              onRendererReady={(handle) => {
+                rendererRef.current = handle;
+              }}
               onVentJump={(targetVentId) => sendAction({ action: "vent", targetVentId })}
               onTaskClick={(tid) => {
                 const st = TASK_STATIONS.find((x) => x.id === tid);
@@ -675,109 +841,173 @@ export function ImpostorArena() {
                 if (roomState.sabotage) setActiveSabotageModal(roomState.sabotage.kind);
               }}
               onEmergencyClick={() => sendAction({ action: "emergency" })}
+              onUtilityClick={handleUtilityOpen}
             />
 
-            {/* Top-Left Personal Task List Overlay (during live play) */}
-            {isPlaying && (
-              <div className="pointer-events-none absolute left-2 top-2 z-10 max-w-[190px] rounded-xl border border-white/10 bg-slate-950/75 p-2 backdrop-blur-sm sm:left-3 sm:top-3 sm:max-w-[230px] sm:p-2.5">
-                <div className="font-mono text-[9px] font-black uppercase tracking-wider text-amber-300 sm:text-[10px]">
-                  {roomState.myRole === "impostor"
-                    ? "🔪 IMPOSTOR MISSION"
-                    : roomState.myRole === "jester"
-                      ? "🃏 JESTER CHAOS"
-                      : `📋 MY TASKS (${roomState.myCompletedTaskIds.length}/${roomState.myAssignedTaskIds.length})`}
-                </div>
-                {roomState.myRole === "impostor" ? (
-                  <p className="mt-1 text-[10px] leading-snug text-rose-200">
-                    Eliminate Crewmates, Sabotage Lights/Reactor &amp; fake tasks!
-                    {fellowImpostors.length > 0 && (
-                      <span className="mt-1 block font-bold text-rose-300">
-                        Partner: {fellowImpostors.map((f) => f.username).join(", ")}
-                      </span>
+            {/* Collapsible Sleek Glass Task Panel (Top-Left) */}
+            {isPlaying && !cctvCamId && (
+              <div className="absolute left-2 top-2 z-10 max-w-[205px] overflow-hidden rounded-2xl border border-white/15 bg-slate-950/75 shadow-xl backdrop-blur-md sm:left-3 sm:top-3 sm:max-w-[245px]">
+                <button
+                  type="button"
+                  onClick={() => setTasksCollapsed((c) => !c)}
+                  className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left font-mono text-[10px] font-black uppercase tracking-wider text-amber-300 hover:bg-white/[0.04]"
+                >
+                  <span className="truncate">
+                    {roomState.myRole === "impostor"
+                      ? "🔪 IMPOSTOR MISSION"
+                      : roomState.myRole === "jester"
+                        ? "🃏 JESTER CHAOS"
+                        : `📋 TASKS (${roomState.myCompletedTaskIds.length}/${roomState.myAssignedTaskIds.length})`}
+                  </span>
+                  <span className="text-slate-400">{tasksCollapsed ? "▸" : "▾"}</span>
+                </button>
+                {!tasksCollapsed && (
+                  <div className="border-t border-white/[0.07] px-3 py-2">
+                    {roomState.myRole === "impostor" ? (
+                      <p className="text-[11px] leading-snug text-rose-200">
+                        Hunt Crewmates, Sabotage via Map [M], and use Vents [V]!
+                        {fellowImpostors.length > 0 && (
+                          <span className="mt-1.5 block rounded-lg bg-rose-500/20 px-2 py-1 font-bold text-rose-200">
+                            Partner: {fellowImpostors.map((f) => f.username).join(", ")}
+                          </span>
+                        )}
+                      </p>
+                    ) : roomState.myRole === "jester" ? (
+                      <p className="text-[11px] leading-snug text-fuchsia-200">
+                        Act suspicious &amp; get voted out in a meeting to steal an instant solo
+                        win!
+                      </p>
+                    ) : (
+                      <ul className="space-y-1 text-[11px]">
+                        {roomState.myAssignedTaskIds.map((tid) => {
+                          const st = TASK_STATIONS.find((x) => x.id === tid);
+                          const done = roomState.myCompletedTaskIds.includes(tid);
+                          return (
+                            <li
+                              key={tid}
+                              className={`flex items-center gap-1.5 truncate font-semibold ${
+                                done ? "text-emerald-400 line-through opacity-65" : "text-slate-100"
+                              }`}
+                            >
+                              <span className={done ? "text-emerald-400" : "text-amber-400"}>
+                                {done ? "✓" : "▸"}
+                              </span>
+                              <span className="truncate">{st?.title ?? tid}</span>
+                            </li>
+                          );
+                        })}
+                      </ul>
                     )}
-                  </p>
-                ) : roomState.myRole === "jester" ? (
-                  <p className="mt-1 text-[10px] leading-snug text-fuchsia-200">
-                    Get yourself voted out in a meeting to steal an instant solo win!
-                  </p>
-                ) : (
-                  <ul className="mt-1 space-y-0.5 text-[10px]">
-                    {roomState.myAssignedTaskIds.map((tid) => {
-                      const st = TASK_STATIONS.find((x) => x.id === tid);
-                      const done = roomState.myCompletedTaskIds.includes(tid);
-                      return (
-                        <li
-                          key={tid}
-                          className={`truncate font-semibold ${
-                            done ? "text-emerald-400 line-through opacity-70" : "text-slate-200"
-                          }`}
-                        >
-                          {done ? "✓" : "•"} {st?.title ?? tid}
-                        </li>
-                      );
-                    })}
-                  </ul>
+                  </div>
                 )}
               </div>
             )}
 
-            {/* Virtual On-Screen Thumb Joystick (Bottom-Left — great on Mobile & Touch!) */}
-            {(inLobby || isPlaying) && (
+            {/* LIVE SECURITY CCTV CAMERA SWITCHER HUD (Directly over live PixiJS feed!) */}
+            {cctvCamId && isPlaying && (
+              <div className="absolute inset-x-3 bottom-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-cyan-400/50 bg-slate-950/85 px-3 py-2.5 shadow-2xl backdrop-blur-md sm:inset-x-5 sm:bottom-4 sm:px-4">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="mr-1 inline-flex items-center gap-1.5 rounded-lg bg-rose-500/20 px-2 py-1 font-mono text-[10px] font-black text-rose-300">
+                    <span className="h-2 w-2 animate-ping rounded-full bg-rose-400" />
+                    LIVE CCTV
+                  </span>
+                  {SECURITY_CAMERAS.map((cam, idx) => (
+                    <button
+                      key={cam.id}
+                      type="button"
+                      onClick={() => setCctvCamId(cam.id)}
+                      className={`cursor-pointer rounded-xl px-2.5 py-1.5 font-mono text-[11px] font-black transition ${
+                        cctvCamId === cam.id
+                          ? "bg-cyan-400 text-slate-950 shadow-lg"
+                          : "border border-slate-700 bg-slate-900 text-slate-300 hover:border-cyan-400/50"
+                      }`}
+                    >
+                      CAM {idx + 1}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={closeCams}
+                  className="cursor-pointer rounded-xl bg-rose-500 px-3.5 py-1.5 font-mono text-xs font-black text-white shadow hover:bg-rose-400"
+                >
+                  ✕ EXIT CAMS [ESC]
+                </button>
+              </div>
+            )}
+
+            {/* Mobile / Tablet Virtual Thumb Joystick (Hidden on Desktop lg+ for crisp unobstructed view!) */}
+            {(inLobby || isPlaying) && !cctvCamId && (
               <div
                 onPointerDown={handleJoyStart}
                 onPointerMove={handleJoyMove}
                 onPointerUp={handleJoyEnd}
                 onPointerCancel={handleJoyEnd}
-                className="absolute bottom-3 left-3 z-20 flex h-24 w-24 touch-none items-center justify-center rounded-full border-2 border-white/20 bg-slate-950/55 backdrop-blur-sm sm:bottom-4 sm:left-4"
+                className="absolute bottom-3 left-3 z-20 flex h-24 w-24 touch-none items-center justify-center rounded-full border-2 border-white/25 bg-slate-950/60 shadow-2xl backdrop-blur-sm sm:bottom-4 sm:left-4 lg:hidden"
               >
                 <div
-                  className="h-10 w-10 rounded-full border-2 border-cyan-300 bg-cyan-400/50 shadow-lg"
+                  className="h-10 w-10 rounded-full border-2 border-cyan-300 bg-cyan-400/60 shadow-lg"
                   style={{ transform: `translate(${joyKnob.x}px, ${joyKnob.y}px)` }}
                 />
               </div>
             )}
 
-            {/* Action Buttons Cluster (Bottom-Right — Tactile Among Us Circular Buttons!) */}
-            {isPlaying && (
+            {/* Pro Tactile Action Buttons Cluster (Bottom-Right) */}
+            {isPlaying && !cctvCamId && (
               <div className="absolute bottom-3 right-3 z-20 flex flex-wrap items-end justify-end gap-2 sm:bottom-4 sm:right-4">
-                {/* Impostor Sabotage Popover + Button */}
+                {/* Impostor Sabotage Popover + Button (Lights / Reactor / O2!) */}
                 {roomState.myRole === "impostor" && (
                   <div className="relative">
                     {sabotageMenuOpen && (
-                      <div className="absolute bottom-full right-0 mb-2 flex w-44 flex-col gap-1.5 rounded-2xl border border-rose-400/50 bg-[#120b1d]/95 p-2 shadow-2xl">
-                        <button
-                          type="button"
-                          disabled={
-                            Boolean(roomState.sabotage) || roomState.sabotageCooldownSec > 0
-                          }
-                          onClick={() => {
-                            sendAction({ action: "sabotage", kind: "lights" });
-                            setSabotageMenuOpen(false);
-                          }}
-                          className="cursor-pointer rounded-xl bg-amber-500/20 px-3 py-2 text-left text-xs font-black text-amber-200 hover:bg-amber-500/35 disabled:opacity-40"
-                        >
-                          ⚡ Cut Lights
-                        </button>
-                        <button
-                          type="button"
-                          disabled={
-                            Boolean(roomState.sabotage) || roomState.sabotageCooldownSec > 0
-                          }
-                          onClick={() => {
-                            sendAction({ action: "sabotage", kind: "reactor" });
-                            setSabotageMenuOpen(false);
-                          }}
-                          className="cursor-pointer rounded-xl bg-rose-500/25 px-3 py-2 text-left text-xs font-black text-rose-200 hover:bg-rose-500/40 disabled:opacity-40"
-                        >
-                          ☢️ Melt Reactor
-                        </button>
+                      <div className="absolute bottom-full right-0 mb-2 flex w-52 flex-col gap-1.5 rounded-2xl border border-rose-400/50 bg-[#120b1d]/95 p-2.5 shadow-2xl backdrop-blur-xl">
+                        <div className="px-1 font-mono text-[9px] font-black uppercase tracking-widest text-rose-300">
+                          TRIGGER SABOTAGE
+                        </div>
+                        {(
+                          [
+                            {
+                              kind: "lights",
+                              label: "⚡ Cut Lights",
+                              sub: "Blinds Crew",
+                              cls: "bg-amber-500/20 text-amber-200 hover:bg-amber-500/35",
+                            },
+                            {
+                              kind: "reactor",
+                              label: "☢️ Melt Reactor",
+                              sub: "42s Countdown",
+                              cls: "bg-rose-500/25 text-rose-200 hover:bg-rose-500/40",
+                            },
+                            {
+                              kind: "o2",
+                              label: "🫁 Cut Oxygen O2",
+                              sub: "45s Countdown",
+                              cls: "bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/35",
+                            },
+                          ] as const
+                        ).map((s) => (
+                          <button
+                            key={s.kind}
+                            type="button"
+                            disabled={
+                              Boolean(roomState.sabotage) || roomState.sabotageCooldownSec > 0
+                            }
+                            onClick={() => {
+                              sendAction({ action: "sabotage", kind: s.kind });
+                              setSabotageMenuOpen(false);
+                            }}
+                            className={`flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-black transition disabled:opacity-40 ${s.cls}`}
+                          >
+                            <span>{s.label}</span>
+                            <span className="text-[9px] opacity-75">{s.sub}</span>
+                          </button>
+                        ))}
                       </div>
                     )}
                     <button
                       type="button"
                       disabled={Boolean(roomState.sabotage) || roomState.sabotageCooldownSec > 0}
                       onClick={() => setSabotageMenuOpen((v) => !v)}
-                      className="flex h-14 w-14 cursor-pointer flex-col items-center justify-center rounded-full border-2 border-amber-400/70 bg-amber-950/80 text-[10px] font-black text-amber-200 shadow-xl transition active:scale-95 disabled:opacity-40 sm:h-16 sm:w-16"
+                      className="flex h-14 w-14 cursor-pointer flex-col items-center justify-center rounded-full border-2 border-amber-400/75 bg-amber-950/85 text-[10px] font-black text-amber-200 shadow-xl backdrop-blur-sm transition hover:scale-105 active:scale-95 disabled:opacity-40 sm:h-16 sm:w-16"
                     >
                       <span className="text-lg">☢️</span>
                       <span>
@@ -796,10 +1026,10 @@ export function ImpostorArena() {
                       type="button"
                       disabled={!canVent}
                       onClick={() => sendAction({ action: "vent" })}
-                      className={`flex h-14 w-14 cursor-pointer flex-col items-center justify-center rounded-full border-2 text-[10px] font-black shadow-xl transition active:scale-95 disabled:opacity-35 sm:h-16 sm:w-16 ${
+                      className={`relative flex h-14 w-14 cursor-pointer flex-col items-center justify-center rounded-full border-2 text-[10px] font-black shadow-xl backdrop-blur-sm transition hover:scale-105 active:scale-95 disabled:opacity-35 sm:h-16 sm:w-16 ${
                         roomState.myInVentId
-                          ? "border-cyan-300 bg-cyan-500 text-slate-950"
-                          : "border-cyan-400/70 bg-cyan-950/80 text-cyan-200"
+                          ? "border-cyan-200 bg-cyan-400 text-slate-950 shadow-cyan-400/40"
+                          : "border-cyan-400/75 bg-cyan-950/85 text-cyan-200"
                       }`}
                     >
                       <span className="text-lg">🕳️</span>
@@ -809,6 +1039,9 @@ export function ImpostorArena() {
                           : roomState.myVentCooldownSec > 0
                             ? `${roomState.myVentCooldownSec}s`
                             : "VENT"}
+                      </span>
+                      <span className="absolute -top-1.5 right-0 hidden rounded bg-slate-950/90 px-1 font-mono text-[8px] text-cyan-300 ring-1 ring-cyan-400/40 sm:block">
+                        V
                       </span>
                     </button>
                   )}
@@ -820,10 +1053,10 @@ export function ImpostorArena() {
                       type="button"
                       disabled={!canKill}
                       onClick={() => sendAction({ action: "kill" })}
-                      className={`flex h-14 w-14 cursor-pointer flex-col items-center justify-center rounded-full border-2 text-[10px] font-black shadow-xl transition active:scale-95 disabled:opacity-35 sm:h-16 sm:w-16 ${
+                      className={`relative flex h-14 w-14 cursor-pointer flex-col items-center justify-center rounded-full border-2 text-[10px] font-black shadow-xl backdrop-blur-sm transition hover:scale-105 active:scale-95 disabled:opacity-35 sm:h-16 sm:w-16 ${
                         canKill
-                          ? "animate-pulse border-rose-300 bg-rose-600 text-white shadow-rose-500/40"
-                          : "border-rose-500/50 bg-rose-950/80 text-rose-300"
+                          ? "animate-pulse border-rose-200 bg-rose-600 text-white shadow-[0_0_25px_rgba(244,63,94,0.6)]"
+                          : "border-rose-500/50 bg-rose-950/85 text-rose-300"
                       }`}
                     >
                       <span className="text-lg">
@@ -836,6 +1069,9 @@ export function ImpostorArena() {
                             ? "SHOOT"
                             : "KILL"}
                       </span>
+                      <span className="absolute -top-1.5 right-0 hidden rounded bg-slate-950/90 px-1 font-mono text-[8px] text-rose-300 ring-1 ring-rose-400/40 sm:block">
+                        Q
+                      </span>
                     </button>
                   )}
 
@@ -845,61 +1081,109 @@ export function ImpostorArena() {
                     type="button"
                     disabled={!canReport}
                     onClick={() => sendAction({ action: "report" })}
-                    className={`flex h-14 w-14 cursor-pointer flex-col items-center justify-center rounded-full border-2 text-[10px] font-black shadow-xl transition active:scale-95 disabled:opacity-30 sm:h-16 sm:w-16 ${
+                    className={`relative flex h-14 w-14 cursor-pointer flex-col items-center justify-center rounded-full border-2 text-[10px] font-black shadow-xl backdrop-blur-sm transition hover:scale-105 active:scale-95 disabled:opacity-30 sm:h-16 sm:w-16 ${
                       canReport
-                        ? "animate-bounce border-orange-300 bg-orange-500 text-slate-950"
-                        : "border-orange-500/50 bg-slate-900/85 text-orange-300"
+                        ? "animate-bounce border-orange-200 bg-orange-500 text-slate-950 shadow-[0_0_24px_rgba(249,115,22,0.55)]"
+                        : "border-orange-500/45 bg-slate-900/85 text-orange-300"
                     }`}
                   >
                     <span className="text-lg">📢</span>
                     <span>REPORT</span>
+                    <span className="absolute -top-1.5 right-0 hidden rounded bg-slate-950/90 px-1 font-mono text-[8px] text-orange-300 ring-1 ring-orange-400/40 sm:block">
+                      R
+                    </span>
                   </button>
                 )}
 
-                {/* Primary Context USE Button (Fix Sabotage / Task / Emergency Button) */}
+                {/* Primary Context USE Button (Fix Sabotage / Task / Security Cams / Admin / Vitals / Emergency!) */}
                 <button
                   type="button"
-                  disabled={!canFixSabotage && !nearbyTask && !canEmergency}
+                  disabled={!canFixSabotage && !nearbyTask && !nearbyUtility && !canEmergency}
                   onClick={() => {
                     if (canFixSabotage && roomState.sabotage) {
                       setActiveSabotageModal(roomState.sabotage.kind);
                     } else if (nearbyTask) {
                       setActiveTaskModal(nearbyTask);
+                    } else if (nearbyUtility) {
+                      handleUtilityOpen(nearbyUtility.id);
                     } else if (canEmergency) {
                       sendAction({ action: "emergency" });
                     }
                   }}
-                  className={`flex h-16 w-16 cursor-pointer flex-col items-center justify-center rounded-full border-2 text-[10px] font-black shadow-2xl transition active:scale-95 disabled:opacity-30 sm:h-[70px] sm:w-[70px] ${
+                  className={`relative flex h-16 w-16 cursor-pointer flex-col items-center justify-center rounded-full border-2 text-[10px] font-black shadow-2xl backdrop-blur-sm transition hover:scale-105 active:scale-95 disabled:opacity-30 sm:h-[72px] sm:w-[72px] ${
                     canFixSabotage
-                      ? "animate-pulse border-rose-300 bg-rose-500 text-white"
+                      ? "animate-pulse border-rose-200 bg-rose-500 text-white shadow-[0_0_26px_rgba(244,63,94,0.6)]"
                       : nearbyTask
-                        ? "border-amber-200 bg-amber-400 text-slate-950 shadow-amber-400/40"
-                        : canEmergency
-                          ? "border-rose-300 bg-rose-600 text-white"
-                          : "border-slate-600 bg-slate-900/85 text-slate-300"
+                        ? "border-amber-200 bg-amber-400 text-slate-950 shadow-[0_0_24px_rgba(251,191,36,0.5)]"
+                        : nearbyUtility
+                          ? "border-cyan-200 bg-cyan-400 text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.5)]"
+                          : canEmergency
+                            ? "border-rose-200 bg-rose-600 text-white shadow-[0_0_24px_rgba(244,63,94,0.5)]"
+                            : "border-slate-600 bg-slate-900/85 text-slate-300"
                   }`}
                 >
                   <span className="text-xl">
-                    {canFixSabotage ? "⚡" : nearbyTask ? "🔧" : canEmergency ? "🚨" : "USE"}
+                    {canFixSabotage
+                      ? "⚡"
+                      : nearbyTask
+                        ? "🔧"
+                        : nearbyUtility?.id === "cams"
+                          ? "📹"
+                          : nearbyUtility?.id === "admin_map"
+                            ? "🗺️"
+                            : nearbyUtility?.id === "vitals"
+                              ? "💓"
+                              : canEmergency
+                                ? "🚨"
+                                : "USE"}
                   </span>
                   <span>
-                    {canFixSabotage ? "FIX" : nearbyTask ? "TASK" : canEmergency ? "MEET" : "USE"}
+                    {canFixSabotage
+                      ? "FIX"
+                      : nearbyTask
+                        ? "TASK"
+                        : nearbyUtility?.id === "cams"
+                          ? "CAMS"
+                          : nearbyUtility?.id === "admin_map"
+                            ? "ADMIN"
+                            : nearbyUtility?.id === "vitals"
+                              ? "VITALS"
+                              : canEmergency
+                                ? "MEET"
+                                : "USE"}
+                  </span>
+                  <span className="absolute -top-1.5 right-0 hidden rounded bg-slate-950/90 px-1 font-mono text-[8px] text-white ring-1 ring-white/30 sm:block">
+                    {canEmergency && !nearbyTask && !canFixSabotage && !nearbyUtility ? "SPC" : "E"}
                   </span>
                 </button>
               </div>
             )}
 
-            {/* ROLE REVEAL SPLASH OVERLAY */}
+            {/* DRAMATIC CINEMATIC ROLE REVEAL SPLASH */}
             {roomState.phase === "role_reveal" && (
-              <div className="absolute inset-0 z-30 flex flex-col items-center justify-center rounded-2xl bg-slate-950/90 p-6 text-center backdrop-blur-md">
-                <div className="text-6xl">{roleInfo.icon}</div>
-                <div className="mt-2 font-mono text-xs font-black uppercase tracking-[0.25em] text-slate-400">
+              <div
+                className="absolute inset-0 z-30 flex flex-col items-center justify-center rounded-2xl bg-slate-950/92 p-6 text-center backdrop-blur-md"
+                style={{
+                  backgroundImage: `radial-gradient(circle at center, ${roleInfo.glowHex}, transparent 60%)`,
+                }}
+              >
+                {/* Styled Crewmate Bean Preview with chosen Hat! */}
+                <div
+                  className="relative mb-3 flex h-20 w-20 items-center justify-center rounded-full border-4 border-slate-950 shadow-2xl"
+                  style={{ backgroundColor: myColorHex }}
+                >
+                  <span className="h-6 w-10 translate-x-1.5 rounded-full border-2 border-slate-950 bg-sky-200 shadow-inner" />
+                  {myHatIcon && myHatIcon !== "🚫" && (
+                    <span className="absolute -top-5 text-3xl drop-shadow-lg">{myHatIcon}</span>
+                  )}
+                </div>
+                <div className="font-mono text-xs font-black uppercase tracking-[0.3em] text-slate-400">
                   YOUR SECRET ROLE
                 </div>
                 <h2
-                  className={`mt-1 text-4xl font-black tracking-tight sm:text-5xl ${
+                  className={`mt-1 text-4xl font-black tracking-tight sm:text-6xl ${
                     roomState.myRole === "impostor"
-                      ? "text-rose-500"
+                      ? "text-rose-500 drop-shadow-[0_0_20px_rgba(244,63,94,0.5)]"
                       : roomState.myRole === "jester"
                         ? "text-fuchsia-400"
                         : roomState.myRole === "sheriff"
@@ -907,12 +1191,12 @@ export function ImpostorArena() {
                           : "text-cyan-300"
                   }`}
                 >
-                  {roleInfo.label}
+                  {roleInfo.icon} {roleInfo.label}
                 </h2>
-                <p className="mt-3 max-w-md text-sm text-slate-200">{roleInfo.desc}</p>
+                <p className="mt-3 max-w-md text-sm font-medium text-slate-200">{roleInfo.desc}</p>
                 {fellowImpostors.length > 0 && (
-                  <div className="mt-3 rounded-xl border border-rose-500/40 bg-rose-950/50 px-4 py-2 text-xs font-black text-rose-200">
-                    Fellow Impostor(s): {fellowImpostors.map((f) => f.username).join(", ")}
+                  <div className="mt-4 rounded-2xl border border-rose-500/45 bg-rose-950/60 px-4 py-2 text-xs font-black text-rose-200">
+                    🔪 Fellow Impostor(s): {fellowImpostors.map((f) => f.username).join(", ")}
                   </div>
                 )}
               </div>
@@ -932,7 +1216,7 @@ export function ImpostorArena() {
                     <span className="h-4 w-7 translate-x-1 rounded-full bg-sky-200" />
                   </div>
                 )}
-                <h2 className="text-2xl font-black text-white sm:text-3xl">
+                <h2 className="text-2xl font-black text-white sm:text-4xl">
                   {roomState.ejection.message}
                 </h2>
                 <p className="mt-2 font-mono text-sm font-bold text-slate-400">
@@ -945,7 +1229,7 @@ export function ImpostorArena() {
             {/* VICTORY / GAME OVER OVERLAY */}
             {roomState.phase === "finished" && roomState.winner && (
               <div className="absolute inset-0 z-30 flex items-center justify-center overflow-y-auto rounded-2xl bg-slate-950/90 p-4 backdrop-blur-md">
-                <div className="w-full max-w-lg space-y-4 rounded-3xl border border-cyan-400/40 bg-[#0d1426] p-5 text-center shadow-2xl sm:p-6">
+                <div className="w-full max-w-lg space-y-4 rounded-3xl border border-cyan-400/45 bg-gradient-to-b from-[#111a33] to-[#0a1021] p-5 text-center shadow-2xl sm:p-6">
                   <div className="text-5xl">
                     {roomState.winner === "jester"
                       ? "🃏"
@@ -973,9 +1257,10 @@ export function ImpostorArena() {
                   </div>
 
                   {/* Full Role Reveal Grid */}
-                  <div className="grid max-h-[210px] grid-cols-2 gap-1.5 overflow-y-auto text-left">
+                  <div className="grid max-h-[220px] grid-cols-2 gap-1.5 overflow-y-auto text-left">
                     {roomState.players.map((p) => {
                       const rm = ROLE_META[p.role ?? "crewmate"];
+                      const hat = BEAN_HAT_MAP.get(p.hat);
                       return (
                         <div
                           key={p.id}
@@ -983,11 +1268,15 @@ export function ImpostorArena() {
                         >
                           <div className="flex min-w-0 items-center gap-2">
                             <span
-                              className="h-4 w-4 shrink-0 rounded-full border border-slate-950"
+                              className="relative flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-slate-950"
                               style={{
                                 backgroundColor: BEAN_COLOR_MAP.get(p.color)?.cssHex ?? "#fff",
                               }}
-                            />
+                            >
+                              {hat && hat.id !== "none" && (
+                                <span className="absolute -top-2 text-[10px]">{hat.icon}</span>
+                              )}
+                            </span>
                             <span className="truncate text-xs font-bold text-white">
                               {p.username}
                             </span>
@@ -1033,47 +1322,103 @@ export function ImpostorArena() {
             )}
           </div>
 
-          {/* LOBBY SIDEBAR (Color Picker, 4–12 Player Roster, NPC Bots & Sidemen Chaos Role Toggles!) */}
+          {/* UPGRADED LOBBY SIDEBAR (Suit + Hat Drip Studio, Chaos Rules, NPC Bots & Crew Manifest!) */}
           {inLobby && (
-            <aside className="space-y-3 rounded-2xl border border-cyan-500/30 bg-[#0b1224] p-4 shadow-xl">
-              {/* Bean Color Picker */}
-              <div>
-                <div className="mb-1.5 text-[11px] font-black uppercase tracking-wider text-slate-300">
-                  🎨 Pick Suit Color
+            <aside className="space-y-3 rounded-2xl border border-cyan-500/30 bg-gradient-to-b from-[#0d162c] to-[#090f20] p-4 shadow-2xl">
+              {/* Live Avatar Preview + Suit Color & Hat Picker */}
+              <div className="space-y-3">
+                <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-slate-900/80 p-3">
+                  <div
+                    className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-slate-950 shadow-lg"
+                    style={{ backgroundColor: myColorHex }}
+                  >
+                    <span className="h-3.5 w-6 translate-x-1 rounded-full bg-sky-200" />
+                    {myHatIcon && myHatIcon !== "🚫" && (
+                      <span className="absolute -top-3.5 text-xl">{myHatIcon}</span>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-black text-white">
+                      {myPlayer?.username ?? user.username}
+                    </div>
+                    <div className="text-[11px] font-bold text-cyan-300">
+                      {BEAN_COLOR_MAP.get(myPlayer?.color ?? "red")?.name} •{" "}
+                      {BEAN_HAT_MAP.get(myPlayer?.hat ?? "none")?.name}
+                    </div>
+                  </div>
                 </div>
-                <div className="grid grid-cols-6 gap-1.5">
-                  {BEAN_COLORS.map((c) => {
-                    const isMine = myPlayer?.color === c.id;
-                    const takenByHuman = roomState.players.some(
-                      (p) => !p.isBot && p.id !== user.id && p.color === c.id,
-                    );
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        disabled={takenByHuman}
-                        title={c.name}
-                        onClick={() =>
-                          void impostorApi
-                            .changeColor(roomState.id, c.id as BeanColorId)
-                            .then((res) => setRoomState(res.state))
-                            .catch((err) =>
-                              setError(err instanceof Error ? err.message : "Color taken"),
-                            )
-                        }
-                        className={`h-8 cursor-pointer rounded-xl border-2 transition disabled:cursor-not-allowed disabled:opacity-25 ${
-                          isMine
-                            ? "scale-105 border-white ring-2 ring-cyan-400"
-                            : "border-slate-950 hover:scale-105"
-                        }`}
-                        style={{ backgroundColor: c.cssHex }}
-                      />
-                    );
-                  })}
+
+                {/* 12 Suit Colors */}
+                <div>
+                  <div className="mb-1.5 text-[10px] font-black uppercase tracking-wider text-slate-400">
+                    🎨 Suit Color
+                  </div>
+                  <div className="grid grid-cols-6 gap-1.5">
+                    {BEAN_COLORS.map((c) => {
+                      const isMine = myPlayer?.color === c.id;
+                      const takenByHuman = roomState.players.some(
+                        (p) => !p.isBot && p.id !== user.id && p.color === c.id,
+                      );
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          disabled={takenByHuman}
+                          title={c.name}
+                          onClick={() =>
+                            void impostorApi
+                              .changeColor(roomState.id, c.id as BeanColorId)
+                              .then((res) => setRoomState(res.state))
+                              .catch((err) =>
+                                setError(err instanceof Error ? err.message : "Color taken"),
+                              )
+                          }
+                          className={`h-7 cursor-pointer rounded-xl border-2 transition disabled:cursor-not-allowed disabled:opacity-25 ${
+                            isMine
+                              ? "scale-105 border-white ring-2 ring-cyan-400"
+                              : "border-slate-950 hover:scale-105"
+                          }`}
+                          style={{ backgroundColor: c.cssHex }}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 12 Cosmetic Hats! */}
+                <div>
+                  <div className="mb-1.5 text-[10px] font-black uppercase tracking-wider text-slate-400">
+                    👑 Cosmetic Hat
+                  </div>
+                  <div className="grid grid-cols-6 gap-1.5">
+                    {BEAN_HATS.map((h) => {
+                      const isMine = (myPlayer?.hat ?? "none") === h.id;
+                      return (
+                        <button
+                          key={h.id}
+                          type="button"
+                          title={h.name}
+                          onClick={() =>
+                            void impostorApi
+                              .changeHat(roomState.id, h.id as BeanHatId)
+                              .then((res) => setRoomState(res.state))
+                              .catch(() => {})
+                          }
+                          className={`flex h-8 cursor-pointer items-center justify-center rounded-xl border text-base transition ${
+                            isMine
+                              ? "scale-105 border-amber-300 bg-amber-400/20 ring-1 ring-amber-300"
+                              : "border-white/10 bg-slate-900 hover:border-white/30"
+                          }`}
+                        >
+                          {h.icon}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
-              {/* Host Rules & NPC Bot Fill Controls */}
+              {/* Host Rules & NPC Bot Controls */}
               {isHost && (
                 <div className="space-y-2.5 border-t border-white/10 pt-3">
                   <div className="flex items-center justify-between text-[11px] font-black uppercase tracking-wider text-amber-300">
@@ -1081,7 +1426,6 @@ export function ImpostorArena() {
                     <span className="font-mono text-slate-400">Host</span>
                   </div>
 
-                  {/* Max Players (4..12) & Impostors (1..3) */}
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div className="rounded-xl bg-slate-900/90 p-2">
                       <div className="text-[10px] font-bold text-slate-400">Max Players</div>
@@ -1126,6 +1470,54 @@ export function ImpostorArena() {
                             }`}
                           >
                             {n}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl bg-slate-900/90 p-2">
+                      <div className="text-[10px] font-bold text-slate-400">Walk Speed</div>
+                      <div className="mt-1 flex gap-1">
+                        {[1, 1.25, 1.5].map((sp) => (
+                          <button
+                            key={sp}
+                            type="button"
+                            onClick={() =>
+                              void impostorApi
+                                .updateSettings(roomState.id, { speedMultiplier: sp })
+                                .then((r) => setRoomState(r.state))
+                            }
+                            className={`flex-1 cursor-pointer rounded-md py-1 font-mono text-[10px] font-black ${
+                              roomState.settings.speedMultiplier === sp
+                                ? "bg-emerald-400 text-slate-950"
+                                : "bg-slate-800 text-slate-300"
+                            }`}
+                          >
+                            {sp}x
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl bg-slate-900/90 p-2">
+                      <div className="text-[10px] font-bold text-slate-400">Kill Cooldown</div>
+                      <div className="mt-1 flex gap-1">
+                        {[15, 20, 30].map((cd) => (
+                          <button
+                            key={cd}
+                            type="button"
+                            onClick={() =>
+                              void impostorApi
+                                .updateSettings(roomState.id, { killCooldownSec: cd })
+                                .then((r) => setRoomState(r.state))
+                            }
+                            className={`flex-1 cursor-pointer rounded-md py-1 font-mono text-[10px] font-black ${
+                              roomState.settings.killCooldownSec === cd
+                                ? "bg-amber-400 text-slate-950"
+                                : "bg-slate-800 text-slate-300"
+                            }`}
+                          >
+                            {cd}s
                           </button>
                         ))}
                       </div>
@@ -1219,28 +1611,34 @@ export function ImpostorArena() {
                 </div>
               )}
 
-              {/* Roster List */}
+              {/* Crew Manifest */}
               <div className="border-t border-white/10 pt-2.5">
-                <div className="mb-1.5 text-[11px] font-black uppercase tracking-wider text-slate-400">
+                <div className="mb-1.5 text-[10px] font-black uppercase tracking-wider text-slate-400">
                   Crew Manifest ({roomState.players.length}/{roomState.settings.maxPlayers})
                 </div>
-                <div className="grid max-h-[180px] grid-cols-2 gap-1.5 overflow-y-auto">
-                  {roomState.players.map((p) => (
-                    <div
-                      key={p.id}
-                      className="flex items-center gap-1.5 rounded-lg bg-slate-900/90 px-2 py-1.5 text-[11px]"
-                    >
-                      <span
-                        className="h-3.5 w-3.5 shrink-0 rounded-full border border-slate-950"
-                        style={{
-                          backgroundColor: BEAN_COLOR_MAP.get(p.color)?.cssHex ?? "#fff",
-                        }}
-                      />
-                      <span className="truncate font-bold text-white">{p.username}</span>
-                      {p.isBot && <span className="ml-auto text-[9px] text-purple-300">BOT</span>}
-                      {p.isHost && <span className="ml-auto text-[10px]">👑</span>}
-                    </div>
-                  ))}
+                <div className="grid max-h-[155px] grid-cols-2 gap-1.5 overflow-y-auto">
+                  {roomState.players.map((p) => {
+                    const hat = BEAN_HAT_MAP.get(p.hat);
+                    return (
+                      <div
+                        key={p.id}
+                        className="flex items-center gap-1.5 rounded-lg bg-slate-900/90 px-2 py-1.5 text-[11px]"
+                      >
+                        <span
+                          className="h-3.5 w-3.5 shrink-0 rounded-full border border-slate-950"
+                          style={{
+                            backgroundColor: BEAN_COLOR_MAP.get(p.color)?.cssHex ?? "#fff",
+                          }}
+                        />
+                        {hat && hat.id !== "none" && (
+                          <span className="text-[10px]">{hat.icon}</span>
+                        )}
+                        <span className="truncate font-bold text-white">{p.username}</span>
+                        {p.isBot && <span className="ml-auto text-[9px] text-purple-300">BOT</span>}
+                        {p.isHost && <span className="ml-auto text-[10px]">👑</span>}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </aside>
@@ -1249,19 +1647,34 @@ export function ImpostorArena() {
 
         {/* Desktop Hotkey Hint Strip */}
         {!liveFull && isPlaying && (
-          <div className="hidden items-center justify-between rounded-xl border border-white/[0.06] bg-slate-950/70 px-4 py-2 text-[11px] text-slate-400 sm:flex">
-            <span>
-              <strong className="text-slate-200">Move:</strong> WASD / Arrows &nbsp;•&nbsp;
-              <strong className="text-amber-300">E:</strong> Task/Fix &nbsp;•&nbsp;
-              <strong className="text-orange-300">R:</strong> Report &nbsp;•&nbsp;
-              <strong className="text-rose-300">Q:</strong> Kill/Shoot &nbsp;•&nbsp;
-              <strong className="text-cyan-300">V:</strong> Vent &nbsp;•&nbsp;
-              <strong className="text-slate-200">Space:</strong> Emergency Button
+          <div className="hidden flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-slate-950/75 px-4 py-2 text-[11px] text-slate-400 sm:flex">
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span>
+                <strong className="text-slate-100">WASD/Arrows</strong> Move
+              </span>
+              <span>
+                <strong className="text-amber-300">E</strong> Task / Cams / Admin / Vitals
+              </span>
+              <span>
+                <strong className="text-cyan-300">M / Tab</strong> 14-Room Map
+              </span>
+              <span>
+                <strong className="text-orange-300">R</strong> Report
+              </span>
+              <span>
+                <strong className="text-rose-300">Q</strong> Kill/Shoot
+              </span>
+              <span>
+                <strong className="text-sky-300">V</strong> Vent
+              </span>
+              <span>
+                <strong className="text-slate-200">Space</strong> Emergency
+              </span>
             </span>
           </div>
         )}
 
-        {/* Interactive Mini-Game Task / Sabotage Fix Modal */}
+        {/* Interactive Mini-Game Task / Sabotage Fix Modal (9 Tasks + 3 Sabotages!) */}
         <ImpostorTaskModal
           task={activeTaskModal}
           sabotageKind={activeSabotageModal}
@@ -1280,6 +1693,14 @@ export function ImpostorArena() {
           }}
         />
 
+        {/* Interactive Ship Utility Modals (Admin Crew Radar, MedBay Vitals ECG, 14-Room Tactical Map!) */}
+        <ImpostorUtilitiesModal
+          mode={activeUtilityModal}
+          state={roomState}
+          onTriggerSabotage={(kind) => sendAction({ action: "sabotage", kind })}
+          onClose={() => setActiveUtilityModal(null)}
+        />
+
         {/* Emergency Meeting & Voting Tablet */}
         {roomState.phase === "meeting" && (
           <ImpostorMeetingModal
@@ -1293,30 +1714,48 @@ export function ImpostorArena() {
   }
 
   // ==========================
-  // RENDER: STREAMLINED HUB (Quick Play with Bots + 12P Lobbies + Leaderboard)
+  // RENDER: STREAMLINED PREMIUM HUB
   // ==========================
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 pb-20 sm:px-6 lg:pb-10">
       <GameNavigatorBar mode="pvp" currentSlug="impostor" />
 
-      {/* Hero Header */}
+      {/* Upgraded Hero Header */}
       <section className="relative overflow-hidden rounded-3xl border border-cyan-500/35 bg-gradient-to-br from-[#1b0e2d] via-[#0d162c] to-[#081d25] p-6 shadow-2xl sm:p-8">
-        <div className="pointer-events-none absolute -right-12 -top-12 h-56 w-56 rounded-full bg-rose-500/20 blur-3xl" />
+        <div className="pointer-events-none absolute -right-12 -top-12 h-60 w-60 rounded-full bg-rose-500/20 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-16 left-1/3 h-48 w-48 rounded-full bg-cyan-500/15 blur-3xl" />
         <div className="relative flex flex-col justify-between gap-4 md:flex-row md:items-center">
           <div className="flex items-start gap-4">
             <GameIcon slug="impostor" className="h-14 w-14 shrink-0 sm:h-16 sm:w-16" />
             <div>
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/40 bg-rose-500/15 px-3 py-0.5 text-[10px] font-black uppercase tracking-widest text-rose-200">
-                🚀 4–12 PLAYERS • PIXIJS REAL-TIME • SMART NPC BOTS
+              <div className="inline-flex flex-wrap items-center gap-1.5 rounded-full border border-rose-400/40 bg-rose-500/15 px-3 py-0.5 text-[10px] font-black uppercase tracking-widest text-rose-200">
+                🚀 4–12 PLAYERS • 14-ROOM STARSHIP • 60FPS PIXIJS
               </div>
-              <h1 className="mt-2 text-2xl font-black tracking-tight text-white sm:text-3xl">
+              <h1 className="mt-2 text-2xl font-black tracking-tight text-white sm:text-4xl">
                 Among Us: Sidemen Chaos Edition
               </h1>
-              <p className="mt-1 max-w-xl text-xs leading-relaxed text-slate-300 sm:text-sm">
-                Walk the Starship Vault in real time with up to 12 friends or fill your lobby with
-                talking Sidemen NPC Bots! Includes Sheriff, Jester, Engineer, Detective, Vents,
-                Lights Out &amp; Reactor Meltdown.
+              <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-slate-300 sm:text-sm">
+                Explore our expanded 14-room Starship Vault at silky 60fps with up to 12 friends or
+                talking Sidemen NPC Bots! Features Live Security CCTV Cams, Admin Radar, MedBay
+                Vitals ECG, 12 Hats, 9 Interactive Tasks &amp; 3 Sabotages.
               </p>
+              <div className="mt-3 flex flex-wrap gap-1.5 text-[10px] font-black">
+                {[
+                  "📹 Live 4-Cam CCTV",
+                  "🗺️ Admin Crew Radar",
+                  "💓 MedBay Vitals",
+                  "👑 12 Cosmetic Hats",
+                  "☄️ Asteroids & Shields",
+                  "🫁 Lights / Reactor / O2",
+                ].map((pill) => (
+                  <span
+                    key={pill}
+                    className="rounded-lg border border-white/10 bg-slate-900/70 px-2.5 py-1 text-cyan-200"
+                  >
+                    {pill}
+                  </span>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -1326,7 +1765,7 @@ export function ImpostorArena() {
               onClick={() => setTab("play")}
               className={`cursor-pointer rounded-xl px-4 py-2 text-xs font-black transition ${
                 tab === "play"
-                  ? "bg-cyan-400 text-slate-950"
+                  ? "bg-cyan-400 text-slate-950 shadow-lg shadow-cyan-400/25"
                   : "border border-slate-700 bg-slate-900 text-slate-300"
               }`}
             >
@@ -1337,7 +1776,7 @@ export function ImpostorArena() {
               onClick={() => setTab("leaderboard")}
               className={`cursor-pointer rounded-xl px-4 py-2 text-xs font-black transition ${
                 tab === "leaderboard"
-                  ? "bg-amber-400 text-slate-950"
+                  ? "bg-amber-400 text-slate-950 shadow-lg shadow-amber-400/25"
                   : "border border-slate-700 bg-slate-900 text-slate-300"
               }`}
             >
@@ -1407,8 +1846,8 @@ export function ImpostorArena() {
               <div className="text-3xl">🔥</div>
               <h2 className="mt-2 text-lg font-black text-white">12P Mega Chaos</h2>
               <p className="mt-1 text-xs text-slate-300">
-                Full 12-bean Starship mayhem with 3 Impostors, 11 NPC Bots &amp; every chaos role
-                enabled!
+                Full 12-bean 14-room Starship mayhem with 3 Impostors, 11 NPC Bots &amp; every chaos
+                role enabled!
               </p>
               <div className="mt-4 inline-flex items-center gap-1 rounded-xl bg-rose-500 px-3.5 py-2 text-xs font-black text-white">
                 Launch 12P Now →
@@ -1424,8 +1863,8 @@ export function ImpostorArena() {
               <div className="text-3xl">👥</div>
               <h2 className="mt-2 text-lg font-black text-white">Host 12P Friend Lobby</h2>
               <p className="mt-1 text-xs text-slate-300">
-                Create a live Cafeteria lobby, share your link for up to 12 friends &amp; fill empty
-                seats with Bots!
+                Pick your Suit &amp; Hat in Cafeteria, share your link for up to 12 friends &amp;
+                fill empty seats with Bots!
               </p>
               <div className="mt-4 inline-flex items-center gap-1 rounded-xl bg-emerald-400 px-3.5 py-2 text-xs font-black text-slate-950">
                 Create Lobby →

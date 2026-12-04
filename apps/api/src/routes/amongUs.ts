@@ -1,5 +1,9 @@
 import { type CasinoDatabase, desc, eq, impostorStats, users } from "@casino/db";
-import { type BeanColorId, projectRoomForPlayer } from "@casino/game-impostor/logic";
+import {
+  type BeanColorId,
+  type BeanHatId,
+  projectRoomForPlayer,
+} from "@casino/game-impostor/logic";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { ImpostorRoomManager } from "../amongUs/manager.js";
@@ -42,6 +46,23 @@ const colorSchema = z.object({
   ]),
 });
 
+const hatSchema = z.object({
+  hat: z.enum([
+    "none",
+    "crown",
+    "cap",
+    "cowboy",
+    "horns",
+    "halo",
+    "tophat",
+    "banana",
+    "sprout",
+    "shades",
+    "chef",
+    "headphones",
+  ]),
+});
+
 const botsSchema = z.object({
   mode: z.enum(["fill", "add", "remove", "clear"]),
 });
@@ -57,12 +78,14 @@ const actionSchema = z.object({
     "emergency",
     "vote",
     "chat",
+    "cams",
   ]),
   taskId: z.string().optional(),
   targetId: z.string().optional(),
   targetVentId: z.string().optional(),
-  kind: z.enum(["lights", "reactor"]).optional(),
+  kind: z.enum(["lights", "reactor", "o2"]).optional(),
   text: z.string().max(180).optional(),
+  active: z.boolean().optional(),
 });
 
 export function registerImpostorRoutes(
@@ -164,6 +187,24 @@ export function registerImpostorRoutes(
       return reply
         .code(400)
         .send({ error: err instanceof Error ? err.message : "Color unavailable" });
+    }
+  });
+
+  app.post("/api/impostor/rooms/:id/hat", async (request, reply) => {
+    const me = await resolveAuthenticatedUser(db, request);
+    if (!me) return reply.code(401).send({ error: "Authentication required" });
+
+    const parsed = hatSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: "Invalid hat" });
+
+    const { id } = request.params as { id: string };
+    try {
+      const state = manager.changeHat(id, me.id, parsed.data.hat as BeanHatId);
+      return reply.send({ state });
+    } catch (err) {
+      return reply
+        .code(400)
+        .send({ error: err instanceof Error ? err.message : "Hat unavailable" });
     }
   });
 

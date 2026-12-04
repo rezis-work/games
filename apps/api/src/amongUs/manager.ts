@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { type CasinoDatabase, eq, impostorStats } from "@casino/db";
 import {
   type BeanColorId,
+  type BeanHatId,
   type ImpostorRoomState,
   type ImpostorSettings,
   type PublicImpostorState,
@@ -21,7 +22,9 @@ import {
   removeOneBot,
   resetToLobby,
   setPlayerColor,
+  setPlayerHat,
   setPlayerVelocity,
+  setPlayerWatchingCams,
   startImpostorMatch,
   tickImpostorRoom,
   triggerMeeting,
@@ -63,7 +66,7 @@ export class ImpostorRoomManager {
     this.lastTickAtMs = Date.now();
     this.tickTimer = setInterval(() => {
       this.tickAll();
-    }, 66); // ~15 Hz smooth authoritative simulation
+    }, 33); // 30 Hz butter-smooth authoritative simulation & multiplayer sync
     this.tickTimer.unref();
   }
 
@@ -226,9 +229,12 @@ export class ImpostorRoomManager {
         );
         break;
       case "sabotage":
-        if (payload.kind === "lights" || payload.kind === "reactor") {
+        if (payload.kind === "lights" || payload.kind === "reactor" || payload.kind === "o2") {
           performSabotage(room, userId, payload.kind);
         }
+        break;
+      case "cams":
+        setPlayerWatchingCams(room, userId, Boolean(payload.active));
         break;
       case "fix_sabotage":
         performFixSabotage(room, userId);
@@ -378,6 +384,14 @@ export class ImpostorRoomManager {
     const room = this.rooms.get(roomId);
     if (!room) throw new Error("Lobby not found");
     setPlayerColor(room, userId, color);
+    this.broadcastRoomState(room);
+    return projectRoomForPlayer(room, userId);
+  }
+
+  changeHat(roomId: string, userId: string, hat: BeanHatId): PublicImpostorState {
+    const room = this.rooms.get(roomId);
+    if (!room) throw new Error("Lobby not found");
+    setPlayerHat(room, userId, hat);
     this.broadcastRoomState(room);
     return projectRoomForPlayer(room, userId);
   }
