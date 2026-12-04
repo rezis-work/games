@@ -226,6 +226,22 @@ export interface BotMemory {
   nextSabotageCheckMs: number;
 }
 
+export interface ImpostorKillEvent {
+  readonly id: string;
+  readonly killerId: string;
+  readonly killerName: string;
+  readonly killerColor: BeanColorId;
+  readonly killerHat: BeanHatId;
+  readonly victimId: string;
+  readonly victimName: string;
+  readonly victimColor: BeanColorId;
+  readonly victimHat: BeanHatId;
+  readonly x: number;
+  readonly y: number;
+  readonly misfire: boolean;
+  readonly atMs: number;
+}
+
 export interface ImpostorPlayerState {
   id: string;
   username: string;
@@ -247,6 +263,7 @@ export interface ImpostorPlayerState {
   ventCooldownMs: number;
   emergenciesLeft: number;
   assignedTaskIds: string[];
+  fakeTaskIds: string[];
   completedTaskIds: string[];
   kills: number;
   connected: boolean;
@@ -275,6 +292,7 @@ export interface ImpostorRoomState {
   createdAtMs: number;
   updatedAtMs: number;
   lastKillFlashAtMs: number;
+  lastKillEvent: ImpostorKillEvent | null;
   statsRecorded: boolean;
 }
 
@@ -312,8 +330,11 @@ export interface PublicImpostorState {
   readonly myVentCooldownSec: number;
   readonly myEmergenciesLeft: number;
   readonly myAssignedTaskIds: readonly string[];
+  readonly myFakeTaskIds: readonly string[];
   readonly myCompletedTaskIds: readonly string[];
   readonly myInVentId: string | null;
+  readonly myDeathEvent: ImpostorKillEvent | null;
+  readonly myLastKillEvent: ImpostorKillEvent | null;
   readonly players: PublicImpostorPlayer[];
   readonly bodies: ReadonlyArray<{
     readonly id: string;
@@ -438,6 +459,7 @@ export function createImpostorRoom(params: {
     ventCooldownMs: 0,
     emergenciesLeft: 1,
     assignedTaskIds: [],
+    fakeTaskIds: [],
     completedTaskIds: [],
     kills: 0,
     connected: true,
@@ -475,6 +497,7 @@ export function createImpostorRoom(params: {
     createdAtMs: now,
     updatedAtMs: now,
     lastKillFlashAtMs: 0,
+    lastKillEvent: null,
     statsRecorded: false,
   };
 }
@@ -531,6 +554,7 @@ export function joinImpostorRoom(
     ventCooldownMs: 0,
     emergenciesLeft: 1,
     assignedTaskIds: [],
+    fakeTaskIds: [],
     completedTaskIds: [],
     kills: 0,
     connected: true,
@@ -620,6 +644,7 @@ export function fillLobbyWithBots(
       ventCooldownMs: 0,
       emergenciesLeft: 1,
       assignedTaskIds: [],
+      fakeTaskIds: [],
       completedTaskIds: [],
       kills: 0,
       connected: true,
@@ -797,6 +822,8 @@ export function startImpostorMatch(
       p.role === "impostor" || p.role === "jester"
         ? []
         : shuffle(allTaskIds, rng).slice(0, room.settings.tasksPerPlayer);
+    p.fakeTaskIds =
+      p.role === "impostor" || p.role === "jester" ? shuffle(allTaskIds, rng).slice(0, 3) : [];
     p.completedTaskIds = [];
     if (p.isBot) {
       p.bot = createBotMemory(nowMs + 3500);
@@ -813,6 +840,7 @@ export function startImpostorMatch(
   room.ejection = null;
   room.winner = null;
   room.winReason = null;
+  room.lastKillEvent = null;
   room.roundNumber += 1;
   room.statsRecorded = false;
   room.chat = [
@@ -846,6 +874,7 @@ export function resetToLobby(room: ImpostorRoomState, nowMs = Date.now()): void 
     p.killCooldownMs = 0;
     p.ventCooldownMs = 0;
     p.assignedTaskIds = [];
+    p.fakeTaskIds = [];
     p.completedTaskIds = [];
     p.kills = 0;
   });
@@ -857,6 +886,7 @@ export function resetToLobby(room: ImpostorRoomState, nowMs = Date.now()): void 
   room.ejection = null;
   room.winner = null;
   room.winReason = null;
+  room.lastKillEvent = null;
   room.statsRecorded = false;
   room.updatedAtMs = nowMs;
 }
@@ -1050,6 +1080,21 @@ export function performKillAction(
   }
 
   room.lastKillFlashAtMs = nowMs;
+  room.lastKillEvent = {
+    id: `kill_${nowMs.toString(36)}_${victim.id.slice(0, 6)}`,
+    killerId: actor.id,
+    killerName: actor.username,
+    killerColor: actor.color,
+    killerHat: actor.hat,
+    victimId: victim.id,
+    victimName: victim.username,
+    victimColor: victim.color,
+    victimHat: victim.hat,
+    x: victim.x,
+    y: victim.y,
+    misfire,
+    atMs: nowMs,
+  };
   room.updatedAtMs = nowMs;
   checkWinConditions(room, nowMs);
   return { victimId: victim.id, misfire };
@@ -1846,8 +1891,21 @@ export function projectRoomForPlayer(
     myVentCooldownSec: Math.ceil(viewer.ventCooldownMs / 1000),
     myEmergenciesLeft: viewer.emergenciesLeft,
     myAssignedTaskIds: viewer.assignedTaskIds,
+    myFakeTaskIds: viewer.fakeTaskIds,
     myCompletedTaskIds: viewer.completedTaskIds,
     myInVentId: viewer.inVentId,
+    myDeathEvent:
+      room.lastKillEvent &&
+      room.lastKillEvent.victimId === viewer.id &&
+      nowMs - room.lastKillEvent.atMs <= 3_500
+        ? room.lastKillEvent
+        : null,
+    myLastKillEvent:
+      room.lastKillEvent &&
+      room.lastKillEvent.killerId === viewer.id &&
+      nowMs - room.lastKillEvent.atMs <= 3_000
+        ? room.lastKillEvent
+        : null,
     players: visiblePlayers,
     bodies: room.bodies.map((b) => ({
       id: b.id,

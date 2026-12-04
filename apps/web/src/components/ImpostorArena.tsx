@@ -311,7 +311,7 @@ export function ImpostorArena() {
     );
   }, [roomState, myPlayer]);
 
-  const canKill = useMemo(() => {
+  const killTarget = useMemo(() => {
     if (
       !roomState ||
       !myPlayer ||
@@ -320,18 +320,24 @@ export function ImpostorArena() {
       roomState.phase !== "playing" ||
       roomState.myKillCooldownSec > 0
     ) {
-      return false;
+      return null;
     }
-    if (roomState.myRole !== "impostor" && roomState.myRole !== "sheriff") return false;
-    return roomState.players.some(
-      (p) =>
-        p.alive &&
-        p.id !== myPlayer.id &&
-        !p.inVentId &&
-        !(roomState.myRole === "impostor" && p.role === "impostor") &&
-        Math.hypot(p.x - myPlayer.x, p.y - myPlayer.y) <= KILL_RANGE,
-    );
+    if (roomState.myRole !== "impostor" && roomState.myRole !== "sheriff") return null;
+    let best: (typeof roomState.players)[number] | null = null;
+    let bestD = KILL_RANGE;
+    for (const p of roomState.players) {
+      if (!p.alive || p.id === myPlayer.id || p.inVentId) continue;
+      if (roomState.myRole === "impostor" && p.role === "impostor") continue;
+      const d = Math.hypot(p.x - myPlayer.x, p.y - myPlayer.y);
+      if (d <= bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+    return best;
   }, [roomState, myPlayer]);
+
+  const canKill = Boolean(killTarget);
 
   const canVent = useMemo(() => {
     if (!roomState || !myPlayer || !roomState.myAlive || roomState.phase !== "playing")
@@ -842,7 +848,62 @@ export function ImpostorArena() {
               }}
               onEmergencyClick={() => sendAction({ action: "emergency" })}
               onUtilityClick={handleUtilityOpen}
+              onKillClick={(targetId) => sendAction({ action: "kill", targetId })}
             />
+
+            {/* Floating Killer Confirmation Banner (when YOU land a kill / Sheriff shot!) */}
+            {isPlaying && roomState.myLastKillEvent && !roomState.myLastKillEvent.misfire && (
+              <div className="pointer-events-none absolute left-1/2 top-11 z-20 -translate-x-1/2 rounded-2xl border border-rose-400/70 bg-gradient-to-r from-rose-950/95 via-rose-900/90 to-slate-950/95 px-4 py-2 text-center shadow-[0_0_30px_rgba(244,63,94,0.55)] backdrop-blur-md">
+                <div className="font-mono text-xs font-black uppercase tracking-wider text-rose-200">
+                  {roomState.myRole === "sheriff"
+                    ? `⭐ SHERIFF BULLSEYE! ELIMINATED ${roomState.myLastKillEvent.victimName}!`
+                    : `🔪 ELIMINATED ${roomState.myLastKillEvent.victimName}!`}
+                </div>
+              </div>
+            )}
+
+            {/* DRAMATIC VICTIM KILL CUTSCENE OVERLAY (when YOU get killed or Sheriff misfires!) */}
+            {isPlaying && roomState.myDeathEvent && (
+              <div className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center rounded-2xl bg-[radial-gradient(circle_at_center,rgba(153,27,27,0.88),rgba(2,6,23,0.96))] p-6 text-center backdrop-blur-sm">
+                <div className="flex items-center justify-center gap-6">
+                  {/* Killer Bean */}
+                  <div
+                    className="relative flex h-16 w-16 items-center justify-center rounded-full border-4 border-rose-300 shadow-[0_0_35px_rgba(244,63,94,0.8)]"
+                    style={{
+                      backgroundColor:
+                        BEAN_COLOR_MAP.get(roomState.myDeathEvent.killerColor)?.cssHex ?? "#ef4444",
+                    }}
+                  >
+                    <span className="h-5 w-8 translate-x-1 rounded-full border-2 border-slate-950 bg-sky-200" />
+                    {BEAN_HAT_MAP.get(roomState.myDeathEvent.killerHat)?.id !== "none" && (
+                      <span className="absolute -top-4 text-2xl">
+                        {BEAN_HAT_MAP.get(roomState.myDeathEvent.killerHat)?.icon}
+                      </span>
+                    )}
+                  </div>
+                  <div className="animate-ping text-4xl">
+                    {roomState.myDeathEvent.misfire ? "💥" : "🔪"}
+                  </div>
+                  {/* Victim Bean */}
+                  <div
+                    className="relative flex h-16 w-16 items-center justify-center rounded-full border-4 border-slate-950 opacity-75"
+                    style={{ backgroundColor: myColorHex }}
+                  >
+                    <span className="text-2xl">☠️</span>
+                  </div>
+                </div>
+                <h2 className="mt-5 font-mono text-2xl font-black uppercase tracking-wider text-rose-400 drop-shadow-[0_0_20px_rgba(244,63,94,0.75)] sm:text-4xl">
+                  {roomState.myDeathEvent.misfire
+                    ? "SHERIFF MISFIRE!"
+                    : `${roomState.myDeathEvent.killerName} KILLED YOU!`}
+                </h2>
+                <p className="mt-2 text-xs font-bold text-slate-200 sm:text-sm">
+                  {roomState.myDeathEvent.misfire
+                    ? "You shot an innocent Crewmate! You are now a Ghost."
+                    : "👻 You are now a Ghost — fly through walls & finish tasks to help Crew win!"}
+                </p>
+              </div>
+            )}
 
             {/* Collapsible Sleek Glass Task Panel (Top-Left) */}
             {isPlaying && !cctvCamId && (
@@ -864,14 +925,33 @@ export function ImpostorArena() {
                 {!tasksCollapsed && (
                   <div className="border-t border-white/[0.07] px-3 py-2">
                     {roomState.myRole === "impostor" ? (
-                      <p className="text-[11px] leading-snug text-rose-200">
-                        Hunt Crewmates, Sabotage via Map [M], and use Vents [V]!
+                      <div className="space-y-1.5 text-[11px]">
+                        <p className="leading-snug text-rose-200">
+                          Hunt Crewmates [Q], Sabotage [M], &amp; Vent [V]!
+                        </p>
                         {fellowImpostors.length > 0 && (
-                          <span className="mt-1.5 block rounded-lg bg-rose-500/20 px-2 py-1 font-bold text-rose-200">
+                          <div className="rounded-lg bg-rose-500/20 px-2 py-1 font-bold text-rose-200">
                             Partner: {fellowImpostors.map((f) => f.username).join(", ")}
-                          </span>
+                          </div>
                         )}
-                      </p>
+                        {roomState.myFakeTaskIds.length > 0 && (
+                          <div className="border-t border-white/10 pt-1.5">
+                            <div className="font-mono text-[9px] font-black uppercase tracking-wider text-amber-300/90">
+                              🎭 FAKE TASKS (BLEND IN)
+                            </div>
+                            <ul className="mt-1 space-y-0.5 text-[10px] text-amber-100/80">
+                              {roomState.myFakeTaskIds.map((tid) => {
+                                const st = TASK_STATIONS.find((x) => x.id === tid);
+                                return (
+                                  <li key={tid} className="truncate">
+                                    • {st?.title ?? tid}
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
                     ) : roomState.myRole === "jester" ? (
                       <p className="text-[11px] leading-snug text-fuchsia-200">
                         Act suspicious &amp; get voted out in a meeting to steal an instant solo
@@ -1046,33 +1126,47 @@ export function ImpostorArena() {
                     </button>
                   )}
 
-                {/* Kill / Sheriff Shoot Button */}
+                {/* Kill / Sheriff Shoot Button + Live Target Lock Indicator */}
                 {(roomState.myRole === "impostor" || roomState.myRole === "sheriff") &&
                   roomState.myAlive && (
-                    <button
-                      type="button"
-                      disabled={!canKill}
-                      onClick={() => sendAction({ action: "kill" })}
-                      className={`relative flex h-14 w-14 cursor-pointer flex-col items-center justify-center rounded-full border-2 text-[10px] font-black shadow-xl backdrop-blur-sm transition hover:scale-105 active:scale-95 disabled:opacity-35 sm:h-16 sm:w-16 ${
-                        canKill
-                          ? "animate-pulse border-rose-200 bg-rose-600 text-white shadow-[0_0_25px_rgba(244,63,94,0.6)]"
-                          : "border-rose-500/50 bg-rose-950/85 text-rose-300"
-                      }`}
-                    >
-                      <span className="text-lg">
-                        {roomState.myRole === "sheriff" ? "⭐" : "🔪"}
-                      </span>
-                      <span>
-                        {roomState.myKillCooldownSec > 0
-                          ? `${roomState.myKillCooldownSec}s`
-                          : roomState.myRole === "sheriff"
-                            ? "SHOOT"
-                            : "KILL"}
-                      </span>
-                      <span className="absolute -top-1.5 right-0 hidden rounded bg-slate-950/90 px-1 font-mono text-[8px] text-rose-300 ring-1 ring-rose-400/40 sm:block">
-                        Q
-                      </span>
-                    </button>
+                    <div className="relative flex flex-col items-center">
+                      {killTarget && (
+                        <div className="pointer-events-none absolute -top-9 whitespace-nowrap rounded-full border border-rose-400/70 bg-slate-950/90 px-2.5 py-0.5 font-mono text-[10px] font-black text-rose-200 shadow-lg backdrop-blur-sm">
+                          <span
+                            className="mr-1.5 inline-block h-2 w-2 rounded-full"
+                            style={{
+                              backgroundColor:
+                                BEAN_COLOR_MAP.get(killTarget.color)?.cssHex ?? "#ef4444",
+                            }}
+                          />
+                          🎯 {killTarget.username}
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        disabled={!canKill}
+                        onClick={() => sendAction({ action: "kill", targetId: killTarget?.id })}
+                        className={`relative flex h-14 w-14 cursor-pointer flex-col items-center justify-center rounded-full border-2 text-[10px] font-black shadow-xl backdrop-blur-sm transition hover:scale-105 active:scale-95 disabled:opacity-35 sm:h-16 sm:w-16 ${
+                          canKill
+                            ? "animate-pulse border-rose-200 bg-rose-600 text-white shadow-[0_0_28px_rgba(244,63,94,0.7)]"
+                            : "border-rose-500/50 bg-rose-950/85 text-rose-300"
+                        }`}
+                      >
+                        <span className="text-lg">
+                          {roomState.myRole === "sheriff" ? "⭐" : "🔪"}
+                        </span>
+                        <span>
+                          {roomState.myKillCooldownSec > 0
+                            ? `${roomState.myKillCooldownSec}s`
+                            : roomState.myRole === "sheriff"
+                              ? "SHOOT"
+                              : "KILL"}
+                        </span>
+                        <span className="absolute -top-1.5 right-0 hidden rounded bg-slate-950/90 px-1 font-mono text-[8px] text-rose-300 ring-1 ring-rose-400/40 sm:block">
+                          Q
+                        </span>
+                      </button>
+                    </div>
                   )}
 
                 {/* Report Body Button */}
@@ -1678,6 +1772,9 @@ export function ImpostorArena() {
         <ImpostorTaskModal
           task={activeTaskModal}
           sabotageKind={activeSabotageModal}
+          playerColorHex={myColorHex}
+          playerName={myPlayer?.username ?? user.username}
+          muted={muted}
           onClose={() => {
             setActiveTaskModal(null);
             setActiveSabotageModal(null);
@@ -1685,9 +1782,12 @@ export function ImpostorArena() {
           onComplete={() => {
             if (activeSabotageModal) {
               sendAction({ action: "fix_sabotage" });
+              showNotice("✓ Sabotage fixed! Starship systems restored.");
               setActiveSabotageModal(null);
             } else if (activeTaskModal) {
+              const titleDone = activeTaskModal.title;
               sendAction({ action: "complete_task", taskId: activeTaskModal.id });
+              showNotice(`✓ Task completed: ${titleDone}`);
               setActiveTaskModal(null);
             }
           }}

@@ -18,6 +18,7 @@ interface ImpostorCanvasProps {
   onSabotageFixClick: () => void;
   onEmergencyClick: () => void;
   onUtilityClick: (utilityId: "cams" | "admin_map" | "vitals") => void;
+  onKillClick: (targetId: string) => void;
 }
 
 export function ImpostorCanvas({
@@ -31,6 +32,7 @@ export function ImpostorCanvas({
   onSabotageFixClick,
   onEmergencyClick,
   onUtilityClick,
+  onKillClick,
 }: ImpostorCanvasProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<ImpostorRendererHandle | null>(null);
@@ -41,6 +43,7 @@ export function ImpostorCanvas({
     onSabotageFixClick,
     onEmergencyClick,
     onUtilityClick,
+    onKillClick,
   });
   const latestRef = useRef({ state, muted, cctvCamId });
 
@@ -51,6 +54,7 @@ export function ImpostorCanvas({
     onSabotageFixClick,
     onEmergencyClick,
     onUtilityClick,
+    onKillClick,
   };
   latestRef.current = { state, muted, cctvCamId };
 
@@ -67,6 +71,7 @@ export function ImpostorCanvas({
       onSabotageFixClick: () => callbacksRef.current.onSabotageFixClick(),
       onEmergencyClick: () => callbacksRef.current.onEmergencyClick(),
       onUtilityClick: (uid) => callbacksRef.current.onUtilityClick(uid),
+      onKillClick: (targetId) => callbacksRef.current.onKillClick(targetId),
     }).then((handle) => {
       if (controller.signal.aborted) {
         handle.destroy();

@@ -35,6 +35,7 @@ export interface ImpostorRendererOptions {
   readonly onSabotageFixClick?: () => void;
   readonly onEmergencyClick?: () => void;
   readonly onUtilityClick?: (utilityId: "cams" | "admin_map" | "vitals") => void;
+  readonly onKillClick?: (targetId: string) => void;
   readonly signal?: AbortSignal;
 }
 
@@ -286,6 +287,10 @@ export async function mountImpostorRenderer(
   let prevInVentId: string | null = null;
   let prevWinner: string | null = null;
   let prevOverlayKey = "";
+  let prevKillEventId = "";
+  let screenShakeSec = 0;
+  let killFlashAlpha = 0;
+  let killSlashFx: { x: number; y: number; life: number; maxLife: number } | null = null;
 
   const entities = new Map<string, SmoothedEntity>();
   const dustPuffs: DustPuff[] = [];
@@ -297,6 +302,7 @@ export async function mountImpostorRenderer(
   const beaconG = new Graphics(); // Pulsing beacons & pointers (0 GC!)
   const bodiesLayer = new Container();
   const playersLayer = new Container();
+  const slashFxG = new Graphics(); // Visceral kill slash arc VFX
   const worldOverlayLayer = new Container(); // Clickable hitboxes/vent pills (rebuilt only on change!)
 
   const hudLayer = new Container();
@@ -323,6 +329,7 @@ export async function mountImpostorRenderer(
     beaconG,
     bodiesLayer,
     playersLayer,
+    slashFxG,
     worldOverlayLayer,
   );
   hudLayer.addChild(lightingG, alarmG, minimapG, roomBannerText);
@@ -873,7 +880,22 @@ export async function mountImpostorRenderer(
       }
     }
 
-    // Kill target ring for Impostor / Sheriff
+    // Impostor / Jester fake-task beacons (subtle amber ring so Impostors can blend in & fake tasks!)
+    if (state.myFakeTaskIds.length > 0 && state.phase === "playing") {
+      for (const tid of state.myFakeTaskIds) {
+        const st = TASK_STATIONS.find((t) => t.id === tid);
+        if (!st) continue;
+        beaconG.circle(st.x, st.y, 20 + pulse * 3).stroke({
+          color: 0xfb923c,
+          width: 1.6,
+          alpha: 0.42,
+        });
+      }
+    }
+
+    // Kill target tactical crosshair lock-on reticle for Impostor / Sheriff!
+    let lockedKillTargetId: string | null = null;
+    let lockedKillPos: { x: number; y: number } | null = null;
     if (
       state.phase === "playing" &&
       state.myAlive &&
@@ -898,9 +920,27 @@ export async function mountImpostorRenderer(
       if (nearestTarget) {
         const ent = entities.get(nearestTarget.id);
         if (ent) {
+          lockedKillTargetId = nearestTarget.id;
+          lockedKillPos = { x: ent.x, y: ent.y };
+          const ringColor = state.myRole === "sheriff" ? 0xfbbf24 : 0xef4444;
+          const r = 30 + pulse * 4;
+          // Subtle sightline from killer to target
           beaconG
-            .circle(ent.x, ent.y, 29 + pulse * 3)
-            .stroke({ color: 0xef4444, width: 3.2, alpha: 0.92 });
+            .moveTo(meX, meY)
+            .lineTo(ent.x, ent.y)
+            .stroke({ color: ringColor, width: 1.6, alpha: 0.3 });
+          // Glowing lock-on ring + 4 rotating tactical crosshair ticks
+          beaconG
+            .circle(ent.x, ent.y, r)
+            .fill({ color: ringColor, alpha: 0.1 })
+            .stroke({ color: ringColor, width: 3.4, alpha: 0.95 });
+          for (let i = 0; i < 4; i++) {
+            const ang = elapsedSec * 2.4 + (i * Math.PI) / 2;
+            beaconG
+              .moveTo(ent.x + Math.cos(ang) * (r - 6), ent.y + Math.sin(ang) * (r - 6))
+              .lineTo(ent.x + Math.cos(ang) * (r + 9), ent.y + Math.sin(ang) * (r + 9))
+              .stroke({ color: 0xffffff, width: 2.4, alpha: 0.9 });
+          }
         }
       }
     }
@@ -932,11 +972,24 @@ export async function mountImpostorRenderer(
     }
 
     // Only rebuild clickable Pixi interactive sprites when nearby set or vent changes (ZERO per-frame GC!)
-    const overlayKey = `${state.myInVentId ?? ""}|${nearbyTaskIds.join(",")}|${nearbyUtilityIds.join(",")}|${nearSabotage ? state.sabotage?.kind : ""}|${nearEmergency ? "1" : "0"}`;
+    const killKey = lockedKillTargetId
+      ? `${lockedKillTargetId}:${Math.round((lockedKillPos?.x ?? 0) / 14)},${Math.round((lockedKillPos?.y ?? 0) / 14)}`
+      : "";
+    const overlayKey = `${state.myInVentId ?? ""}|${nearbyTaskIds.join(",")}|${nearbyUtilityIds.join(",")}|${nearSabotage ? state.sabotage?.kind : ""}|${nearEmergency ? "1" : "0"}|${killKey}`;
     if (overlayKey === prevOverlayKey) return;
     prevOverlayKey = overlayKey;
 
     for (const c of worldOverlayLayer.removeChildren()) c.destroy({ children: true });
+
+    if (lockedKillTargetId && lockedKillPos) {
+      const targetId = lockedKillTargetId;
+      const hit = new Graphics();
+      hit.circle(lockedKillPos.x, lockedKillPos.y, 34).fill({ color: 0xef4444, alpha: 0.001 });
+      hit.eventMode = "static";
+      hit.cursor = "crosshair";
+      hit.on("pointertap", () => options.onKillClick?.(targetId));
+      worldOverlayLayer.addChild(hit);
+    }
 
     for (const tid of nearbyTaskIds) {
       const st = TASK_STATIONS.find((t) => t.id === tid);
@@ -1058,7 +1111,7 @@ export async function mountImpostorRenderer(
         .stroke({ color: 0x020617, width: isLightsOut ? 36 : 28, alpha: isLightsOut ? 0.6 : 0.24 });
     }
 
-    // 2. Reactor / O2 pulsing red alarm border
+    // 2. Reactor / O2 pulsing red alarm border + crimson Kill impact vignette
     alarmG.clear();
     if (
       state.phase === "playing" &&
@@ -1070,6 +1123,12 @@ export async function mountImpostorRenderer(
         width: 16,
         alpha: pulse,
       });
+    }
+    if (killFlashAlpha > 0.01) {
+      alarmG
+        .rect(0, 0, w, h)
+        .fill({ color: 0x991b1b, alpha: killFlashAlpha * 0.28 })
+        .stroke({ color: 0xef4444, width: 26, alpha: killFlashAlpha * 0.85 });
     }
 
     // 3. Room Name Banner top-center
@@ -1300,9 +1359,39 @@ export async function mountImpostorRenderer(
       camY += (targetCamY - camY) * camBlend;
     }
 
+    // Update & render visceral kill slash arc VFX
+    slashFxG.clear();
+    if (killSlashFx) {
+      killSlashFx.life -= dt;
+      if (killSlashFx.life <= 0) {
+        killSlashFx = null;
+      } else {
+        const p = 1 - killSlashFx.life / killSlashFx.maxLife;
+        const alpha = Math.max(0, 1 - p);
+        const span = 22 + p * 54;
+        slashFxG
+          .moveTo(killSlashFx.x - span, killSlashFx.y - span * 0.8)
+          .lineTo(killSlashFx.x + span, killSlashFx.y + span * 0.8)
+          .stroke({ color: 0xef4444, width: 14 * alpha + 2, alpha: alpha * 0.9 });
+        slashFxG
+          .moveTo(killSlashFx.x - span * 0.9, killSlashFx.y - span * 0.7)
+          .lineTo(killSlashFx.x + span * 0.9, killSlashFx.y + span * 0.7)
+          .stroke({ color: 0xffffff, width: 5 * alpha + 1, alpha });
+        slashFxG
+          .circle(killSlashFx.x, killSlashFx.y, 18 + p * 46)
+          .stroke({ color: 0xf87171, width: 3 * alpha, alpha: alpha * 0.7 });
+      }
+    }
+
+    if (screenShakeSec > 0) screenShakeSec = Math.max(0, screenShakeSec - dt);
+    if (killFlashAlpha > 0) killFlashAlpha = Math.max(0, killFlashAlpha - dt * 2.2);
+
+    const shakeX = screenShakeSec > 0 ? (Math.random() - 0.5) * 18 * (screenShakeSec / 0.24) : 0;
+    const shakeY = screenShakeSec > 0 ? (Math.random() - 0.5) * 18 * (screenShakeSec / 0.24) : 0;
+
     const zoom = w < 640 ? 0.78 : activeCctvCamId ? 0.92 : 1.0;
     worldContainer.scale.set(zoom);
-    worldContainer.position.set(w / 2 - camX * zoom, h / 2 - camY * zoom);
+    worldContainer.position.set(w / 2 - camX * zoom + shakeX, h / 2 - camY * zoom + shakeY);
 
     renderAnimatedMapProps(state);
     renderDynamicBeaconsAndClickables(state, meX, meY);
@@ -1332,7 +1421,49 @@ export async function mountImpostorRenderer(
         sound.boom();
       } else if (nextState.myCompletedTaskIds.length > prevCompletedCount) {
         sound.gem(nextState.myCompletedTaskIds.length);
+        stage.particles.burst({
+          x: stage.width / 2,
+          y: stage.height / 2,
+          count: 34,
+          colors: [0xfacc15, 0x34d399, 0x38bdf8, 0xffffff],
+          speedMin: 80,
+          speedMax: 240,
+        });
+      } else if (nextState.myLastKillEvent && nextState.myLastKillEvent.id !== prevKillEventId) {
+        prevKillEventId = nextState.myLastKillEvent.id;
+        sound.boom();
+        screenShakeSec = 0.24;
+        killFlashAlpha = 1;
+        killSlashFx = {
+          x: nextState.myLastKillEvent.x,
+          y: nextState.myLastKillEvent.y,
+          life: 0.45,
+          maxLife: 0.45,
+        };
+        stage.particles.burst({
+          x: stage.width / 2,
+          y: stage.height / 2,
+          count: 38,
+          colors: [0xef4444, 0xdc2626, 0xfca5a5, 0xffffff],
+          speedMin: 110,
+          speedMax: 320,
+        });
+      } else if (nextState.myDeathEvent && nextState.myDeathEvent.id !== prevKillEventId) {
+        prevKillEventId = nextState.myDeathEvent.id;
+        sound.boom();
+        screenShakeSec = 0.3;
+        killFlashAlpha = 1;
+        killSlashFx = {
+          x: nextState.myDeathEvent.x,
+          y: nextState.myDeathEvent.y,
+          life: 0.5,
+          maxLife: 0.5,
+        };
       } else if (nextState.bodies.length > prevBodiesCount) {
+        const newestBody = nextState.bodies[nextState.bodies.length - 1];
+        if (newestBody) {
+          killSlashFx = { x: newestBody.x, y: newestBody.y, life: 0.4, maxLife: 0.4 };
+        }
         sound.checkerHit();
       } else if (nextState.myInVentId !== prevInVentId) {
         sound.woodClack(0.8);
