@@ -5,6 +5,13 @@ import type {
   BackgammonWinType,
 } from "@casino/game-backgammon/logic";
 import type {
+  BilliardsAction,
+  BilliardsBotProfile,
+  BilliardsGameState,
+  BilliardsSeat,
+} from "@casino/game-billiards/logic";
+import type { BilliardsVariant } from "@casino/game-billiards/physics";
+import type {
   BuraAction,
   BuraBotProfile,
   BuraPlayerView,
@@ -624,7 +631,7 @@ export const durakApi = {
 
 export interface MatchChatMessage {
   readonly id: string;
-  readonly gameSlug: "backgammon" | "bura" | "chess" | "domino" | "durak" | "joker";
+  readonly gameSlug: "backgammon" | "billiards" | "bura" | "chess" | "domino" | "durak" | "joker";
   readonly matchId: string;
   readonly senderUserId: string;
   readonly senderUsername: string;
@@ -633,10 +640,12 @@ export interface MatchChatMessage {
 }
 
 export const matchChatApi = {
-  list: (game: "backgammon" | "bura" | "chess" | "domino" | "durak" | "joker", matchId: string) =>
-    apiFetch<{ messages: MatchChatMessage[] }>(`/api/matches/${game}/${matchId}/chat`),
+  list: (
+    game: "backgammon" | "billiards" | "bura" | "chess" | "domino" | "durak" | "joker",
+    matchId: string,
+  ) => apiFetch<{ messages: MatchChatMessage[] }>(`/api/matches/${game}/${matchId}/chat`),
   send: (
-    game: "backgammon" | "bura" | "chess" | "domino" | "durak" | "joker",
+    game: "backgammon" | "billiards" | "bura" | "chess" | "domino" | "durak" | "joker",
     matchId: string,
     body: string,
   ) =>
@@ -1449,4 +1458,122 @@ export const impostorApi = {
     }),
   leaderboard: () =>
     apiFetch<{ leaderboard: ImpostorLeaderboardEntry[] }>("/api/impostor/leaderboard"),
+};
+
+export interface BilliardsMatchSeatInfo {
+  readonly userId: string;
+  readonly username: string;
+  readonly elo: number;
+  readonly online: boolean;
+  readonly ready: boolean;
+  readonly rematch: boolean;
+  readonly score: number;
+}
+
+export interface BilliardsMatchView {
+  readonly id: string;
+  readonly status:
+    | "pending_invite"
+    | "negotiating"
+    | "playing"
+    | "game_over"
+    | "finished"
+    | "declined";
+  readonly variant: BilliardsVariant;
+  readonly isBotMatch: boolean;
+  readonly botProfile: BilliardsBotProfile | null;
+  readonly wager: MinorUnits;
+  readonly proposedByUserId: string;
+  readonly p1: BilliardsMatchSeatInfo;
+  readonly p2: BilliardsMatchSeatInfo;
+  readonly gamesPlayed: number;
+  readonly state: BilliardsGameState | null;
+  readonly mySeat: BilliardsSeat | null;
+  readonly winnerUserId: string | null;
+  readonly winReason: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly finishedAt: string | null;
+}
+
+export interface BilliardsLeaderboardEntry {
+  readonly rank: number;
+  readonly userId: string;
+  readonly username: string;
+  readonly elo: number;
+  readonly wins: number;
+  readonly losses: number;
+  readonly gamesPlayed: number;
+  readonly ballsPotted: number;
+  readonly winRate: number;
+  readonly winStreak: number;
+  readonly bestStreak: number;
+  readonly netProfit: MinorUnits;
+  readonly totalWagered: MinorUnits;
+  readonly online: boolean;
+}
+
+export const billiardsApi = {
+  listMatches: () => apiFetch<{ matches: BilliardsMatchView[] }>("/api/billiards/matches"),
+  getMatch: (id: string) => apiFetch<{ match: BilliardsMatchView }>(`/api/billiards/matches/${id}`),
+  createBotMatch: (
+    botProfile: BilliardsBotProfile | "random" = "random",
+    variant: BilliardsVariant = "eight_ball",
+  ) =>
+    apiFetch<{ match: BilliardsMatchView }>("/api/billiards/matches/bot", {
+      method: "POST",
+      body: JSON.stringify({ botProfile, variant }),
+    }),
+  challenge: (friendUserId: string, wager = 5000, variant: BilliardsVariant = "eight_ball") =>
+    apiFetch<{ match: BilliardsMatchView }>("/api/billiards/matches", {
+      method: "POST",
+      body: JSON.stringify({ friendUserId, wager, variant }),
+    }),
+  accept: (id: string) =>
+    apiFetch<{ match: BilliardsMatchView }>(`/api/billiards/matches/${id}/accept`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  decline: (id: string) =>
+    apiFetch<{ match: BilliardsMatchView }>(`/api/billiards/matches/${id}/decline`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  setConfig: (id: string, payload: { wager?: MinorUnits; variant?: BilliardsVariant }) =>
+    apiFetch<{ match: BilliardsMatchView }>(`/api/billiards/matches/${id}/stake`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  ready: (id: string) =>
+    apiFetch<{ match: BilliardsMatchView }>(`/api/billiards/matches/${id}/ready`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  action: (id: string, action: BilliardsAction) =>
+    apiFetch<{ match: BilliardsMatchView }>(`/api/billiards/matches/${id}/action`, {
+      method: "POST",
+      body: JSON.stringify(action),
+    }),
+  botTurn: (id: string) =>
+    apiFetch<{ match: BilliardsMatchView }>(`/api/billiards/matches/${id}/bot-turn`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  forfeit: (id: string) =>
+    apiFetch<{ match: BilliardsMatchView }>(`/api/billiards/matches/${id}/forfeit`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  rematch: (id: string) =>
+    apiFetch<{ match: BilliardsMatchView }>(`/api/billiards/matches/${id}/rematch`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  finish: (id: string) =>
+    apiFetch<{ match: BilliardsMatchView }>(`/api/billiards/matches/${id}/finish`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  leaderboard: () =>
+    apiFetch<{ leaderboard: BilliardsLeaderboardEntry[] }>("/api/billiards/leaderboard"),
 };

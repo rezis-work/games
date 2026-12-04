@@ -526,6 +526,43 @@ export default function CasinoLobbyPage() {
       <QuickPlayLinkCard />
 
       {/* ═══════════════════════════════════════════════════════════════════════ */}
+      {/* 3A0. BILLIARDS & POOL CHAMPIONSHIP HALL (8-BALL, 9-BALL & PYRAMID)     */}
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
+      <Link
+        href="/billiards"
+        className="group relative block overflow-hidden rounded-3xl border border-emerald-400/50 bg-gradient-to-r from-[#07261f] via-[#0d1c2e] to-[#23190b] p-5 shadow-2xl transition hover:-translate-y-0.5 hover:border-emerald-300/85 sm:p-6"
+      >
+        <div
+          className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-emerald-400/20 blur-3xl transition group-hover:bg-emerald-400/35"
+          aria-hidden="true"
+        />
+        <div className="relative flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div className="flex items-start gap-4 sm:items-center">
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-emerald-400/45 bg-slate-950/85 p-1 shadow-lg shadow-emerald-500/20 transition group-hover:scale-105">
+              <GameIcon slug="billiards" className="h-12 w-12" />
+            </div>
+            <div>
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/45 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-emerald-200">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                NEW • 8-BALL • 9-BALL • RUSSIAN PYRAMID • 60FPS PHYSICS + SPIN
+              </div>
+              <h2 className="mt-1.5 text-lg font-black text-white sm:text-xl">
+                Billiards &amp; Pool Championship Hall — WPA Pool &amp; IPC Russian Pyramid
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-300">
+                Real 120Hz table physics, cue-tip English spin, Ghost-Ball laser sight, crisp
+                acoustic audio, 3-tier AI bots ($0) &amp; 1v1 Friend PvP with ELO!
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-400 via-teal-300 to-amber-300 px-5 py-3 text-xs font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-emerald-500/25 transition group-hover:brightness-110">
+            <span>🎱 {t.common.billiardsShort}</span>
+            <span>→</span>
+          </span>
+        </div>
+      </Link>
+
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
       {/* 3A. AMONG US: SIDEMEN CHAOS (4–12P PIXIJS + TALKING NPC BOTS)          */}
       {/* ═══════════════════════════════════════════════════════════════════════ */}
       <Link

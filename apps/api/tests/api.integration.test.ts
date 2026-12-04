@@ -1935,4 +1935,156 @@ describe("@casino/api integration (PostgreSQL + Fastify)", () => {
     expect(leave1.statusCode).toBe(200);
     expect(leave2.statusCode).toBe(200);
   });
+
+  it("supports Billiards & Pool (8-Ball, 9-Ball & Russian Free Pyramid): $0 NPC bot shots + 1v1 Friend PvP escrow, chat, forfeit & ELO leaderboard", async () => {
+    const u1 = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    const u2 = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    expect(u1.statusCode).toBe(201);
+    expect(u2.statusCode).toBe(201);
+
+    const p1 = u1.json();
+    const p2 = u2.json();
+    const auth1 = { authorization: `Bearer ${p1.token}` };
+    const auth2 = { authorization: `Bearer ${p2.token}` };
+
+    // 1. Instant $0 Russian Free Pyramid match vs Professional NPC Bot
+    const botCreate = await app.inject({
+      method: "POST",
+      url: "/api/billiards/matches/bot",
+      headers: auth1,
+      payload: { variant: "pyramid", botProfile: "professional" },
+    });
+    expect(botCreate.statusCode).toBe(201);
+    const botMatch = botCreate.json().match;
+    expect(botMatch.isBotMatch).toBe(true);
+    expect(botMatch.variant).toBe("pyramid");
+    expect(botMatch.status).toBe("playing");
+    expect(botMatch.wager).toBe(0);
+    expect(botMatch.state.balls).toHaveLength(16); // 15 white + 1 crimson cue ball
+
+    // Execute human break shot with top spin
+    const breakRes = await app.inject({
+      method: "POST",
+      url: `/api/billiards/matches/${botMatch.id}/action`,
+      headers: auth1,
+      payload: { type: "shoot", angle: 0, power: 0.92, spinX: 0, spinY: 0.2 },
+    });
+    expect(breakRes.statusCode).toBe(200);
+    const afterBreak = breakRes.json().match;
+    expect(afterBreak.state.shotCount).toBe(1);
+    expect(afterBreak.state.lastShot).toBeTruthy();
+    expect(afterBreak.state.lastShot.keyframes.length).toBeGreaterThan(2);
+    expect(
+      afterBreak.state.lastShot.audioEvents.some((e: { kind: string }) => e.kind === "strike"),
+    ).toBe(true);
+
+    // If turn passed to bot (p2), verify step-by-step animated /bot-turn executes cleanly
+    if (afterBreak.state.turn === "p2" && afterBreak.status === "playing") {
+      const botStep = await app.inject({
+        method: "POST",
+        url: `/api/billiards/matches/${botMatch.id}/bot-turn`,
+        headers: auth1,
+      });
+      expect(botStep.statusCode).toBe(200);
+      expect(botStep.json().match.state.shotCount).toBe(2);
+    }
+
+    // 2. Friend 1v1 8-Ball Pool match with $50 agreed stake, escrow, shot, chat, forfeit & ELO
+    const fr = await app.inject({
+      method: "POST",
+      url: "/api/friends/request",
+      headers: auth1,
+      payload: { username: p2.user.username },
+    });
+    expect(fr.statusCode).toBe(201);
+    const frAccept = await app.inject({
+      method: "POST",
+      url: `/api/friends/${fr.json().friendship.id}/accept`,
+      headers: auth2,
+    });
+    expect(frAccept.statusCode).toBe(200);
+
+    const pvpCreate = await app.inject({
+      method: "POST",
+      url: "/api/billiards/matches",
+      headers: auth1,
+      payload: { friendUserId: p2.user.id, variant: "eight_ball", wager: 5000 },
+    });
+    expect(pvpCreate.statusCode).toBe(201);
+    const pvpId = pvpCreate.json().match.id as string;
+    expect(pvpCreate.json().match.status).toBe("pending_invite");
+
+    const pvpAccept = await app.inject({
+      method: "POST",
+      url: `/api/billiards/matches/${pvpId}/accept`,
+      headers: auth2,
+    });
+    expect(pvpAccept.statusCode).toBe(200);
+    expect(pvpAccept.json().match.status).toBe("negotiating");
+
+    // Ready up both players -> atomic $50 escrow ($100 pot)
+    const r1 = await app.inject({
+      method: "POST",
+      url: `/api/billiards/matches/${pvpId}/ready`,
+      headers: auth1,
+    });
+    expect(r1.statusCode).toBe(200);
+    const r2 = await app.inject({
+      method: "POST",
+      url: `/api/billiards/matches/${pvpId}/ready`,
+      headers: auth2,
+    });
+    expect(r2.statusCode).toBe(200);
+    expect(r2.json().match.status).toBe("playing");
+    expect(r2.json().match.wager).toBe(5000);
+
+    // Match Chat works for billiards
+    const chatPost = await app.inject({
+      method: "POST",
+      url: `/api/matches/billiards/${pvpId}/chat`,
+      headers: auth1,
+      payload: { body: "Nice break! 🎱" },
+    });
+    expect(chatPost.statusCode).toBe(201);
+    const chatGet = await app.inject({
+      method: "GET",
+      url: `/api/matches/billiards/${pvpId}/chat`,
+      headers: auth2,
+    });
+    expect(chatGet.statusCode).toBe(200);
+    expect(chatGet.json().messages[0].body).toBe("Nice break! 🎱");
+
+    // Player 1 breaks 8-ball rack
+    const p1Break = await app.inject({
+      method: "POST",
+      url: `/api/billiards/matches/${pvpId}/action`,
+      headers: auth1,
+      payload: { type: "shoot", angle: 0.01, power: 0.9, spinX: 0, spinY: 0 },
+    });
+    expect(p1Break.statusCode).toBe(200);
+    expect(p1Break.json().match.state.shotCount).toBe(1);
+
+    // Player 2 forfeits -> Player 1 receives full $100 pot (+$50 net profit) & ELO leaderboard updates
+    const forfeit = await app.inject({
+      method: "POST",
+      url: `/api/billiards/matches/${pvpId}/forfeit`,
+      headers: auth2,
+    });
+    expect(forfeit.statusCode).toBe(200);
+    expect(forfeit.json().match.status).toBe("game_over");
+    expect(forfeit.json().match.winnerUserId).toBe(p1.user.id);
+
+    const me1 = await app.inject({ method: "GET", url: "/api/auth/me", headers: auth1 });
+    const me2 = await app.inject({ method: "GET", url: "/api/auth/me", headers: auth2 });
+    expect(me1.json().balance).toBe(105000); // $1,000 + $50 profit
+    expect(me2.json().balance).toBe(95000); // $1,000 - $50 stake
+
+    const lb = await app.inject({ method: "GET", url: "/api/billiards/leaderboard" });
+    expect(lb.statusCode).toBe(200);
+    const p1Entry = lb.json().leaderboard.find((e: { userId: string }) => e.userId === p1.user.id);
+    expect(p1Entry).toBeDefined();
+    expect(p1Entry.wins).toBe(1);
+    expect(p1Entry.netProfit).toBe(5000);
+    expect(p1Entry.elo).toBeGreaterThan(1200);
+  });
 });

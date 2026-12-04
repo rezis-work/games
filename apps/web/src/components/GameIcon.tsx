@@ -937,6 +937,49 @@ export function GameIcon({ slug, className = "h-12 w-12" }: GameIconProps) {
         </svg>
       );
 
+    case "billiards":
+      return (
+        <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>
+          <rect
+            x="6"
+            y="6"
+            width="52"
+            height="52"
+            rx="14"
+            fill="#062e24"
+            stroke="#10b981"
+            strokeWidth="2.4"
+          />
+          {/* Subtle cue stick diagonal behind the 8-ball */}
+          <line
+            x1="12"
+            y1="52"
+            x2="52"
+            y2="12"
+            stroke="#d97706"
+            strokeWidth="4.2"
+            strokeLinecap="round"
+          />
+          <line
+            x1="44"
+            y1="20"
+            x2="52"
+            y2="12"
+            stroke="#fde68a"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+          />
+          <circle cx="52.5" cy="11.5" r="2.1" fill="#38bdf8" />
+          {/* Glossy 3D Black 8-Ball */}
+          <circle cx="32" cy="33" r="17.5" fill="#0b0f19" stroke="#334155" strokeWidth="1.8" />
+          <ellipse cx="26" cy="24" rx="5.5" ry="3.2" fill="#ffffff" fillOpacity="0.24" />
+          <circle cx="33" cy="34" r="8.2" fill="#f8fafc" />
+          <text x="33" y="38.2" textAnchor="middle" fill="#0b0f19" fontSize="12.5" fontWeight="900">
+            8
+          </text>
+        </svg>
+      );
+
     case "impostor":
       return (
         <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>

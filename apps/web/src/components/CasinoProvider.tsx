@@ -5,6 +5,7 @@ import {
   ApiError,
   type AuthUser,
   type BackgammonMatchView,
+  type BilliardsMatchView,
   type BuraMatchView,
   type ChessMatchView,
   type DominoMatchView,
@@ -37,6 +38,7 @@ import {
 export type RealtimeEvent =
   | { readonly type: "bg:invite"; readonly match: BackgammonMatchView }
   | { readonly type: "bg:match"; readonly match: BackgammonMatchView }
+  | { readonly type: "billiards:update"; readonly match: BilliardsMatchView }
   | { readonly type: "bura:invite"; readonly match: BuraMatchView }
   | { readonly type: "bura:update"; readonly match: BuraMatchView }
   | { readonly type: "chess:invite"; readonly match: ChessMatchView }

@@ -670,6 +670,66 @@ export const impostorStats = pgTable(
   (table) => [index("impostor_stats_wins_idx").on(table.wins)],
 );
 
+// ============================================================================
+// BILLIARDS & POOL (8-Ball Pool, 9-Ball Pool & Russian Free Pyramid 1v1 + AI)
+// ============================================================================
+
+export const billiardsMatches = pgTable(
+  "billiards_matches",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    p1UserId: uuid("p1_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    p2UserId: uuid("p2_user_id").references(() => users.id, { onDelete: "cascade" }),
+    isBotMatch: boolean("is_bot_match").notNull().default(false),
+    botProfile: varchar("bot_profile", { length: 16 }),
+    status: varchar("status", { length: 24 }).notNull().default("pending_invite"),
+    variant: varchar("variant", { length: 16 }).notNull().default("eight_ball"),
+    wager: bigint("wager", { mode: "number" }).notNull().default(5_000),
+    proposedByUserId: uuid("proposed_by_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    p1Ready: boolean("p1_ready").notNull().default(false),
+    p2Ready: boolean("p2_ready").notNull().default(false),
+    p1Rematch: boolean("p1_rematch").notNull().default(false),
+    p2Rematch: boolean("p2_rematch").notNull().default(false),
+    p1Score: integer("p1_score").notNull().default(0),
+    p2Score: integer("p2_score").notNull().default(0),
+    gamesPlayed: integer("games_played").notNull().default(0),
+    gameState: jsonb("game_state"),
+    winnerUserId: uuid("winner_user_id").references(() => users.id, { onDelete: "set null" }),
+    winReason: varchar("win_reason", { length: 32 }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("billiards_matches_p1_idx").on(table.p1UserId, table.status),
+    index("billiards_matches_p2_idx").on(table.p2UserId, table.status),
+    index("billiards_matches_updated_idx").on(table.updatedAt),
+  ],
+);
+
+export const billiardsStats = pgTable(
+  "billiards_stats",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    elo: integer("elo").notNull().default(1200),
+    wins: integer("wins").notNull().default(0),
+    losses: integer("losses").notNull().default(0),
+    ballsPotted: integer("balls_potted").notNull().default(0),
+    winStreak: integer("win_streak").notNull().default(0),
+    bestStreak: integer("best_streak").notNull().default(0),
+    netProfit: bigint("net_profit", { mode: "number" }).notNull().default(0),
+    totalWagered: bigint("total_wagered", { mode: "number" }).notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("billiards_stats_elo_idx").on(table.elo)],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;
 export type WalletRow = typeof wallets.$inferSelect;
@@ -695,3 +755,5 @@ export type SportsSyncStateRow = typeof sportsSyncState.$inferSelect;
 export type SportsBetRow = typeof sportsBets.$inferSelect;
 export type SportsBetLegRow = typeof sportsBetLegs.$inferSelect;
 export type ImpostorStatsRow = typeof impostorStats.$inferSelect;
+export type BilliardsMatchRow = typeof billiardsMatches.$inferSelect;
+export type BilliardsStatsRow = typeof billiardsStats.$inferSelect;

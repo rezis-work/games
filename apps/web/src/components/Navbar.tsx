@@ -12,7 +12,15 @@ import { usePwa } from "./PwaInstallPrompt";
 
 interface ArenaNavItem {
   readonly href: string;
-  readonly slug: "impostor" | "domino" | "bura" | "joker" | "durak" | "backgammon" | "chess";
+  readonly slug:
+    | "billiards"
+    | "impostor"
+    | "domino"
+    | "bura"
+    | "joker"
+    | "durak"
+    | "backgammon"
+    | "chess";
   readonly label: string;
   readonly sub: string;
   readonly pending: number;
@@ -110,6 +118,16 @@ export function Navbar() {
   }, [arenasOpen, profileOpen]);
 
   const arenas: ArenaNavItem[] = [
+    {
+      href: "/billiards",
+      slug: "billiards",
+      label: t.common.billiardsShort,
+      sub: "8-Ball • 9-Ball • Pyramid",
+      pending: 0,
+      activePill:
+        "bg-gradient-to-r from-emerald-500/25 to-amber-500/20 text-emerald-200 ring-1 ring-emerald-400/55 shadow-[0_0_18px_rgba(16,185,129,0.24)]",
+      badgeBg: "bg-emerald-400 text-slate-950",
+    },
     {
       href: "/impostor",
       slug: "impostor",
@@ -266,7 +284,7 @@ export function Navbar() {
               <Link
                 key={arena.href}
                 href={arena.href}
-                className={`group inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
+                className={`group inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2 py-1.5 text-xs font-bold transition ${
                   active
                     ? arena.activePill
                     : "text-slate-300 hover:bg-white/[0.06] hover:text-white"

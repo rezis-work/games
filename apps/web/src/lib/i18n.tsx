@@ -128,6 +128,10 @@ const GAME_TEXT_KA: Record<string, GameText> = {
     name: "დომინო PvP",
     tagline: "Double-Six (28 ქვა) Draw და Block დომინო მეგობრებთან და 3 დონის ბოტებთან",
   },
+  billiards: {
+    name: "ბილიარდი და პული",
+    tagline: "8-Ball Pool, 9-Ball Pool და რუსული ბილიარდი (პირამიდა) — 60fps ფიზიკა და ბოტები",
+  },
 };
 
 export const DICTIONARY = {
@@ -148,6 +152,7 @@ export const DICTIONARY = {
       chessShort: "Chess",
       buraShort: "Bura",
       dominoShort: "Dominoes",
+      billiardsShort: "Billiards",
       impostorShort: "Among Us",
       sportsShort: "Football",
       sportsbook: "Football Bookmaker",
@@ -1070,6 +1075,7 @@ export const DICTIONARY = {
       chessShort: "ჭადრაკი",
       buraShort: "ბურა",
       dominoShort: "დომინო",
+      billiardsShort: "ბილიარდი",
       impostorShort: "იმპოსტორი",
       sportsShort: "ფეხბურთი",
       sportsbook: "ფეხბურთის ტოტალიზატორი",
