@@ -526,6 +526,43 @@ export default function CasinoLobbyPage() {
       <QuickPlayLinkCard />
 
       {/* ═══════════════════════════════════════════════════════════════════════ */}
+      {/* 3A. AMONG US: SIDEMEN CHAOS (4–12P PIXIJS + TALKING NPC BOTS)          */}
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
+      <Link
+        href="/impostor"
+        className="group relative block overflow-hidden rounded-3xl border border-rose-400/45 bg-gradient-to-r from-[#240b1e] via-[#101830] to-[#081d26] p-5 shadow-2xl transition hover:-translate-y-0.5 hover:border-rose-300/80 sm:p-6"
+      >
+        <div
+          className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-rose-500/20 blur-3xl transition group-hover:bg-rose-500/30"
+          aria-hidden="true"
+        />
+        <div className="relative flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div className="flex items-start gap-4 sm:items-center">
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-rose-400/40 bg-slate-950/80 p-1 shadow-lg shadow-rose-500/20 transition group-hover:scale-105">
+              <GameIcon slug="impostor" className="h-12 w-12" />
+            </div>
+            <div>
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/45 bg-rose-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-rose-200">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-400" />
+                NEW • 4–12 PLAYERS • PIXIJS REAL-TIME • SMART NPC BOTS
+              </div>
+              <h2 className="mt-1.5 text-lg font-black text-white sm:text-xl">
+                Among Us: Sidemen Chaos Edition — Sheriff, Jester, Vents &amp; Sabotages
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-300">
+                Launch an instant 10P or 12P Starship filled with talking Sidemen NPC Bots, or share
+                a live lobby link with up to 12 friends!
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-rose-500 via-amber-400 to-cyan-400 px-5 py-3 text-xs font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-rose-500/25 transition group-hover:brightness-110">
+            <span>🚀 {t.common.impostorShort}</span>
+            <span>→</span>
+          </span>
+        </div>
+      </Link>
+
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
       {/* 3B. LIVE FOOTBALL BOOKMAKER BANNER                                     */}
       {/* ═══════════════════════════════════════════════════════════════════════ */}
       <Link

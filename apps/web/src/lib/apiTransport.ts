@@ -31,6 +31,11 @@ import type {
   DurakVariant,
 } from "@casino/game-durak/logic";
 import type {
+  BeanColorId,
+  ImpostorSettings,
+  PublicImpostorState,
+} from "@casino/game-impostor/logic";
+import type {
   JokerBotProfile,
   JokerDoublePassBonus,
   JokerPlayMode,
@@ -1330,4 +1335,110 @@ export const sportsApi = {
       method: "POST",
       body: JSON.stringify({}),
     }),
+};
+
+export interface ImpostorRoomSummary {
+  readonly id: string;
+  readonly code: string;
+  readonly hostUsername: string;
+  readonly phase: string;
+  readonly playerCount: number;
+  readonly humanCount: number;
+  readonly botCount: number;
+  readonly maxPlayers: number;
+  readonly impostorCount: number;
+  readonly canJoin: boolean;
+}
+
+export interface ImpostorLeaderboardEntry {
+  readonly rank: number;
+  readonly userId: string;
+  readonly username: string;
+  readonly gamesPlayed: number;
+  readonly wins: number;
+  readonly crewWins: number;
+  readonly impostorWins: number;
+  readonly jesterWins: number;
+  readonly kills: number;
+  readonly tasksCompleted: number;
+  readonly winRate: number;
+}
+
+export const impostorApi = {
+  listRooms: () => apiFetch<{ rooms: ImpostorRoomSummary[] }>("/api/impostor/rooms"),
+  createRoom: (payload: {
+    settings?: Partial<ImpostorSettings>;
+    isPublic?: boolean;
+    autoFillBots?: boolean;
+    autoStart?: boolean;
+  }) =>
+    apiFetch<{ state: PublicImpostorState }>("/api/impostor/rooms", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getRoom: (id: string) => apiFetch<{ state: PublicImpostorState }>(`/api/impostor/rooms/${id}`),
+  joinRoom: (idOrCode: string) =>
+    apiFetch<{ state: PublicImpostorState }>(
+      `/api/impostor/rooms/${encodeURIComponent(idOrCode)}/join`,
+      {
+        method: "POST",
+        body: JSON.stringify({}),
+      },
+    ),
+  leaveRoom: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/impostor/rooms/${id}/leave`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  updateSettings: (id: string, settings: Partial<ImpostorSettings>) =>
+    apiFetch<{ state: PublicImpostorState }>(`/api/impostor/rooms/${id}/settings`, {
+      method: "POST",
+      body: JSON.stringify(settings),
+    }),
+  changeColor: (id: string, color: BeanColorId) =>
+    apiFetch<{ state: PublicImpostorState }>(`/api/impostor/rooms/${id}/color`, {
+      method: "POST",
+      body: JSON.stringify({ color }),
+    }),
+  manageBots: (id: string, mode: "fill" | "add" | "remove" | "clear") =>
+    apiFetch<{ state: PublicImpostorState }>(`/api/impostor/rooms/${id}/bots`, {
+      method: "POST",
+      body: JSON.stringify({ mode }),
+    }),
+  startMatch: (id: string) =>
+    apiFetch<{ state: PublicImpostorState }>(`/api/impostor/rooms/${id}/start`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  rematch: (id: string) =>
+    apiFetch<{ state: PublicImpostorState }>(`/api/impostor/rooms/${id}/rematch`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  action: (
+    id: string,
+    payload: {
+      action:
+        | "complete_task"
+        | "kill"
+        | "vent"
+        | "sabotage"
+        | "fix_sabotage"
+        | "report"
+        | "emergency"
+        | "vote"
+        | "chat";
+      taskId?: string;
+      targetId?: string;
+      targetVentId?: string;
+      kind?: "lights" | "reactor";
+      text?: string;
+    },
+  ) =>
+    apiFetch<{ state: PublicImpostorState }>(`/api/impostor/rooms/${id}/action`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  leaderboard: () =>
+    apiFetch<{ leaderboard: ImpostorLeaderboardEntry[] }>("/api/impostor/leaderboard"),
 };

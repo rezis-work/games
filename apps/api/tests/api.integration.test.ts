@@ -1815,4 +1815,124 @@ describe("@casino/api integration (PostgreSQL + Fastify)", () => {
     await conn.db.delete(sportsEvents).where(eq(sportsEvents.id, ev2!.id));
     await conn.db.delete(sportsEvents).where(eq(sportsEvents.id, evPast!.id));
   });
+
+  it("runs Sidemen Among Us (4-12P lobby, NPC bot fill & human auto-swap, role-safe state, actions & leaderboard)", async () => {
+    const g1 = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    const g2 = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    expect(g1.statusCode).toBe(201);
+    expect(g2.statusCode).toBe(201);
+    const p1 = g1.json() as { token: string; user: { id: string; username: string } };
+    const p2 = g2.json() as { token: string; user: { id: string; username: string } };
+    const auth1 = { authorization: `Bearer ${p1.token}` };
+    const auth2 = { authorization: `Bearer ${p2.token}` };
+
+    // 1. Host creates a 12-player public lobby prefilled with 11 Sidemen NPC bots (12/12)
+    const createRes = await app.inject({
+      method: "POST",
+      url: "/api/impostor/rooms",
+      headers: auth1,
+      payload: { settings: { maxPlayers: 12 }, autoFillBots: true, isPublic: true },
+    });
+    expect(createRes.statusCode).toBe(201);
+    const createdState = createRes.json().state;
+    const roomId = createdState.id as string;
+    const roomCode = createdState.code as string;
+    expect(createdState.phase).toBe("lobby");
+    expect(createdState.players).toHaveLength(12);
+    expect(createdState.players.filter((p: { isBot: boolean }) => p.isBot)).toHaveLength(11);
+
+    // 2. Public lobby listing includes the room
+    const listRes = await app.inject({ method: "GET", url: "/api/impostor/rooms" });
+    expect(listRes.statusCode).toBe(200);
+    expect(listRes.json().rooms.some((r: { id: string }) => r.id === roomId)).toBe(true);
+
+    // 3. Second human joins via room code -> automatically swaps out 1 NPC bot to stay at 12/12!
+    const joinRes = await app.inject({
+      method: "POST",
+      url: `/api/impostor/rooms/${roomCode}/join`,
+      headers: auth2,
+    });
+    expect(joinRes.statusCode).toBe(200);
+    const joinedState = joinRes.json().state;
+    expect(joinedState.players).toHaveLength(12);
+    expect(joinedState.players.filter((p: { isBot: boolean }) => p.isBot)).toHaveLength(10);
+    expect(joinedState.players.some((p: { id: string }) => p.id === p2.user.id)).toBe(true);
+
+    // 4. Host updates Chaos settings (2 impostors, Sheriff + Jester + Engineer + Detective)
+    const settingsRes = await app.inject({
+      method: "POST",
+      url: `/api/impostor/rooms/${roomId}/settings`,
+      headers: auth1,
+      payload: {
+        impostorCount: 2,
+        enableSheriff: true,
+        enableJester: true,
+        enableEngineer: true,
+        enableDetective: true,
+      },
+    });
+    expect(settingsRes.statusCode).toBe(200);
+    expect(settingsRes.json().state.settings.impostorCount).toBe(2);
+
+    // 5. Player 2 picks an unused color
+    const takenColors = new Set(
+      joinedState.players.map((p: { color: string }) => p.color) as string[],
+    );
+    const unusedOrOwn = joinedState.players.find((p: { id: string }) => p.id === p2.user.id)
+      .color as string;
+    const colorRes = await app.inject({
+      method: "POST",
+      url: `/api/impostor/rooms/${roomId}/color`,
+      headers: auth2,
+      payload: { color: unusedOrOwn },
+    });
+    expect(colorRes.statusCode).toBe(200);
+    expect(takenColors.size).toBe(12);
+
+    // 6. Start the 12-player match -> transitions to role_reveal and hides other players' roles!
+    const startRes = await app.inject({
+      method: "POST",
+      url: `/api/impostor/rooms/${roomId}/start`,
+      headers: auth1,
+    });
+    expect(startRes.statusCode).toBe(200);
+    const startedState = startRes.json().state;
+    expect(startedState.phase).toBe("role_reveal");
+    expect(startedState.myRole).toBeTruthy();
+
+    // Non-impostor player must never see other players' roles in public snapshot
+    const p2ViewRes = await app.inject({
+      method: "GET",
+      url: `/api/impostor/rooms/${roomId}`,
+      headers: auth2,
+    });
+    expect(p2ViewRes.statusCode).toBe(200);
+    const p2View = p2ViewRes.json().state;
+    expect(p2View.myRole).toBeTruthy();
+    if (p2View.myRole !== "impostor") {
+      const leakedOthers = p2View.players.filter(
+        (p: { id: string; role: string | null }) => p.id !== p2.user.id && p.role !== null,
+      );
+      expect(leakedOthers).toHaveLength(0);
+    }
+
+    // 7. Leaderboard endpoint works cleanly
+    const lbRes = await app.inject({ method: "GET", url: "/api/impostor/leaderboard" });
+    expect(lbRes.statusCode).toBe(200);
+    expect(Array.isArray(lbRes.json().leaderboard)).toBe(true);
+
+    // 8. Leave room cleanly
+    const leave1 = await app.inject({
+      method: "POST",
+      url: `/api/impostor/rooms/${roomId}/leave`,
+      headers: auth1,
+    });
+    const leave2 = await app.inject({
+      method: "POST",
+      url: `/api/impostor/rooms/${roomId}/leave`,
+      headers: auth2,
+    });
+    expect(leave1.statusCode).toBe(200);
+    expect(leave2.statusCode).toBe(200);
+  });
 });

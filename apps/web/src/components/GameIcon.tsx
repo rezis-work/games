@@ -937,6 +937,77 @@ export function GameIcon({ slug, className = "h-12 w-12" }: GameIconProps) {
         </svg>
       );
 
+    case "impostor":
+      return (
+        <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>
+          <rect
+            x="6"
+            y="6"
+            width="52"
+            height="52"
+            rx="14"
+            fill="#0b1024"
+            stroke="#f43f5e"
+            strokeWidth="2.4"
+          />
+          {/* Backpack */}
+          <rect
+            x="14"
+            y="24"
+            width="8"
+            height="19"
+            rx="4"
+            fill="#991b1b"
+            stroke="#020617"
+            strokeWidth="2.4"
+          />
+          {/* Legs */}
+          <rect
+            x="22"
+            y="42"
+            width="9"
+            height="11"
+            rx="4"
+            fill="#b91c1c"
+            stroke="#020617"
+            strokeWidth="2.4"
+          />
+          <rect
+            x="34"
+            y="42"
+            width="9"
+            height="11"
+            rx="4"
+            fill="#ef4444"
+            stroke="#020617"
+            strokeWidth="2.4"
+          />
+          {/* Bean Body */}
+          <rect
+            x="20"
+            y="14"
+            width="25"
+            height="32"
+            rx="12"
+            fill="#ef4444"
+            stroke="#020617"
+            strokeWidth="2.6"
+          />
+          {/* Glossy Visor */}
+          <rect
+            x="30"
+            y="20"
+            width="17"
+            height="11"
+            rx="5.5"
+            fill="#7dd3fc"
+            stroke="#020617"
+            strokeWidth="2.4"
+          />
+          <rect x="33" y="22.5" width="10" height="3.5" rx="1.8" fill="#ffffff" fillOpacity="0.8" />
+        </svg>
+      );
+
     case "dragon-tiger":
       return (
         <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>

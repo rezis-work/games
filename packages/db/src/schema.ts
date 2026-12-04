@@ -648,6 +648,28 @@ export const sportsBetLegs = pgTable(
   ],
 );
 
+// ============================================================================
+// AMONG US: SIDEMEN CHAOS (4–12 Player Social Deduction Stats & Leaderboard)
+// ============================================================================
+
+export const impostorStats = pgTable(
+  "impostor_stats",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    gamesPlayed: integer("games_played").notNull().default(0),
+    wins: integer("wins").notNull().default(0),
+    crewWins: integer("crew_wins").notNull().default(0),
+    impostorWins: integer("impostor_wins").notNull().default(0),
+    jesterWins: integer("jester_wins").notNull().default(0),
+    kills: integer("kills").notNull().default(0),
+    tasksCompleted: integer("tasks_completed").notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("impostor_stats_wins_idx").on(table.wins)],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;
 export type WalletRow = typeof wallets.$inferSelect;
@@ -672,3 +694,4 @@ export type SportsEventRow = typeof sportsEvents.$inferSelect;
 export type SportsSyncStateRow = typeof sportsSyncState.$inferSelect;
 export type SportsBetRow = typeof sportsBets.$inferSelect;
 export type SportsBetLegRow = typeof sportsBetLegs.$inferSelect;
+export type ImpostorStatsRow = typeof impostorStats.$inferSelect;

@@ -12,7 +12,7 @@ import { usePwa } from "./PwaInstallPrompt";
 
 interface ArenaNavItem {
   readonly href: string;
-  readonly slug: "domino" | "bura" | "joker" | "durak" | "backgammon" | "chess";
+  readonly slug: "impostor" | "domino" | "bura" | "joker" | "durak" | "backgammon" | "chess";
   readonly label: string;
   readonly sub: string;
   readonly pending: number;
@@ -111,6 +111,16 @@ export function Navbar() {
 
   const arenas: ArenaNavItem[] = [
     {
+      href: "/impostor",
+      slug: "impostor",
+      label: t.common.impostorShort,
+      sub: "4–12P Sidemen • Bots",
+      pending: 0,
+      activePill:
+        "bg-gradient-to-r from-rose-500/25 to-cyan-500/20 text-rose-200 ring-1 ring-rose-400/50 shadow-[0_0_18px_rgba(244,63,94,0.22)]",
+      badgeBg: "bg-rose-500 text-white",
+    },
+    {
       href: "/domino",
       slug: "domino",
       label: t.common.dominoShort,
@@ -187,7 +197,7 @@ export function Navbar() {
       {/* Subtle luminous top edge */}
       <div className="pointer-events-none h-[1.5px] w-full bg-gradient-to-r from-transparent via-emerald-400/60 to-transparent" />
 
-      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-5 2xl:max-w-[1460px]">
+      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-5 2xl:max-w-[1520px]">
         {/* LEFT: Brand Mark */}
         <Link
           href="/"
@@ -256,7 +266,7 @@ export function Navbar() {
               <Link
                 key={arena.href}
                 href={arena.href}
-                className={`group inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold transition xl:px-3 ${
+                className={`group inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
                   active
                     ? arena.activePill
                     : "text-slate-300 hover:bg-white/[0.06] hover:text-white"

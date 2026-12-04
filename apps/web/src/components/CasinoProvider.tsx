@@ -21,6 +21,7 @@ import {
   friendsApi,
   jokerApi,
 } from "@/lib/apiTransport";
+import type { PublicImpostorState } from "@casino/game-impostor/logic";
 import type { MinorUnits } from "@casino/game-sdk";
 import {
   type ReactNode,
@@ -68,6 +69,7 @@ export type RealtimeEvent =
       readonly status: "won" | "lost" | "void";
       readonly payout: MinorUnits;
     }
+  | { readonly type: "au:state"; readonly state: PublicImpostorState }
   | { readonly type: "auth:ok"; readonly userId: string; readonly onlineUserIds: string[] };
 
 export type RealtimeListener = (event: RealtimeEvent) => void;
@@ -114,6 +116,7 @@ interface CasinoContextValue {
   incomingFriendNotice: { friendshipId: string; fromUsername: string } | null;
   dismissIncomingFriendNotice: () => void;
   subscribeRealtime: (listener: RealtimeListener) => () => void;
+  sendRealtime: (payload: Record<string, unknown>) => boolean;
   refreshPendingCounts: () => Promise<void>;
   refreshUser: () => Promise<void>;
   loginAsGuest: () => Promise<void>;
@@ -133,6 +136,18 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
   const [balance, setBalanceState] = useState<MinorUnits>(0);
   const serverBalanceRef = useRef<MinorUnits>(0);
   const pendingPayoutsRef = useRef<Map<string, MinorUnits>>(new Map());
+  const wsRef = useRef<WebSocket | null>(null);
+
+  const sendRealtime = useCallback((payload: Record<string, unknown>): boolean => {
+    const sock = wsRef.current;
+    if (!sock || sock.readyState !== WebSocket.OPEN) return false;
+    try {
+      sock.send(JSON.stringify(payload));
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
 
   const syncDisplayedBalance = useCallback(() => {
     let held = 0;
@@ -285,6 +300,7 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
       if (closedByCleanup) return;
       try {
         ws = new WebSocket(resolveWsUrl());
+        wsRef.current = ws;
         ws.onopen = () => {
           ws?.send(JSON.stringify({ type: "auth", token: wsToken }));
         };
@@ -366,6 +382,7 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
     return () => {
       closedByCleanup = true;
       if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (wsRef.current === ws) wsRef.current = null;
       ws?.close();
     };
   }, [user, wsToken, refreshPendingCounts, setBalance]);
@@ -470,6 +487,7 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
     incomingFriendNotice,
     dismissIncomingFriendNotice,
     subscribeRealtime,
+    sendRealtime,
     refreshPendingCounts,
     refreshUser,
     loginAsGuest,

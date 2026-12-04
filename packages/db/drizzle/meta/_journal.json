@@ -92,6 +92,13 @@
       "when": 1796298292227,
       "tag": "0012_cheerful_giant_man",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796373369933,
+      "tag": "0013_worthless_dragon_lord",
+      "breakpoints": true
     }
   ]
 }

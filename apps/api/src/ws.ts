@@ -15,12 +15,22 @@ export interface LiveBetEvent {
   readonly createdAt: string;
 }
 
+export type UserWsMessageHandler = (userId: string, msg: Record<string, unknown>) => void;
+
 export class LiveBetHub {
   private readonly clients = new Set<WebSocket>();
   private readonly userSockets = new Map<string, Set<WebSocket>>();
   private readonly socketToUser = new Map<WebSocket, string>();
+  private readonly messageHandlers = new Set<UserWsMessageHandler>();
   private readonly recent: LiveBetEvent[] = [];
   private readonly maxBuffer = 25;
+
+  onUserMessage(handler: UserWsMessageHandler): () => void {
+    this.messageHandlers.add(handler);
+    return () => {
+      this.messageHandlers.delete(handler);
+    };
+  }
 
   addClient(socket: WebSocket, db?: CasinoDatabase): void {
     this.clients.add(socket);
@@ -29,9 +39,16 @@ export class LiveBetHub {
     socket.on("message", (raw: Buffer | string) => {
       if (!db) return;
       try {
-        const msg = JSON.parse(String(raw)) as { type?: string; token?: string };
+        const msg = JSON.parse(String(raw)) as Record<string, unknown>;
         if (msg.type === "auth" && typeof msg.token === "string" && msg.token.length > 0) {
           void this.authenticateSocket(socket, msg.token, db);
+          return;
+        }
+        const authedUserId = this.socketToUser.get(socket);
+        if (authedUserId && this.messageHandlers.size > 0) {
+          for (const handler of this.messageHandlers) {
+            handler(authedUserId, msg);
+          }
         }
       } catch {
         // ignore invalid frames

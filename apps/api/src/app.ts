@@ -5,7 +5,9 @@ import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
 import websocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
+import { ImpostorRoomManager } from "./amongUs/manager.js";
 import { createCasinoGameRegistry } from "./registry.js";
+import { registerImpostorRoutes } from "./routes/amongUs.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerBackgammonRoutes } from "./routes/backgammon.js";
 import { registerBuraRoutes } from "./routes/bura.js";
@@ -91,8 +93,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     logger: app.log,
   };
   const sportsWorker = startSportsSyncWorker(options.db, sportsSyncConfig, hub);
+  const impostorManager = new ImpostorRoomManager(options.db, hub);
 
   app.addHook("onClose", async () => {
+    impostorManager.destroy();
     sportsWorker.stop();
     hub.closeAll();
   });
@@ -157,6 +161,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerPlayLinkRoutes(app, options.db, hub);
   registerMatchChatRoutes(app, options.db, hub);
   registerSportsRoutes(app, options.db, hub, sportsSyncConfig);
+  registerImpostorRoutes(app, options.db, impostorManager);
   registerWebSocketRoutes(app, hub, options.db);
 
   return app;

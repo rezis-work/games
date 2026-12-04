@@ -26,6 +26,7 @@
     "@casino/game-durak": "workspace:*",
     "@casino/game-gem-cascade": "workspace:*",
     "@casino/game-hilo": "workspace:*",
+    "@casino/game-impostor": "workspace:*",
     "@casino/game-joker": "workspace:*",
     "@casino/game-keno": "workspace:*",
     "@casino/game-limbo": "workspace:*",

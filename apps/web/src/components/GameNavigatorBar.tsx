@@ -7,7 +7,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCasino } from "./CasinoProvider";
 import { GameIcon } from "./GameIcon";
 
-export type NavPvpSlug = "domino" | "bura" | "chess" | "joker" | "durak" | "backgammon";
+export type NavPvpSlug =
+  | "impostor"
+  | "domino"
+  | "bura"
+  | "chess"
+  | "joker"
+  | "durak"
+  | "backgammon";
 
 interface GameNavigatorBarProps {
   /** Whether we're on a PvP Arena page or a Solo Casino Game page */
@@ -27,6 +34,14 @@ interface PvpNavMeta {
 }
 
 const PVP_ITEMS: readonly PvpNavMeta[] = [
+  {
+    slug: "impostor",
+    href: "/impostor",
+    badge: "4–12P • Bots",
+    accentBorder: "border-rose-400/45",
+    activeClass:
+      "border-rose-400/65 bg-gradient-to-r from-rose-500/25 to-cyan-500/20 text-rose-200 shadow-[0_0_16px_rgba(244,63,94,0.25)]",
+  },
   {
     slug: "domino",
     href: "/domino",
@@ -94,6 +109,7 @@ export function GameNavigatorBar({ mode, currentSlug, categoryLabel }: GameNavig
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const pendingBySlug: Record<NavPvpSlug, number> = {
+    impostor: 0,
     domino: pendingDominoCount,
     bura: pendingBuraCount,
     chess: pendingChessCount,
@@ -105,6 +121,8 @@ export function GameNavigatorBar({ mode, currentSlug, categoryLabel }: GameNavig
   const pvpLabel = useCallback(
     (slug: NavPvpSlug): string => {
       switch (slug) {
+        case "impostor":
+          return t.common.impostorShort;
         case "domino":
           return t.common.dominoShort;
         case "bura":
