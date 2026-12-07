@@ -7,9 +7,15 @@ import {
   createInitialBilliardsState,
   getLegalTargetBallIds,
 } from "../src/logic.js";
-import { TABLE_POCKETS, computeAimPreview, simulateBilliardsShot } from "../src/physics.js";
+import {
+  SNOOKER_BAULK_X,
+  TABLE_POCKETS,
+  computeAimPreview,
+  isCuePlacementLegal,
+  simulateBilliardsShot,
+} from "../src/physics.js";
 
-describe("@casino/game-billiards Physics + 8-Ball, 9-Ball & Russian Pyramid Rules", () => {
+describe("@casino/game-billiards Physics, 3D Spin & 8-Ball / 9-Ball / Pyramid / Snooker Rules", () => {
   it("simulates a full-power 8-Ball break with rack scatter, keyframes, and audio events", () => {
     const state = createInitialBilliardsState("eight_ball", "p1");
     expect(state.balls).toHaveLength(16);
@@ -128,8 +134,174 @@ describe("@casino/game-billiards Physics + 8-Ball, 9-Ball & Russian Pyramid Rule
     expect(won.winReason).toBe("pyramid_8_balls");
   });
 
-  it("computes valid 3-tier AI bot shots across all 3 variants without errors", () => {
-    for (const variant of ["eight_ball", "nine_ball", "pyramid"] as const) {
+  it("applies realistic Follow topspin, Screw-Back draw, and Side English lateral swerve", () => {
+    // Align 1-ball straight into the top-right pocket so it pots cleanly without rebounding back into the cue ball!
+    const tr = TABLE_POCKETS.find((p) => p.id === "tr")!;
+    const objX = tr.x - 110;
+    const objY = tr.y + 110;
+    const cueX = objX - 140;
+    const cueY = objY + 140;
+    const shotAngle = Math.atan2(objY - cueY, objX - cueX);
+
+    const setupPotShot = () => [
+      { id: 0, x: cueX, y: cueY, vx: 0, vy: 0, potted: false },
+      { id: 1, x: objX, y: objY, vx: 0, vy: 0, potted: false },
+    ];
+
+    const drawSim = simulateBilliardsShot(setupPotShot(), "eight_ball", {
+      angle: shotAngle,
+      power: 0.62,
+      spinX: 0,
+      spinY: -0.95,
+    });
+    const followSim = simulateBilliardsShot(setupPotShot(), "eight_ball", {
+      angle: shotAngle,
+      power: 0.52,
+      spinX: 0,
+      spinY: 0.95,
+    });
+
+    const drawCue = drawSim.finalBalls.find((b) => b.id === 0)!;
+    const followCue = followSim.finalBalls.find((b) => b.id === 0)!;
+    expect(drawSim.pocketedBallIds).toContain(1);
+    expect(followSim.pocketedBallIds).toContain(1);
+    // Draw pulls cue ball back behind impact point toward bottom-left; Follow drives cue ball forward toward top-right!
+    expect(drawCue.x).toBeLessThan(cueX);
+    expect(followCue.x).toBeGreaterThan(objX);
+
+    // Side English curves cue ball in opposite lateral directions on open cloth
+    const openBall = () => [{ id: 0, x: 220, y: 250, vx: 0, vy: 0, potted: false }];
+    const rightEng = simulateBilliardsShot(openBall(), "eight_ball", {
+      angle: 0,
+      power: 0.55,
+      spinX: 0.95,
+      spinY: 0,
+    });
+    const leftEng = simulateBilliardsShot(openBall(), "eight_ball", {
+      angle: 0,
+      power: 0.55,
+      spinX: -0.95,
+      spinY: 0,
+    });
+    const rightCueY = rightEng.finalBalls[0]!.y;
+    const leftCueY = leftEng.finalBalls[0]!.y;
+    expect(rightCueY).not.toBeCloseTo(leftCueY, 1);
+    expect((rightCueY - 250) * (leftCueY - 250)).toBeLessThan(0);
+
+    // Spin-aware aim preview shifts cue deflection forward/back
+    const prevDraw = computeAimPreview(setupPotShot(), 0, shotAngle, "eight_ball", 0, -0.9);
+    const prevFollow = computeAimPreview(setupPotShot(), 0, shotAngle, "eight_ball", 0, 0.9);
+    expect(prevDraw).not.toBeNull();
+    expect(prevFollow).not.toBeNull();
+    expect(prevDraw!.cueDeflectX).toBeLessThan(0);
+    expect(prevFollow!.cueDeflectX).toBeGreaterThan(0);
+  });
+
+  it("enforces WPBSA Snooker: 22-ball rack, D placement, Red->Color re-spot, fouls & endgame black win", () => {
+    const state = createInitialBilliardsState("snooker", "p1");
+    expect(state.balls).toHaveLength(22); // cue (0) + 6 colors (2..7) + 15 reds (8..22)
+    expect(state.snookerTarget).toBe("red");
+    expect(state.ballInHand).toBe(true);
+    expect(state.ballInHandKitchenOnly).toBe(true);
+
+    // Placement must be inside the Baulk "D" semicircle!
+    expect(isCuePlacementLegal(SNOOKER_BAULK_X - 35, 250, state.balls, 0, "snooker", true)).toBe(
+      true,
+    );
+    expect(isCuePlacementLegal(SNOOKER_BAULK_X + 60, 250, state.balls, 0, "snooker", true)).toBe(
+      false,
+    );
+
+    // 1. Pot a Red (id 8) -> +1 pt, break 1, next target is "color"
+    state.phase = "playing";
+    state.ballInHand = false;
+    state.ballInHandKitchenOnly = false;
+    for (const b of state.balls) {
+      if (b.id >= 9) b.potted = false; // keep reds on table
+      if (b.id !== 0 && b.id !== 8 && b.id !== 7) {
+        // park other balls safely out of shot path
+        b.x = 200 + (b.id % 5) * 35;
+        b.y = 420 - Math.floor(b.id / 5) * 35;
+      }
+    }
+    const cue = state.balls.find((b) => b.id === 0)!;
+    const red8 = state.balls.find((b) => b.id === 8)!;
+    const tr = TABLE_POCKETS.find((p) => p.id === "tr")!;
+    red8.x = tr.x - 48;
+    red8.y = tr.y + 48;
+    cue.x = red8.x - 75;
+    cue.y = red8.y + 75;
+
+    const afterRed = applyBilliardsShot(state, "p1", {
+      angle: Math.atan2(red8.y - cue.y, red8.x - cue.x),
+      power: 0.45,
+    });
+    expect(afterRed.p1Score).toBe(1);
+    expect(afterRed.currentBreak).toBe(1);
+    expect(afterRed.p1HighBreak).toBe(1);
+    expect(afterRed.turn).toBe("p1");
+    expect(afterRed.snookerTarget).toBe("color");
+
+    // 2. Now on Color: pot Black (id 7) -> +7 pts, break 8, Black RE-SPOTS because reds remain!
+    const cue2 = afterRed.balls.find((b) => b.id === 0)!;
+    const black = afterRed.balls.find((b) => b.id === 7)!;
+    black.x = tr.x - 48;
+    black.y = tr.y + 48;
+    cue2.x = black.x - 75;
+    cue2.y = black.y + 75;
+
+    const afterBlack = applyBilliardsShot(afterRed, "p1", {
+      angle: Math.atan2(black.y - cue2.y, black.x - cue2.x),
+      power: 0.45,
+    });
+    expect(afterBlack.p1Score).toBe(8);
+    expect(afterBlack.currentBreak).toBe(8);
+    expect(afterBlack.p1HighBreak).toBe(8);
+    expect(afterBlack.turn).toBe("p1");
+    expect(afterBlack.snookerTarget).toBe("red");
+    expect(afterBlack.balls.find((b) => b.id === 7)!.potted).toBe(false); // re-spotted!
+
+    // 3. Foul on wrong color: hitting Black (7) while ON RED awards 7 penalty pts to p2!
+    const cue3 = afterBlack.balls.find((b) => b.id === 0)!;
+    const black3 = afterBlack.balls.find((b) => b.id === 7)!;
+    cue3.x = black3.x - 80;
+    cue3.y = black3.y;
+    const afterFoul = applyBilliardsShot(afterBlack, "p1", { angle: 0, power: 0.3 });
+    expect(afterFoul.foulMessage).not.toBeNull();
+    expect(afterFoul.p2Score).toBe(7);
+    expect(afterFoul.currentBreak).toBe(0);
+    expect(afterFoul.turn).toBe("p2");
+
+    // 4. Endgame final Black clearance wins the frame!
+    const endgame = createInitialBilliardsState("snooker", "p1");
+    endgame.phase = "playing";
+    endgame.ballInHand = false;
+    endgame.ballInHandKitchenOnly = false;
+    endgame.snookerTarget = "black";
+    endgame.p1Score = 40;
+    endgame.p2Score = 35;
+    for (const b of endgame.balls) {
+      if (b.id !== 0 && b.id !== 7) b.potted = true;
+    }
+    const ecue = endgame.balls.find((b) => b.id === 0)!;
+    const eblack = endgame.balls.find((b) => b.id === 7)!;
+    eblack.x = tr.x - 48;
+    eblack.y = tr.y + 48;
+    ecue.x = eblack.x - 75;
+    ecue.y = eblack.y + 75;
+
+    const frameWin = applyBilliardsShot(endgame, "p1", {
+      angle: Math.atan2(eblack.y - ecue.y, eblack.x - ecue.x),
+      power: 0.45,
+    });
+    expect(frameWin.p1Score).toBe(47);
+    expect(frameWin.phase).toBe("finished");
+    expect(frameWin.winner).toBe("p1");
+    expect(frameWin.winReason).toBe("snooker_frame_win");
+  });
+
+  it("computes valid 3-tier AI bot shots across all 4 variants without errors", () => {
+    for (const variant of ["eight_ball", "nine_ball", "pyramid", "snooker"] as const) {
       const s0 = createInitialBilliardsState(variant, "p1");
       const botBreak = computeBilliardsBotShot(s0, "guru", () => 0.5);
       const s1 = applyBilliardsShot(s0, "p1", botBreak);

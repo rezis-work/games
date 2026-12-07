@@ -11,6 +11,8 @@ import { useI18n } from "@/lib/i18n";
 import {
   type BilliardsBotProfile,
   POOL_BALL_STYLES,
+  SNOOKER_COLOR_STYLES,
+  type SnookerTarget,
   getLowestRemainingBallId,
 } from "@casino/game-billiards/logic";
 import type { BilliardsVariant } from "@casino/game-billiards/physics";
@@ -89,7 +91,78 @@ const VARIANT_META: Record<
       "Foul (missing all balls, direct scratch with no contact, or no rail) awards your opponent +1 penalty point and passes the turn.",
     ],
   },
+  snooker: {
+    title: "Snooker",
+    badge: "WPBSA 15-RED",
+    icon: "🔴",
+    clothLabel: "Crucible Baize Green",
+    accentCls: "border-rose-400/50 from-rose-500/20 via-[#0d2219] to-[#080f1c]",
+    summary:
+      "15 Reds (1 pt) + 6 Colors (2–7 pts). Alternate Red & Color, build massive breaks, clear the colors to win!",
+    rules: [
+      "Break from inside the Baulk 'D' semicircle. Alternate potting a Red (1 pt) followed by any Color — Yellow (2), Green (3), Brown (4), Blue (5), Pink (6), Black (7).",
+      "While Reds remain on the table, every legally potted Color re-spots onto its designated spot (or highest open spot) and your live Break climbs!",
+      "Once all 15 Reds are cleared, pot the 6 Colors in strict ascending order: Yellow → Green → Brown → Blue → Pink → Black. Tied scores trigger a sudden-death Re-Spotted Black!",
+      "Fouls (hitting wrong ball first, potting wrong ball, or scratching) award 4–7 penalty points to your opponent. Scratching gives Ball-in-Hand inside the 'D'.",
+    ],
+  },
 };
+
+const ALL_VARIANTS = ["eight_ball", "nine_ball", "pyramid", "snooker"] as const;
+
+function formatSnookerTargetBadge(target?: SnookerTarget): { label: string; cls: string } {
+  switch (target) {
+    case "color":
+      return {
+        label: "🌈 ON ANY COLOR (2–7)",
+        cls: "border-amber-400/50 bg-amber-500/20 text-amber-200",
+      };
+    case "yellow":
+      return {
+        label: "🟡 ON YELLOW (2)",
+        cls: "border-yellow-400/50 bg-yellow-500/20 text-yellow-200",
+      };
+    case "green":
+      return {
+        label: "🟢 ON GREEN (3)",
+        cls: "border-emerald-400/50 bg-emerald-500/20 text-emerald-200",
+      };
+    case "brown":
+      return {
+        label: "🟤 ON BROWN (4)",
+        cls: "border-amber-600/60 bg-amber-900/40 text-amber-200",
+      };
+    case "blue":
+      return {
+        label: "🔵 ON BLUE (5)",
+        cls: "border-blue-400/50 bg-blue-500/20 text-blue-200",
+      };
+    case "pink":
+      return {
+        label: "🩷 ON PINK (6)",
+        cls: "border-pink-400/50 bg-pink-500/20 text-pink-200",
+      };
+    case "black":
+      return {
+        label: "⚫ ON BLACK (7)",
+        cls: "border-slate-400/60 bg-slate-800 text-white",
+      };
+    default:
+      return {
+        label: "🔴 ON RED (1)",
+        cls: "border-rose-400/50 bg-rose-500/20 text-rose-200",
+      };
+  }
+}
+
+function formatSpinLabel(sx: number, sy: number): string {
+  const parts: string[] = [];
+  if (sy >= 0.25) parts.push("Follow");
+  else if (sy <= -0.25) parts.push("Draw");
+  if (sx <= -0.25) parts.push("Left");
+  else if (sx >= 0.25) parts.push("Right");
+  return parts.length > 0 ? parts.join(" + ") : "Center";
+}
 
 const STAKE_PRESETS = [
   { label: "$10", minor: 1_000 },
@@ -120,6 +193,27 @@ function MiniBallIcon({
         }`}
       >
         {potted ? "●" : ""}
+      </span>
+    );
+  }
+  if (variant === "snooker") {
+    const isRed = ballId >= 8;
+    const sc = SNOOKER_COLOR_STYLES[ballId];
+    const bg = isRed ? "#dc2626" : (sc?.cssHex ?? "#dc2626");
+    const lightBg = ballId === 2 || ballId === 6;
+    return (
+      <span
+        title={isRed ? "Red (1 pt)" : `${sc?.name ?? "Color"} (${sc?.points ?? ballId} pts)`}
+        className={`inline-flex h-6 w-6 items-center justify-center rounded-full border font-mono text-[9px] font-black shadow transition ${
+          potted ? "scale-90 opacity-20 grayscale" : "opacity-100"
+        } ${
+          highlight
+            ? "ring-2 ring-amber-300 ring-offset-1 ring-offset-slate-950"
+            : "border-slate-950/80"
+        } ${lightBg ? "text-slate-950" : "text-white"}`}
+        style={{ background: bg }}
+      >
+        {isRed ? 1 : (sc?.points ?? ballId)}
       </span>
     );
   }
@@ -173,6 +267,7 @@ export function BilliardsArena() {
 
   const powerTrackRef = useRef<HTMLDivElement | null>(null);
   const draggingPowerRef = useRef(false);
+  const draggingSpinRef = useRef(false);
   const pullPowerRef = useRef(0);
   const spaceChargingRef = useRef<number | null>(null);
   const botTimerRef = useRef<number | null>(null);
@@ -415,16 +510,31 @@ export function BilliardsArena() {
     }
   };
 
-  // Interactive Cue-Tip Spin Pad click/drag
-  const handleSpinPick = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!myTurnToShoot) return;
+  // Interactive Cue-Tip Spin Pad click & drag (Follow, Draw, Left/Right English)
+  const updateSpinFromEvent = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     const ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1); // +1 = top (follow), -1 = bottom (draw)
     const mag = Math.hypot(nx, ny);
-    const scale = mag > 0.85 ? 0.85 / mag : 1;
+    const scale = mag > 0.88 ? 0.88 / mag : 1;
     setSpinX(Math.round(nx * scale * 100) / 100);
     setSpinY(Math.round(ny * scale * 100) / 100);
+  };
+
+  const handleSpinDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!myTurnToShoot) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    draggingSpinRef.current = true;
+    updateSpinFromEvent(e);
+  };
+
+  const handleSpinMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingSpinRef.current || !myTurnToShoot) return;
+    updateSpinFromEvent(e);
+  };
+
+  const handleSpinUp = () => {
+    draggingSpinRef.current = false;
   };
 
   const handleStartBotMatch = async (variant = selectedVariant, bot = selectedBot) => {
@@ -522,8 +632,8 @@ export function BilliardsArena() {
                 </span>
               </div>
               <div className="text-[10px] font-bold text-slate-400">
-                Rack #{activeMatch.gamesPlayed + 1} • Series {activeMatch.p1.score}–
-                {activeMatch.p2.score}
+                {activeMatch.variant === "snooker" ? "Frame" : "Rack"} #
+                {activeMatch.gamesPlayed + 1} • Series {activeMatch.p1.score}–{activeMatch.p2.score}
               </div>
             </div>
           </div>
@@ -550,7 +660,17 @@ export function BilliardsArena() {
                     {gState.variant === "pyramid" && (
                       <span className="font-mono text-xs text-emerald-300">{gState.p1Score}/8</span>
                     )}
+                    {gState.variant === "snooker" && (
+                      <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono text-xs font-black text-emerald-300">
+                        {gState.p1Score} pts
+                      </span>
+                    )}
                   </div>
+                  {gState.variant === "snooker" && (gState.p1HighBreak ?? 0) > 0 && (
+                    <div className="mt-0.5 font-mono text-[9px] font-bold text-amber-300">
+                      High Break: {gState.p1HighBreak}
+                    </div>
+                  )}
                   {gState.variant === "eight_ball" && p1Balls.length > 0 && (
                     <div className="mt-1 flex items-center gap-1">
                       {p1Balls.map((bid) => (
@@ -587,7 +707,17 @@ export function BilliardsArena() {
                     {gState.variant === "pyramid" && (
                       <span className="font-mono text-xs text-emerald-300">{gState.p2Score}/8</span>
                     )}
+                    {gState.variant === "snooker" && (
+                      <span className="rounded bg-rose-500/20 px-1.5 py-0.5 font-mono text-xs font-black text-rose-300">
+                        {gState.p2Score} pts
+                      </span>
+                    )}
                   </div>
+                  {gState.variant === "snooker" && (gState.p2HighBreak ?? 0) > 0 && (
+                    <div className="mt-0.5 font-mono text-[9px] font-bold text-amber-300">
+                      High Break: {gState.p2HighBreak}
+                    </div>
+                  )}
                   {gState.variant === "eight_ball" && p2Balls.length > 0 && (
                     <div className="mt-1 flex items-center gap-1">
                       {p2Balls.map((bid) => (
@@ -636,46 +766,102 @@ export function BilliardsArena() {
           </div>
         </div>
 
-        {/* 9-Ball Rotation Tracker OR Russian Pyramid 8-Ball Progress Bar */}
-        {gState && (gState.variant === "nine_ball" || gState.variant === "pyramid") && (
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-slate-950/75 px-3 py-1.5">
-            {gState.variant === "nine_ball" ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-mono text-[10px] font-black uppercase tracking-wider text-amber-300">
-                  TARGET ORDER:
-                </span>
-                {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((bid) => (
-                  <MiniBallIcon
-                    key={bid}
-                    ballId={bid}
-                    variant="nine_ball"
-                    potted={gState.balls.find((b) => b.id === bid)?.potted ?? false}
-                    highlight={lowest9 === bid}
-                  />
-                ))}
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold">
-                <span className="text-emerald-300">
-                  ⚪ FREE PYRAMID (First to 8):{" "}
-                  <strong className="text-white">
-                    {activeMatch.p1.username} {gState.p1Score}/8
-                  </strong>{" "}
-                  •{" "}
-                  <strong className="text-white">
-                    {activeMatch.p2.username} {gState.p2Score}/8
-                  </strong>
-                </span>
-                <span className="text-amber-300">
-                  Active Cue:{" "}
-                  {gState.activeCueBallId === 0
-                    ? "🔴 Crimson Ball"
-                    : `⚪ Ivory #${gState.activeCueBallId}`}
-                </span>
-              </div>
-            )}
-          </div>
-        )}
+        {/* 9-Ball Rotation Tracker OR Russian Pyramid OR Snooker Break & Color Bar */}
+        {gState &&
+          (gState.variant === "nine_ball" ||
+            gState.variant === "pyramid" ||
+            gState.variant === "snooker") && (
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-slate-950/75 px-3 py-1.5">
+              {gState.variant === "nine_ball" ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-[10px] font-black uppercase tracking-wider text-amber-300">
+                    TARGET ORDER:
+                  </span>
+                  {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((bid) => (
+                    <MiniBallIcon
+                      key={bid}
+                      ballId={bid}
+                      variant="nine_ball"
+                      potted={gState.balls.find((b) => b.id === bid)?.potted ?? false}
+                      highlight={lowest9 === bid}
+                    />
+                  ))}
+                </div>
+              ) : gState.variant === "pyramid" ? (
+                <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold">
+                  <span className="text-emerald-300">
+                    ⚪ FREE PYRAMID (First to 8):{" "}
+                    <strong className="text-white">
+                      {activeMatch.p1.username} {gState.p1Score}/8
+                    </strong>{" "}
+                    •{" "}
+                    <strong className="text-white">
+                      {activeMatch.p2.username} {gState.p2Score}/8
+                    </strong>
+                  </span>
+                  <span className="text-amber-300">
+                    Active Cue:{" "}
+                    {gState.activeCueBallId === 0
+                      ? "🔴 Crimson Ball"
+                      : `⚪ Ivory #${gState.activeCueBallId}`}
+                  </span>
+                </div>
+              ) : (
+                (() => {
+                  const redsRemaining = gState.balls.filter((b) => b.id >= 8 && !b.potted).length;
+                  const tBadge = formatSnookerTargetBadge(gState.snookerTarget);
+                  const curBreak = gState.currentBreak ?? 0;
+                  const targetColorId =
+                    gState.snookerTarget === "yellow"
+                      ? 2
+                      : gState.snookerTarget === "green"
+                        ? 3
+                        : gState.snookerTarget === "brown"
+                          ? 4
+                          : gState.snookerTarget === "blue"
+                            ? 5
+                            : gState.snookerTarget === "pink"
+                              ? 6
+                              : gState.snookerTarget === "black"
+                                ? 7
+                                : null;
+                  return (
+                    <>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`rounded-lg border px-2 py-0.5 font-mono text-[10px] font-black uppercase ${tBadge.cls}`}
+                        >
+                          {tBadge.label}
+                        </span>
+                        {curBreak > 0 && (
+                          <span className="rounded-lg border border-amber-400/50 bg-amber-400/20 px-2 py-0.5 font-mono text-[10px] font-black text-amber-200">
+                            🔥 BREAK {curBreak}
+                          </span>
+                        )}
+                        <span className="font-mono text-[10px] font-bold text-slate-300">
+                          REDS: <strong className="text-rose-300">{redsRemaining}</strong>/15
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-[9px] font-black uppercase text-slate-400">
+                          COLORS:
+                        </span>
+                        {[2, 3, 4, 5, 6, 7].map((cid) => (
+                          <MiniBallIcon
+                            key={cid}
+                            ballId={cid}
+                            variant="snooker"
+                            potted={gState.balls.find((b) => b.id === cid)?.potted ?? false}
+                            highlight={gState.snookerTarget === "color" || targetColorId === cid}
+                          />
+                        ))}
+                      </div>
+                    </>
+                  );
+                })()
+              )}
+            </div>
+          )}
 
         {/* Live Referee Callout Strip */}
         {gState && (
@@ -697,7 +883,9 @@ export function BilliardsArena() {
             </span>
             {myTurnToShoot && gState.ballInHand && (
               <span className="shrink-0 animate-pulse rounded-lg bg-emerald-400 px-2.5 py-0.5 font-mono text-[10px] font-black text-slate-950">
-                ✋ DRAG CUE BALL TO PLACE
+                {gState.variant === "snooker" && gState.ballInHandKitchenOnly
+                  ? '✋ PLACE CUE IN THE "D"'
+                  : "✋ DRAG CUE BALL TO PLACE"}
               </span>
             )}
             {myTurnToShoot && gState.variant === "pyramid" && gState.phase === "playing" && (
@@ -756,8 +944,8 @@ export function BilliardsArena() {
                   <div className="mb-1.5 text-[11px] font-black uppercase text-slate-400">
                     Game Variant
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(["eight_ball", "nine_ball", "pyramid"] as const).map((v) => (
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {ALL_VARIANTS.map((v) => (
                       <button
                         key={v}
                         type="button"
@@ -865,6 +1053,8 @@ export function BilliardsArena() {
                 mySeat={activeMatch.mySeat}
                 aimAngle={aimAngle}
                 pullPower={pullPower}
+                spinX={spinX}
+                spinY={spinY}
                 muted={muted}
                 fullscreen={liveFull}
                 onAimAngleChange={setAimAngle}
@@ -878,16 +1068,36 @@ export function BilliardsArena() {
                 <div className="absolute inset-0 z-30 flex items-center justify-center rounded-2xl bg-slate-950/85 p-4 backdrop-blur-md">
                   <div className="w-full max-w-md space-y-4 rounded-3xl border border-emerald-400/50 bg-gradient-to-b from-[#102032] to-[#080f1d] p-6 text-center shadow-2xl">
                     <div className="text-5xl">
-                      {gState.winner === activeMatch.mySeat ? "🏆" : "🎱"}
+                      {gState.winner === activeMatch.mySeat ? "🏆" : vMeta.icon}
                     </div>
                     <h2
                       className={`text-3xl font-black uppercase ${
                         gState.winner === activeMatch.mySeat ? "text-emerald-400" : "text-rose-400"
                       }`}
                     >
-                      {gState.winner === activeMatch.mySeat ? "YOU WON THE RACK!" : "RACK LOST"}
+                      {gState.winner === activeMatch.mySeat
+                        ? activeMatch.variant === "snooker"
+                          ? "YOU WON THE FRAME!"
+                          : "YOU WON THE RACK!"
+                        : activeMatch.variant === "snooker"
+                          ? "FRAME LOST"
+                          : "RACK LOST"}
                     </h2>
                     <p className="text-xs font-bold text-slate-300">{gState.lastCallout}</p>
+                    {gState.variant === "snooker" && (
+                      <div className="flex items-center justify-center gap-4 rounded-xl border border-white/10 bg-slate-900/80 py-2 font-mono text-xs font-black text-slate-200">
+                        <span>
+                          Score: <strong className="text-emerald-300">{gState.p1Score}</strong> –{" "}
+                          <strong className="text-rose-300">{gState.p2Score}</strong>
+                        </span>
+                        <span>
+                          High Break:{" "}
+                          <strong className="text-amber-300">
+                            {Math.max(gState.p1HighBreak ?? 0, gState.p2HighBreak ?? 0)}
+                          </strong>
+                        </span>
+                      </div>
+                    )}
                     {activeMatch.wager > 0 && (
                       <div className="rounded-xl border border-amber-400/35 bg-amber-950/35 py-2 font-mono text-sm font-black text-amber-300">
                         {gState.winner === activeMatch.mySeat
@@ -926,16 +1136,25 @@ export function BilliardsArena() {
 
             {/* Right: Tactile Pro Cue Control Deck (Pull-Back Power Bar + Cue-Tip Spin Pad + Fine Aim!) */}
             <div className="flex flex-row items-center justify-between gap-2.5 rounded-2xl border border-emerald-500/25 bg-[#091222] p-2.5 shadow-xl lg:flex-col lg:justify-between lg:py-3">
-              {/* Cue-Tip English (Spin) Pad */}
+              {/* Cue-Tip English (Spin) Pad with Drag & Quick Spin Presets */}
               <div className="flex flex-col items-center gap-1">
                 <div className="font-mono text-[9px] font-black uppercase tracking-wider text-cyan-300">
-                  SPIN
+                  {formatSpinLabel(spinX, spinY)}
                 </div>
                 <div
-                  onPointerDown={handleSpinPick}
-                  title="Tap top for Follow, bottom for Draw, sides for English"
-                  className="relative h-14 w-14 cursor-crosshair rounded-full border-2 border-slate-400 bg-gradient-to-br from-white via-slate-100 to-slate-300 shadow-inner sm:h-16 sm:w-16"
+                  onPointerDown={handleSpinDown}
+                  onPointerMove={handleSpinMove}
+                  onPointerUp={handleSpinUp}
+                  onPointerCancel={handleSpinUp}
+                  title="Drag tip: Top = Follow, Bottom = Screw-Back Draw, Left/Right = Side English"
+                  className={`relative h-14 w-14 touch-none select-none rounded-full border-2 bg-gradient-to-br from-white via-slate-100 to-slate-300 shadow-inner transition sm:h-16 sm:w-16 ${
+                    myTurnToShoot
+                      ? "cursor-crosshair border-cyan-300/80 shadow-[0_0_16px_rgba(34,211,238,0.22)]"
+                      : "border-slate-600 opacity-50"
+                  }`}
                 >
+                  {/* Pro-Cup Reference Rings */}
+                  <div className="pointer-events-none absolute inset-2 rounded-full border border-dashed border-slate-300/90" />
                   <div className="pointer-events-none absolute inset-x-2 top-1/2 h-px bg-slate-300" />
                   <div className="pointer-events-none absolute inset-y-2 left-1/2 w-px bg-slate-300" />
                   <span
@@ -946,6 +1165,68 @@ export function BilliardsArena() {
                     }}
                   />
                 </div>
+                <div className="grid grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    disabled={!myTurnToShoot}
+                    onClick={() => {
+                      setSpinX(0);
+                      setSpinY(0.78);
+                    }}
+                    className={`cursor-pointer rounded px-1.5 py-0.5 font-mono text-[8px] font-black uppercase transition disabled:opacity-40 ${
+                      spinY >= 0.4
+                        ? "bg-emerald-400 text-slate-950"
+                        : "bg-slate-800 text-emerald-300 hover:bg-slate-700"
+                    }`}
+                  >
+                    TOP
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!myTurnToShoot}
+                    onClick={() => {
+                      setSpinX(0);
+                      setSpinY(-0.82);
+                    }}
+                    className={`cursor-pointer rounded px-1.5 py-0.5 font-mono text-[8px] font-black uppercase transition disabled:opacity-40 ${
+                      spinY <= -0.4
+                        ? "bg-rose-400 text-slate-950"
+                        : "bg-slate-800 text-rose-300 hover:bg-slate-700"
+                    }`}
+                  >
+                    DRAW
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!myTurnToShoot}
+                    onClick={() => {
+                      setSpinX(-0.75);
+                      setSpinY(0);
+                    }}
+                    className={`cursor-pointer rounded px-1.5 py-0.5 font-mono text-[8px] font-black uppercase transition disabled:opacity-40 ${
+                      spinX <= -0.4
+                        ? "bg-cyan-400 text-slate-950"
+                        : "bg-slate-800 text-cyan-300 hover:bg-slate-700"
+                    }`}
+                  >
+                    L-EN
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!myTurnToShoot}
+                    onClick={() => {
+                      setSpinX(0.75);
+                      setSpinY(0);
+                    }}
+                    className={`cursor-pointer rounded px-1.5 py-0.5 font-mono text-[8px] font-black uppercase transition disabled:opacity-40 ${
+                      spinX >= 0.4
+                        ? "bg-cyan-400 text-slate-950"
+                        : "bg-slate-800 text-cyan-300 hover:bg-slate-700"
+                    }`}
+                  >
+                    R-EN
+                  </button>
+                </div>
                 {(spinX !== 0 || spinY !== 0) && (
                   <button
                     type="button"
@@ -955,7 +1236,7 @@ export function BilliardsArena() {
                     }}
                     className="cursor-pointer font-mono text-[9px] font-bold text-slate-400 hover:text-white"
                   >
-                    Reset
+                    Center
                   </button>
                 )}
               </div>
@@ -1109,15 +1390,17 @@ export function BilliardsArena() {
             <GameIcon slug="billiards" className="h-14 w-14 shrink-0 sm:h-16 sm:w-16" />
             <div>
               <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 py-0.5 text-[10px] font-black uppercase tracking-widest text-emerald-200">
-                🎱 WPA POOL &amp; RUSSIAN PYRAMID • REALISTIC PHYSICS &amp; SPIN
+                🎱 POOL, RUSSIAN PYRAMID &amp; WPBSA SNOOKER • 3D BALL SPIN PHYSICS
               </div>
               <h1 className="mt-2 text-2xl font-black tracking-tight text-white sm:text-4xl">
-                Billiards &amp; Pool Championship Hall
+                Billiards, Pool &amp; Snooker Hall
               </h1>
               <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-slate-300 sm:text-sm">
-                Master official <strong>8-Ball Pool</strong>, <strong>9-Ball Rotation</strong>, and{" "}
-                <strong>Russian Free Pyramid (ბილიარდი)</strong> with ghost-ball aiming, cue-tip
-                spin English, procedural ball-clack audio &amp; 3-tier AI bots or 1v1 Friend stakes!
+                Master official <strong>8-Ball Pool</strong>, <strong>9-Ball Rotation</strong>,{" "}
+                <strong>Russian Free Pyramid (ბილიარდი)</strong>, and{" "}
+                <strong>WPBSA 15-Red Snooker</strong> with realistic 3D rolling ball spin, Follow
+                &amp; Screw-Back Draw, side English swerve, procedural clack audio &amp; 3-tier AI
+                bots or 1v1 Friend stakes!
               </p>
             </div>
           </div>
@@ -1181,9 +1464,9 @@ export function BilliardsArena() {
 
       {tab === "play" ? (
         <div className="space-y-6">
-          {/* 1. Variant Selector Cards (8-Ball Pool / 9-Ball Pool / Russian Free Pyramid!) */}
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            {(["eight_ball", "nine_ball", "pyramid"] as const).map((v) => {
+          {/* 1. Variant Selector Cards (8-Ball / 9-Ball / Russian Free Pyramid / WPBSA Snooker!) */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {ALL_VARIANTS.map((v) => {
               const meta = VARIANT_META[v];
               const picked = selectedVariant === v;
               return (
@@ -1195,9 +1478,9 @@ export function BilliardsArena() {
                     picked ? "ring-2 ring-emerald-400" : "opacity-80 hover:opacity-100"
                   }`}
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-3xl">{meta.icon}</span>
-                    <span className="rounded-full border border-white/15 bg-black/30 px-2.5 py-0.5 font-mono text-[9px] font-black text-emerald-200">
+                    <span className="rounded-full border border-white/15 bg-black/30 px-2 py-0.5 font-mono text-[9px] font-black text-emerald-200">
                       {meta.badge}
                     </span>
                   </div>
@@ -1301,8 +1584,8 @@ export function BilliardsArena() {
                 </div>
                 {friends.length === 0 ? (
                   <p className="text-xs text-slate-400">
-                    Add friends from the Friends drawer to challenge them to 8-Ball, 9-Ball, or
-                    Russian Pyramid for live stakes!
+                    Add friends from the Friends drawer to challenge them to 8-Ball, 9-Ball, Russian
+                    Pyramid, or Snooker for live stakes!
                   </p>
                 ) : (
                   <div className="space-y-2">

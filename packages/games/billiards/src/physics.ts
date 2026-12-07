@@ -1,4 +1,4 @@
-export type BilliardsVariant = "eight_ball" | "nine_ball" | "pyramid";
+export type BilliardsVariant = "eight_ball" | "nine_ball" | "pyramid" | "snooker";
 
 export interface BilliardsBall {
   readonly id: number; // 0 = cue ball, 1..15 = numbered balls
@@ -61,6 +61,18 @@ export const HEAD_STRING_X = 250;
 export const FOOT_SPOT = { x: 750, y: 250 } as const;
 export const HEAD_SPOT = { x: 250, y: 250 } as const;
 
+/** Official WPBSA Snooker table markings scaled cleanly to 1000x500 playfield */
+export const SNOOKER_BAULK_X = 215;
+export const SNOOKER_D_RADIUS = 85;
+export const SNOOKER_SPOTS: Record<number, { readonly x: number; readonly y: number }> = {
+  2: { x: SNOOKER_BAULK_X, y: TABLE_H / 2 + SNOOKER_D_RADIUS }, // Yellow (2 pts)
+  3: { x: SNOOKER_BAULK_X, y: TABLE_H / 2 - SNOOKER_D_RADIUS }, // Green (3 pts)
+  4: { x: SNOOKER_BAULK_X, y: TABLE_H / 2 }, // Brown (4 pts)
+  5: { x: TABLE_W / 2, y: TABLE_H / 2 }, // Blue (5 pts)
+  6: { x: 725, y: TABLE_H / 2 }, // Pink (6 pts)
+  7: { x: 912, y: TABLE_H / 2 }, // Black (7 pts)
+};
+
 export interface PocketDef {
   readonly id: string;
   readonly x: number;
@@ -78,13 +90,19 @@ export const TABLE_POCKETS: readonly PocketDef[] = [
 ];
 
 export function getBallRadius(variant: BilliardsVariant): number {
-  return variant === "pyramid" ? 16.5 : 15;
+  if (variant === "pyramid") return 16.5;
+  if (variant === "snooker") return 11.5;
+  return 15;
 }
 
 export function getPocketCaptureRadius(variant: BilliardsVariant, isCorner: boolean): number {
   if (variant === "pyramid") {
     // Classic Russian Pyramid tighter championship pockets!
     return isCorner ? 26.5 : 25;
+  }
+  if (variant === "snooker") {
+    // Tighter rounded WPBSA Snooker pockets!
+    return isCorner ? 23.5 : 22;
   }
   return isCorner ? 31.5 : 29.5;
 }
@@ -100,7 +118,15 @@ export function isCuePlacementLegal(
   const r = getBallRadius(variant);
   const pad = r + 3;
   if (x < pad || x > TABLE_W - pad || y < pad || y > TABLE_H - pad) return false;
-  if (behindHeadString && x > HEAD_STRING_X) return false;
+  if (behindHeadString) {
+    if (variant === "snooker") {
+      // Official WPBSA rule: Cue ball in hand must be placed on or inside the "D" semicircle!
+      if (x > SNOOKER_BAULK_X + 1) return false;
+      if (Math.hypot(x - SNOOKER_BAULK_X, y - TABLE_H / 2) > SNOOKER_D_RADIUS + 1) return false;
+    } else if (x > HEAD_STRING_X) {
+      return false;
+    }
+  }
 
   for (const p of TABLE_POCKETS) {
     const capR = getPocketCaptureRadius(variant, p.isCorner);
@@ -167,7 +193,8 @@ export function simulateBilliardsShot(
     potted: b.potted,
   }));
 
-  const cue = balls.find((b) => b.id === input.cueBallId && !b.potted);
+  const cueBallId = input.cueBallId ?? 0;
+  const cue = balls.find((b) => b.id === cueBallId && !b.potted);
   if (!cue) {
     return {
       finalBalls: balls,
@@ -184,7 +211,7 @@ export function simulateBilliardsShot(
   const power = Math.max(0.08, Math.min(1, input.power));
   const spinX = Math.max(-1, Math.min(1, input.spinX ?? 0));
   const spinY = Math.max(-1, Math.min(1, input.spinY ?? 0));
-  const maxSpeed = variant === "pyramid" ? 1480 : 1420;
+  const maxSpeed = variant === "pyramid" ? 1480 : variant === "snooker" ? 1360 : 1420;
   const launchSpeed = 165 + power * (maxSpeed - 165);
 
   const dirX = Math.cos(input.angle);
@@ -192,16 +219,21 @@ export function simulateBilliardsShot(
   cue.vx = dirX * launchSpeed;
   cue.vy = dirY * launchSpeed;
 
-  // Residual cue-ball spin energy (applied on first object-ball contact for real Follow/Draw/Side!)
-  let cueFollowEnergy = spinY * launchSpeed * 0.42;
+  // Authentic cue-ball spin state:
+  // - cueFollowEnergy: topspin (+1) / screw-back draw (-1), applied smoothly by cloth grip right after impact!
+  // - cueSideEnergy: left/right English (-1..+1), creates live swerve curve, ball throw & sharp rail rebound!
+  let cueFollowEnergy = spinY * launchSpeed * 0.62;
   let cueSideEnergy = spinX;
+  let postHitFollowVelX = 0;
+  let postHitFollowVelY = 0;
+  let postHitFollowTimeLeft = 0;
 
   const dt = 1 / 120;
-  const maxTicks = 12 * 120; // up to 12s roll
-  const restitutionBall = 0.955;
-  const restitutionRail = 0.81;
-  const linearDrag = variant === "pyramid" ? 0.56 : 0.62;
-  const rollingDecel = 38; // realistic cloth slow-down near rest
+  const maxTicks = 13 * 120; // up to 13s roll
+  const restitutionBall = variant === "snooker" ? 0.96 : 0.955;
+  const restitutionRail = variant === "snooker" ? 0.83 : 0.81;
+  const linearDrag = variant === "pyramid" ? 0.56 : variant === "snooker" ? 0.54 : 0.62;
+  const rollingDecel = variant === "snooker" ? 32 : 38; // fast tournament baize cloth!
 
   const keyframes: ShotKeyframe[] = [];
   const audioEvents: ShotAudioEvent[] = [{ tSec: 0, kind: "strike", intensity: power }];
@@ -231,8 +263,36 @@ export function simulateBilliardsShot(
     const tSec = tick * dt;
     finalTick = tick;
 
-    // 1. Integrate positions & apply smooth cloth friction
-    let anyMoving = false;
+    // 1. Integrate positions, apply cloth spin grip (Follow/Draw/Swerve!) & smooth cloth friction
+    if (!cue.potted) {
+      // Smooth continuous Follow / Screw-Back Draw grip after object-ball impact!
+      if (postHitFollowTimeLeft > 0) {
+        const stepT = Math.min(dt, postHitFollowTimeLeft);
+        const frac = stepT / 0.16;
+        cue.vx += postHitFollowVelX * frac;
+        cue.vy += postHitFollowVelY * frac;
+        postHitFollowTimeLeft = Math.max(0, postHitFollowTimeLeft - stepT);
+      }
+
+      // Subtle lateral Massé / Swerve curve from Left/Right English while cue ball glides
+      const cueSpd = Math.hypot(cue.vx, cue.vy);
+      if (cueSpd > 45 && Math.abs(cueSideEnergy) > 0.08) {
+        const ux = cue.vx / cueSpd;
+        const uy = cue.vy / cueSpd;
+        // Perpendicular swerve axis (right English curves subtly right, left curves left)
+        const swerveAccel = cueSideEnergy * Math.min(155, cueSpd * 0.14);
+        cue.vx += -uy * swerveAccel * dt;
+        cue.vy += ux * swerveAccel * dt;
+        cueSideEnergy *= Math.exp(-0.28 * dt);
+      }
+
+      // Longitudinal spin decays gently over long pre-contact slides
+      if (firstHitBallId === null && Math.abs(cueFollowEnergy) > 2) {
+        cueFollowEnergy *= Math.exp(-0.35 * dt);
+      }
+    }
+
+    let anyMoving = postHitFollowTimeLeft > 0;
     for (const b of balls) {
       if (b.potted) continue;
       const spd = Math.hypot(b.vx, b.vy);
@@ -301,8 +361,8 @@ export function simulateBilliardsShot(
         impactSpd = Math.abs(b.vx);
         b.vx = Math.abs(b.vx) * restitutionRail;
         if (b.id === cue.id && Math.abs(cueSideEnergy) > 0.05) {
-          b.vy += cueSideEnergy * impactSpd * 0.22;
-          cueSideEnergy *= 0.4;
+          b.vy += cueSideEnergy * impactSpd * 0.36;
+          cueSideEnergy *= 0.48;
         }
         hitRail = true;
       } else if (b.x > TABLE_W - r) {
@@ -310,8 +370,8 @@ export function simulateBilliardsShot(
         impactSpd = Math.abs(b.vx);
         b.vx = -Math.abs(b.vx) * restitutionRail;
         if (b.id === cue.id && Math.abs(cueSideEnergy) > 0.05) {
-          b.vy -= cueSideEnergy * impactSpd * 0.22;
-          cueSideEnergy *= 0.4;
+          b.vy -= cueSideEnergy * impactSpd * 0.36;
+          cueSideEnergy *= 0.48;
         }
         hitRail = true;
       }
@@ -321,8 +381,8 @@ export function simulateBilliardsShot(
         impactSpd = Math.max(impactSpd, Math.abs(b.vy));
         b.vy = Math.abs(b.vy) * restitutionRail;
         if (b.id === cue.id && Math.abs(cueSideEnergy) > 0.05) {
-          b.vx -= cueSideEnergy * impactSpd * 0.22;
-          cueSideEnergy *= 0.4;
+          b.vx -= cueSideEnergy * impactSpd * 0.36;
+          cueSideEnergy *= 0.48;
         }
         hitRail = true;
       } else if (b.y > TABLE_H - r) {
@@ -330,8 +390,8 @@ export function simulateBilliardsShot(
         impactSpd = Math.max(impactSpd, Math.abs(b.vy));
         b.vy = -Math.abs(b.vy) * restitutionRail;
         if (b.id === cue.id && Math.abs(cueSideEnergy) > 0.05) {
-          b.vx += cueSideEnergy * impactSpd * 0.22;
-          cueSideEnergy *= 0.4;
+          b.vx += cueSideEnergy * impactSpd * 0.36;
+          cueSideEnergy *= 0.48;
         }
         hitRail = true;
       }
@@ -387,14 +447,27 @@ export function simulateBilliardsShot(
           b.vx += impulse * nx;
           b.vy += impulse * ny;
 
-          // Track first ball contacted by cue ball + apply Topspin (Follow) / Backspin (Draw)!
+          // Track first ball contacted by cue ball + apply smooth cloth-grip Follow / Draw & Throw!
           const involvesCue = a.id === cue.id || b.id === cue.id;
           if (involvesCue && firstHitBallId === null) {
-            firstHitBallId = a.id === cue.id ? b.id : a.id;
+            const obj = a.id === cue.id ? b : a;
+            firstHitBallId = obj.id;
             if (Math.abs(cueFollowEnergy) > 5) {
-              cue.vx += dirX * cueFollowEnergy;
-              cue.vy += dirY * cueFollowEnergy;
+              // Apply 30% immediately and 70% smoothly over 160ms so Draw visibly stops then zips backward!
+              cue.vx += dirX * cueFollowEnergy * 0.3;
+              cue.vy += dirY * cueFollowEnergy * 0.3;
+              postHitFollowVelX = dirX * cueFollowEnergy * 0.7;
+              postHitFollowVelY = dirY * cueFollowEnergy * 0.7;
+              postHitFollowTimeLeft = 0.16;
               cueFollowEnergy = 0;
+            }
+            // Spin-induced subtle throw on the struck object ball
+            if (Math.abs(cueSideEnergy) > 0.12) {
+              const tx = -ny;
+              const ty = nx;
+              const throwMag = -cueSideEnergy * Math.abs(velAlongNormal) * 0.045;
+              obj.vx += tx * throwMag;
+              obj.vy += ty * throwMag;
             }
           }
 
@@ -453,6 +526,8 @@ export function computeAimPreview(
   cueBallId: number,
   angle: number,
   variant: BilliardsVariant,
+  spinX = 0,
+  spinY = 0,
 ): AimPreviewResult | null {
   const cue = balls.find((b) => b.id === cueBallId && !b.potted);
   if (!cue) return null;
@@ -497,10 +572,14 @@ export function computeAimPreview(
     const tx = nx / len;
     const ty = ny / len;
 
-    // Cue ball tangent deflection perpendicular to object-ball normal
+    // Spin-aware cue ball post-contact direction (blends stun tangent with Follow/Draw & English!)
     const dot = dx * tx + dy * ty;
-    const defX = dx - dot * tx;
-    const defY = dy - dot * ty;
+    const stunX = dx - dot * tx;
+    const stunY = dy - dot * ty;
+    const sidePx = -dy;
+    const sidePy = dx;
+    const defX = stunX + dx * spinY * 0.72 + sidePx * spinX * 0.28;
+    const defY = stunY + dy * spinY * 0.72 + sidePy * spinX * 0.28;
     const dLen = Math.hypot(defX, defY);
 
     return {

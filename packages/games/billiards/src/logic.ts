@@ -4,6 +4,9 @@ import {
   FOOT_SPOT,
   HEAD_SPOT,
   HEAD_STRING_X,
+  SNOOKER_BAULK_X,
+  SNOOKER_D_RADIUS,
+  SNOOKER_SPOTS,
   type ShotAudioEvent,
   type ShotInput,
   type ShotKeyframe,
@@ -19,6 +22,15 @@ import {
 export type BilliardsSeat = "p1" | "p2";
 export type BilliardsGroup = "solids" | "stripes";
 export type BilliardsBotProfile = "beginner" | "professional" | "guru";
+export type SnookerTarget =
+  | "red"
+  | "color"
+  | "yellow"
+  | "green"
+  | "brown"
+  | "blue"
+  | "pink"
+  | "black";
 
 export interface BilliardsBotProfileInfo {
   readonly profile: BilliardsBotProfile;
@@ -78,9 +90,14 @@ export interface BilliardsGameState {
   // 8-Ball specific groups (null while table is open)
   p1Group: BilliardsGroup | null;
   p2Group: BilliardsGroup | null;
-  // Russian Pyramid score (first to 8 wins!) — also tracks balls potted for display in 8-ball/9-ball
+  // Russian Pyramid score (first to 8) / Snooker frame points / Pool potted counts
   p1Score: number;
   p2Score: number;
+  // Snooker-specific live frame state
+  snookerTarget?: SnookerTarget;
+  currentBreak?: number;
+  p1HighBreak?: number;
+  p2HighBreak?: number;
   shotCount: number;
   foulMessage: string | null;
   lastCallout: string;
@@ -150,6 +167,35 @@ export const POOL_BALL_STYLES: Record<number, BallVisualStyle> = {
   14: { id: 14, colorHex: 0x16a34a, cssHex: "#16a34a", isStripe: true, label: "14" },
   15: { id: 15, colorHex: 0x881337, cssHex: "#881337", isStripe: true, label: "15" },
 };
+
+export const SNOOKER_COLOR_STYLES: Record<
+  number,
+  {
+    readonly colorHex: number;
+    readonly cssHex: string;
+    readonly name: string;
+    readonly points: number;
+  }
+> = {
+  0: { colorHex: 0xf8fafc, cssHex: "#f8fafc", name: "Cue", points: 4 },
+  2: { colorHex: 0xfacc15, cssHex: "#facc15", name: "Yellow", points: 2 },
+  3: { colorHex: 0x16a34a, cssHex: "#16a34a", name: "Green", points: 3 },
+  4: { colorHex: 0x92400e, cssHex: "#92400e", name: "Brown", points: 4 },
+  5: { colorHex: 0x2563eb, cssHex: "#2563eb", name: "Blue", points: 5 },
+  6: { colorHex: 0xf472b6, cssHex: "#f472b6", name: "Pink", points: 6 },
+  7: { colorHex: 0x111827, cssHex: "#111827", name: "Black", points: 7 },
+};
+
+export function getSnookerBallPoints(ballId: number): number {
+  if (ballId >= 8) return 1; // Red
+  if (ballId >= 2 && ballId <= 7) return ballId;
+  return 4; // Cue ball scratch minimum
+}
+
+export function getSnookerBallName(ballId: number): string {
+  if (ballId >= 8) return "Red (1)";
+  return SNOOKER_COLOR_STYLES[ballId]?.name ?? `Ball #${ballId}`;
+}
 
 export function getBallGroup(ballId: number): BilliardsGroup | "eight" | "cue" {
   if (ballId === 0) return "cue";
@@ -227,6 +273,86 @@ function buildPyramidRack(): BilliardsBall[] {
   return balls;
 }
 
+/** Builds official WPBSA 15-Red Snooker rack (Cue 0 in D + 6 Colors 2..7 + 15 Reds 8..22!) */
+function buildSnookerRack(): BilliardsBall[] {
+  const r = getBallRadius("snooker");
+  const dx = r * 2 * 0.876;
+  const dy = r * 2 * 1.02;
+  const balls: BilliardsBall[] = [
+    // Cue ball starts inside the D
+    { id: 0, x: SNOOKER_BAULK_X - 36, y: TABLE_H / 2 + 38, vx: 0, vy: 0, potted: false },
+  ];
+  // 6 Colored balls on their official spots (id === point value: 2..7!)
+  for (const cid of [2, 3, 4, 5, 6, 7]) {
+    const sp = SNOOKER_SPOTS[cid]!;
+    balls.push({ id: cid, x: sp.x, y: sp.y, vx: 0, vy: 0, potted: false });
+  }
+  // 15 Reds (ids 8..22) in a tight 5-row triangle right behind the Pink spot!
+  const apexX = (SNOOKER_SPOTS[6]?.x ?? 725) + r * 2 + 4;
+  let redId = 8;
+  for (let row = 0; row < 5; row++) {
+    for (let col = 0; col <= row; col++) {
+      const x = Math.round((apexX + row * dx) * 10) / 10;
+      const y = Math.round((TABLE_H / 2 + (col - row / 2) * dy) * 10) / 10;
+      balls.push({ id: redId++, x, y, vx: 0, vy: 0, potted: false });
+    }
+  }
+  return balls;
+}
+
+const SNOOKER_ENDGAME_ORDER: ReadonlyArray<{
+  readonly id: number;
+  readonly target: SnookerTarget;
+}> = [
+  { id: 2, target: "yellow" },
+  { id: 3, target: "green" },
+  { id: 4, target: "brown" },
+  { id: 5, target: "blue" },
+  { id: 6, target: "pink" },
+  { id: 7, target: "black" },
+];
+
+function getNextSnookerEndgameTarget(balls: readonly BilliardsBall[]): SnookerTarget | null {
+  for (const step of SNOOKER_ENDGAME_ORDER) {
+    if (balls.some((b) => b.id === step.id && !b.potted)) return step.target;
+  }
+  return null;
+}
+
+function respotSnookerColor(ball: BilliardsBall, balls: readonly BilliardsBall[]): void {
+  const r = getBallRadius("snooker");
+  const isClear = (x: number, y: number) =>
+    balls.every((b) => b.potted || b.id === ball.id || Math.hypot(b.x - x, b.y - y) >= r * 2 + 1.5);
+
+  // Official WPBSA rule: own spot -> highest available color spot -> nearest open spot
+  const own = SNOOKER_SPOTS[ball.id];
+  if (own && isClear(own.x, own.y)) {
+    ball.potted = false;
+    ball.x = own.x;
+    ball.y = own.y;
+    return;
+  }
+  for (const cid of [7, 6, 5, 4, 3, 2]) {
+    const sp = SNOOKER_SPOTS[cid];
+    if (sp && isClear(sp.x, sp.y)) {
+      ball.potted = false;
+      ball.x = sp.x;
+      ball.y = sp.y;
+      return;
+    }
+  }
+  const open = findOpenSpot(
+    own?.x ?? FOOT_SPOT.x,
+    own?.y ?? FOOT_SPOT.y,
+    balls,
+    "snooker",
+    ball.id,
+  );
+  ball.potted = false;
+  ball.x = open.x;
+  ball.y = open.y;
+}
+
 export function createInitialBilliardsState(
   variant: BilliardsVariant = DEFAULT_BILLIARDS_VARIANT,
   starter: BilliardsSeat = "p1",
@@ -236,14 +362,18 @@ export function createInitialBilliardsState(
       ? buildNineBallRack()
       : variant === "pyramid"
         ? buildPyramidRack()
-        : buildEightBallRack();
+        : variant === "snooker"
+          ? buildSnookerRack()
+          : buildEightBallRack();
 
   const introCallout =
     variant === "eight_ball"
       ? "8-Ball Pool • Break from behind the head string!"
       : variant === "nine_ball"
         ? "9-Ball Rotation • Hit the 1-ball first on the break!"
-        : "Russian Free Pyramid • Break with the Crimson ball, then shoot ANY ball! First to 8 wins!";
+        : variant === "snooker"
+          ? "Official Snooker • Break from the D onto the Reds! Alternate Red (1) → Color (2–7)!"
+          : "Russian Free Pyramid • Break with the Crimson ball, then shoot ANY ball! First to 8 wins!";
 
   return {
     variant,
@@ -257,6 +387,9 @@ export function createInitialBilliardsState(
     p2Group: null,
     p1Score: 0,
     p2Score: 0,
+    ...(variant === "snooker"
+      ? { snookerTarget: "red" as const, currentBreak: 0, p1HighBreak: 0, p2HighBreak: 0 }
+      : {}),
     shotCount: 0,
     foulMessage: null,
     lastCallout: introCallout,
@@ -286,6 +419,21 @@ export function getLegalTargetBallIds(state: BilliardsGameState): number[] {
 
   if (state.variant === "pyramid") {
     return state.balls.filter((b) => !b.potted && b.id !== state.activeCueBallId).map((b) => b.id);
+  }
+
+  if (state.variant === "snooker") {
+    const target = state.snookerTarget ?? "red";
+    if (target === "red") {
+      return state.balls.filter((b) => !b.potted && b.id >= 8).map((b) => b.id);
+    }
+    if (target === "color") {
+      return state.balls.filter((b) => !b.potted && b.id >= 2 && b.id <= 7).map((b) => b.id);
+    }
+    const step = SNOOKER_ENDGAME_ORDER.find((s) => s.target === target);
+    if (step) {
+      return state.balls.some((b) => b.id === step.id && !b.potted) ? [step.id] : [];
+    }
+    return [];
   }
 
   // 8-Ball Pool
@@ -417,6 +565,10 @@ export function applyBilliardsShot(
   let p2Group = state.p2Group;
   let p1Score = state.p1Score;
   let p2Score = state.p2Score;
+  let snookerTarget: SnookerTarget | undefined = state.snookerTarget;
+  let currentBreak = state.currentBreak ?? 0;
+  let p1HighBreak = state.p1HighBreak ?? 0;
+  let p2HighBreak = state.p2HighBreak ?? 0;
   let foul = false;
   let foulMessage: string | null = null;
   let callout = "Turn passes.";
@@ -626,7 +778,169 @@ export function applyBilliardsShot(
   }
 
   // =========================================================================
-  // REFEREE 3: IPC RUSSIAN BILLIARDS (FREE PYRAMID — FIRST TO 8 WINS!)
+  // REFEREE 3: OFFICIAL WPBSA SNOOKER (15 REDS + 6 COLORS!)
+  // =========================================================================
+  else if (state.variant === "snooker") {
+    const curTarget = state.snookerTarget ?? "red";
+    const scratched = sim.pocketedBallIds.includes(0);
+    const pottedReds = sim.pocketedBallIds.filter((id) => id >= 8);
+    const pottedColors = sim.pocketedBallIds.filter((id) => id >= 2 && id <= 7);
+    const redsRemainingBefore = state.balls.some((b) => !b.potted && b.id >= 8);
+    const redsRemainingAfter = nextBalls.some((b) => !b.potted && b.id >= 8);
+    const isEndgameColor = curTarget !== "red" && curTarget !== "color";
+
+    // Compute foul & official WPBSA penalty points (4 to 7!)
+    let foulPenalty = 4;
+    const raisePenalty = (ballId: number) => {
+      foulPenalty = Math.max(foulPenalty, getSnookerBallPoints(ballId));
+    };
+
+    if (scratched) {
+      foul = true;
+      foulMessage = "In-Off (Scratch)! Cue ball pocketed — Opponent gets penalty & Ball in the D!";
+    } else if (sim.firstHitBallId === null) {
+      foul = true;
+      foulMessage = `Foul (Miss)! Failed to strike ${curTarget.toUpperCase()}.`;
+    } else if (!legalTargetsBefore.includes(sim.firstHitBallId)) {
+      foul = true;
+      raisePenalty(sim.firstHitBallId);
+      foulMessage = `Foul! Hit ${getSnookerBallName(sim.firstHitBallId)} instead of ${curTarget.toUpperCase()}.`;
+    }
+
+    // Check illegally potted balls
+    if (curTarget === "red" && pottedColors.length > 0) {
+      foul = true;
+      for (const cid of pottedColors) raisePenalty(cid);
+      foulMessage = `Foul! Potted ${getSnookerBallName(pottedColors[0]!)} while on Reds.`;
+    } else if (curTarget === "color") {
+      if (pottedReds.length > 0) {
+        foul = true;
+        foulMessage = "Foul! Potted a Red while shooting for a Color.";
+      } else if (pottedColors.length > 1) {
+        foul = true;
+        for (const cid of pottedColors) raisePenalty(cid);
+        foulMessage = "Foul! Potted multiple colors on one shot.";
+      } else if (pottedColors.length === 1 && sim.firstHitBallId !== pottedColors[0]) {
+        foul = true;
+        raisePenalty(pottedColors[0]!);
+        foulMessage = `Foul! Potted ${getSnookerBallName(pottedColors[0]!)} instead of nominated ball.`;
+      }
+    } else if (isEndgameColor) {
+      const reqId = legalTargetsBefore[0];
+      if (reqId) raisePenalty(reqId);
+      const illegalPots = sim.pocketedBallIds.filter((id) => id !== 0 && id !== reqId);
+      if (illegalPots.length > 0) {
+        foul = true;
+        for (const pid of illegalPots) raisePenalty(pid);
+        foulMessage = `Foul! Potted ${getSnookerBallName(illegalPots[0]!)} instead of ${curTarget.toUpperCase()}.`;
+      }
+    }
+
+    if (foul) {
+      // Re-spot any pocketed colors (reds NEVER re-spot in Snooker!)
+      for (const cid of pottedColors) {
+        const cb = nextBalls.find((b) => b.id === cid);
+        if (cb) respotSnookerColor(cb, nextBalls);
+      }
+      if (scratched) {
+        const cueB = nextBalls.find((b) => b.id === 0)!;
+        const openD = findOpenSpot(SNOOKER_BAULK_X - 36, TABLE_H / 2 + 38, nextBalls, "snooker", 0);
+        cueB.potted = false;
+        cueB.x = Math.min(SNOOKER_BAULK_X - 4, openD.x);
+        cueB.y = openD.y;
+        nextBallInHand = true;
+        nextKitchenOnly = true;
+      }
+
+      if (opp === "p1") p1Score += foulPenalty;
+      else p2Score += foulPenalty;
+      currentBreak = 0;
+      nextTurn = opp;
+      snookerTarget = redsRemainingAfter
+        ? "red"
+        : (getNextSnookerEndgameTarget(nextBalls) ?? "black");
+      callout = `⚠️ FOUL (+${foulPenalty} pts to opponent)! ${foulMessage ?? ""}`;
+    } else {
+      // Legal shot! Check if player scored
+      let scoredPts = 0;
+      if (curTarget === "red" && pottedReds.length > 0) {
+        scoredPts = pottedReds.length;
+        snookerTarget = "color";
+      } else if (curTarget === "color" && pottedColors.length === 1) {
+        const cid = pottedColors[0]!;
+        scoredPts = getSnookerBallPoints(cid);
+        // Official WPBSA: color potted during Red/Color cycle ALWAYS re-spots!
+        const cb = nextBalls.find((b) => b.id === cid);
+        if (cb) respotSnookerColor(cb, nextBalls);
+        snookerTarget = redsRemainingAfter
+          ? "red"
+          : (getNextSnookerEndgameTarget(nextBalls) ?? "yellow");
+      } else if (isEndgameColor && pottedColors.length === 1) {
+        const cid = pottedColors[0]!;
+        scoredPts = getSnookerBallPoints(cid);
+        // Endgame colors stay down!
+        const nextCol = getNextSnookerEndgameTarget(nextBalls);
+        if (nextCol) {
+          snookerTarget = nextCol;
+        } else {
+          // Black (7) potted — frame complete unless scores are tied (Re-Spotted Black!)
+          if (seat === "p1") p1Score += scoredPts;
+          else p2Score += scoredPts;
+          currentBreak += scoredPts;
+          if (seat === "p1") p1HighBreak = Math.max(p1HighBreak, currentBreak);
+          else p2HighBreak = Math.max(p2HighBreak, currentBreak);
+
+          if (p1Score === p2Score) {
+            const blackB = nextBalls.find((b) => b.id === 7)!;
+            respotSnookerColor(blackB, nextBalls);
+            const cueB = nextBalls.find((b) => b.id === 0)!;
+            cueB.potted = false;
+            cueB.x = SNOOKER_BAULK_X - 36;
+            cueB.y = TABLE_H / 2;
+            nextBallInHand = true;
+            nextKitchenOnly = true;
+            nextTurn = opp;
+            currentBreak = 0;
+            snookerTarget = "black";
+            callout = "⚡ FRAME TIED! RE-SPOTTED BLACK SUDDEN DEATH!";
+          } else {
+            winner = p1Score > p2Score ? "p1" : "p2";
+            winReason = "snooker_frame_win";
+            nextPhase = "finished";
+            callout = `🏆 FRAME WON ${Math.max(p1Score, p2Score)}–${Math.min(p1Score, p2Score)}! (Break ${currentBreak})`;
+          }
+          scoredPts = -1; // handled above
+        }
+      }
+
+      if (scoredPts > 0) {
+        if (seat === "p1") p1Score += scoredPts;
+        else p2Score += scoredPts;
+        currentBreak += scoredPts;
+        if (seat === "p1") p1HighBreak = Math.max(p1HighBreak, currentBreak);
+        else p2HighBreak = Math.max(p2HighBreak, currentBreak);
+        nextTurn = seat;
+        callout =
+          curTarget === "red"
+            ? `🔴 +${scoredPts} Red! Break ${currentBreak} — Now nominate any COLOR (2–7)!`
+            : `🎯 +${scoredPts} ${getSnookerBallName(pottedColors[0]!)}! Break ${currentBreak} — Next: ${snookerTarget?.toUpperCase()}!`;
+      } else if (scoredPts === 0) {
+        // Legal safety / miss — turn passes
+        currentBreak = 0;
+        nextTurn = opp;
+        snookerTarget = redsRemainingAfter
+          ? "red"
+          : (getNextSnookerEndgameTarget(nextBalls) ?? "black");
+        callout =
+          !redsRemainingBefore && !redsRemainingAfter
+            ? `Safety! Opponent on ${snookerTarget.toUpperCase()}.`
+            : `No pot — Opponent on ${snookerTarget.toUpperCase()}.`;
+      }
+    }
+  }
+
+  // =========================================================================
+  // REFEREE 4: IPC RUSSIAN BILLIARDS (FREE PYRAMID — FIRST TO 8 WINS!)
   // =========================================================================
   else {
     const pottedAny = sim.pocketedBallIds;
@@ -714,6 +1028,9 @@ export function applyBilliardsShot(
     p2Group,
     p1Score,
     p2Score,
+    ...(state.variant === "snooker"
+      ? { snookerTarget, currentBreak, p1HighBreak, p2HighBreak }
+      : {}),
     shotCount: shotNumber,
     foulMessage: foul ? foulMessage : null,
     lastCallout: callout,
@@ -788,6 +1105,19 @@ export function computeBilliardsBotShot(
   // 1. Opening Break Shot!
   if (state.phase === "break") {
     const cue = state.balls.find((b) => b.id === 0)!;
+    if (state.variant === "snooker") {
+      // Classic controlled Snooker safety break glancing the outer red pack!
+      const outerRed = state.balls.find((b) => b.id === 18 && !b.potted) ??
+        state.balls.find((b) => b.id >= 8 && !b.potted) ?? { x: 760, y: 280 };
+      const baseAngle = Math.atan2(outerRed.y - cue.y, outerRed.x - cue.x);
+      return {
+        cueBallId: 0,
+        angle: baseAngle + (rng() - 0.5) * 0.03,
+        power: 0.64 + rng() * 0.08,
+        spinX: 0.15,
+        spinY: -0.1,
+      };
+    }
     const apex = state.balls.find((b) => b.id !== 0 && !b.potted) ?? {
       x: FOOT_SPOT.x,
       y: FOOT_SPOT.y,
@@ -891,7 +1221,12 @@ export function computeBilliardsBotShot(
         const blockedObj = isLineBlocked(tb.x, tb.y, pkt.x, pkt.y, workingBalls, ignore, r);
         if (blockedCue || blockedObj) continue;
 
-        const score = align * 600 - cDist * 0.45 - pDist * 0.5 + (pkt.isCorner ? 30 : 0);
+        const valueBonus =
+          state.variant === "snooker" && state.snookerTarget === "color"
+            ? getSnookerBallPoints(tid) * 42
+            : 0;
+        const score =
+          align * 600 - cDist * 0.45 - pDist * 0.5 + (pkt.isCorner ? 30 : 0) + valueBonus;
         if (!bestShot || score > bestShot.score) {
           const power = Math.max(0.32, Math.min(0.86, (cDist + pDist) / 1150 + 0.22));
           bestShot = {

@@ -122,7 +122,7 @@ export function Navbar() {
       href: "/billiards",
       slug: "billiards",
       label: t.common.billiardsShort,
-      sub: "8-Ball • 9-Ball • Pyramid",
+      sub: "8-Ball • 9-Ball • Pyramid • Snooker",
       pending: 0,
       activePill:
         "bg-gradient-to-r from-emerald-500/25 to-amber-500/20 text-emerald-200 ring-1 ring-emerald-400/55 shadow-[0_0_18px_rgba(16,185,129,0.24)]",

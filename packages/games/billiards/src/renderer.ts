@@ -6,6 +6,7 @@ import {
   type BilliardsSeat,
   type LastShotReplay,
   POOL_BALL_STYLES,
+  SNOOKER_COLOR_STYLES,
   getLegalTargetBallIds,
 } from "./logic.js";
 import {
@@ -13,6 +14,9 @@ import {
   type BilliardsVariant,
   FOOT_SPOT,
   HEAD_STRING_X,
+  SNOOKER_BAULK_X,
+  SNOOKER_D_RADIUS,
+  SNOOKER_SPOTS,
   TABLE_H,
   TABLE_POCKETS,
   TABLE_W,
@@ -33,7 +37,7 @@ export interface BilliardsRendererOptions {
 
 export interface BilliardsRendererHandle {
   updateState(state: BilliardsGameState | null, mySeat: BilliardsSeat | null): void;
-  setAimControl(angle: number, pullPower: number): void;
+  setAimControl(angle: number, pullPower: number, spinX?: number, spinY?: number): void;
   setMuted(muted: boolean): void;
   destroy(): void;
 }
@@ -72,6 +76,14 @@ const FELT_THEMES: Record<BilliardsVariant, FeltTheme> = {
     woodHighlight: 0x73321b,
     brass: 0xf0c259,
   },
+  snooker: {
+    clothMain: 0x0c6b3a, // Official Crucible Tournament Baize Green
+    clothInner: 0x118549,
+    railCloth: 0x084f2a,
+    woodOuter: 0x3b180c,
+    woodHighlight: 0x5c2714,
+    brass: 0xebc052,
+  },
 };
 
 const FRAME_PAD_X = 68;
@@ -79,96 +91,297 @@ const FRAME_PAD_Y = 64;
 const SCENE_W = TABLE_W + FRAME_PAD_X * 2;
 const SCENE_H = TABLE_H + FRAME_PAD_Y * 2;
 
-function createBallNode(ballId: number, variant: BilliardsVariant): Container {
-  const c = new Container();
+/** 3D orientation quaternion-lite (orthogonal 3x3 rotation matrix) for realistic rolling & spinning balls! */
+interface BallVisual {
+  readonly id: number;
+  readonly variant: BilliardsVariant;
+  readonly radius: number;
+  readonly root: Container;
+  readonly spinG: Graphics;
+  readonly labelTxt: Text | null;
+  /** 3x3 rotation matrix rows [m00..m22] tracking exact 3D ball orientation */
+  rot: [number, number, number, number, number, number, number, number, number];
+  /** Residual visual angular spin (rad/s) for cue ball topspin/draw/side-english! */
+  extraOmegaX: number;
+  extraOmegaY: number;
+  extraOmegaZ: number;
+  /** Pocket drop shrink progress (0 = on table, 0..1 = shrinking into pocket) */
+  dropAnim: number;
+}
+
+function makeIdentityMat(): [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+] {
+  return [1, 0, 0, 0, 1, 0, 0, 0, 1];
+}
+
+/** Rotates 3x3 matrix around arbitrary unit axis (ax, ay, az) by angle rad (Rodrigues) */
+function rotateMat(
+  m: [number, number, number, number, number, number, number, number, number],
+  ax: number,
+  ay: number,
+  az: number,
+  angle: number,
+): void {
+  if (Math.abs(angle) < 1e-5) return;
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const t = 1 - c;
+
+  const r00 = t * ax * ax + c;
+  const r01 = t * ax * ay - s * az;
+  const r02 = t * ax * az + s * ay;
+  const r10 = t * ax * ay + s * az;
+  const r11 = t * ay * ay + c;
+  const r12 = t * ay * az - s * ax;
+  const r20 = t * ax * az - s * ay;
+  const r21 = t * ay * az + s * ax;
+  const r22 = t * az * az + c;
+
+  const a00 = m[0];
+  const a01 = m[1];
+  const a02 = m[2];
+  const a10 = m[3];
+  const a11 = m[4];
+  const a12 = m[5];
+  const a20 = m[6];
+  const a21 = m[7];
+  const a22 = m[8];
+
+  m[0] = r00 * a00 + r01 * a10 + r02 * a20;
+  m[1] = r00 * a01 + r01 * a11 + r02 * a21;
+  m[2] = r00 * a02 + r01 * a12 + r02 * a22;
+  m[3] = r10 * a00 + r11 * a10 + r12 * a20;
+  m[4] = r10 * a01 + r11 * a11 + r12 * a21;
+  m[5] = r10 * a02 + r11 * a12 + r12 * a22;
+  m[6] = r20 * a00 + r21 * a10 + r22 * a20;
+  m[7] = r20 * a01 + r21 * a11 + r22 * a21;
+  m[8] = r20 * a02 + r21 * a12 + r22 * a22;
+}
+
+const CUE_SPOTS_3D: ReadonlyArray<readonly [number, number, number]> = [
+  [1, 0, 0],
+  [-1, 0, 0],
+  [0, 1, 0],
+  [0, -1, 0],
+  [0, 0, 1],
+  [0, 0, -1],
+];
+
+/** Renders the live 3D-rotated markings (Pro-Cup dots, stripe band, number disc) onto a ball! */
+function redrawBallSpinSurface(bv: BallVisual): void {
+  const { id, variant, radius: r, spinG, labelTxt, rot } = bv;
+  spinG.clear();
+
+  // Front-pole vector (0, 0, 1) transformed by 3D rotation matrix:
+  const fx = rot[2];
+  const fy = rot[5];
+  const fz = rot[8];
+  // Equatorial band normal (0, 1, 0) transformed:
+  const ex = rot[1];
+  const ey = rot[4];
+  const ez = rot[7];
+
+  // 1. CUE BALL (id === 0): Authentic 6-spot Pro-Cup spotted cue ball (or gold-dotted Crimson Pyramid cue)!
+  if (id === 0) {
+    const spotColor = variant === "pyramid" ? 0xfde047 : 0xe11d48;
+    const spotR = variant === "snooker" ? 1.8 : 2.3;
+    for (const [sx, sy, sz] of CUE_SPOTS_3D) {
+      const px = rot[0] * sx + rot[1] * sy + rot[2] * sz;
+      const py = rot[3] * sx + rot[4] * sy + rot[5] * sz;
+      const pz = rot[6] * sx + rot[7] * sy + rot[8] * sz;
+      if (pz <= 0.08) continue;
+      // Foreshorten dot smoothly as it rolls toward the edge of the sphere!
+      const alpha = Math.min(1, pz * 1.45);
+      spinG
+        .circle(px * r * 0.86, py * r * 0.86, spotR * (0.55 + 0.45 * pz))
+        .fill({ color: spotColor, alpha });
+    }
+    return;
+  }
+
+  // 2. SNOOKER BALLS (solid glossy unnumbered spheres with subtle rotating micro-sheen glints)
+  if (variant === "snooker") {
+    for (const [sx, sy, sz] of [
+      [0, 0, 1],
+      [0, 0, -1],
+    ] as const) {
+      const px = rot[0] * sx + rot[1] * sy + rot[2] * sz;
+      const py = rot[3] * sx + rot[4] * sy + rot[5] * sz;
+      const pz = rot[6] * sx + rot[7] * sy + rot[8] * sz;
+      if (pz <= 0.15) continue;
+      spinG
+        .circle(px * r * 0.72, py * r * 0.72, r * 0.16 * pz)
+        .fill({ color: 0xffffff, alpha: 0.16 * pz });
+    }
+    return;
+  }
+
+  // 3. RUSSIAN PYRAMID IVORY BALLS (rolling vintage number medallion on BOTH opposite poles!)
+  if (variant === "pyramid") {
+    const sign = fz >= 0 ? 1 : -1;
+    const px = fx * sign;
+    const py = fy * sign;
+    const pz = Math.abs(fz);
+    if (pz > 0.18) {
+      const cx = px * r * 0.82;
+      const cy = py * r * 0.82;
+      spinG
+        .circle(cx, cy, r * 0.44 * (0.5 + 0.5 * pz))
+        .stroke({ color: 0x78350f, width: 0.95, alpha: 0.48 * pz });
+      if (labelTxt) {
+        labelTxt.visible = true;
+        labelTxt.position.set(cx, cy);
+        labelTxt.scale.set(0.65 + 0.35 * pz, 0.55 + 0.45 * pz);
+        labelTxt.rotation = Math.atan2(ey, ex) - Math.PI / 2;
+        labelTxt.alpha = Math.min(1, pz * 1.35);
+      }
+    } else if (labelTxt) {
+      labelTxt.visible = false;
+    }
+    return;
+  }
+
+  // 4. AMERICAN POOL (8-Ball & 9-Ball): Rolling 3D Stripe Band + Number Medallion!
+  const style = POOL_BALL_STYLES[id] ?? POOL_BALL_STYLES[1]!;
+  if (style.isStripe) {
+    // Draw authentic rolling colored stripe band perpendicular to pole (ex, ey, ez)!
+    const bandAngle = Math.atan2(ey, ex);
+    const cosA = Math.cos(bandAngle);
+    const sinA = Math.sin(bandAngle);
+    const bandHalfW = r * (0.48 + 0.18 * (1 - Math.abs(ez)));
+    const offset = ez * r * 0.52;
+    const bx = cosA * offset;
+    const by = sinA * offset;
+    const perpX = -sinA * r * 1.15;
+    const perpY = cosA * r * 1.15;
+    const thickX = cosA * bandHalfW;
+    const thickY = sinA * bandHalfW;
+
+    spinG
+      .poly([
+        bx - perpX - thickX,
+        by - perpY - thickY,
+        bx + perpX - thickX,
+        by + perpY - thickY,
+        bx + perpX + thickX,
+        by + perpY + thickY,
+        bx - perpX + thickX,
+        by - perpY + thickY,
+      ])
+      .fill(style.colorHex);
+  }
+
+  // Number disc appears on both opposite poles so you naturally watch it roll across the ball!
+  const sign = fz >= 0 ? 1 : -1;
+  const px = fx * sign;
+  const py = fy * sign;
+  const pz = Math.abs(fz);
+  if (pz > 0.22) {
+    const cx = px * r * 0.82;
+    const cy = py * r * 0.82;
+    const discR = r * 0.45 * (0.55 + 0.45 * pz);
+    spinG.circle(cx, cy, discR).fill({ color: 0xf8fafc, alpha: Math.min(1, pz * 1.4) });
+    if (labelTxt) {
+      labelTxt.visible = true;
+      labelTxt.position.set(cx, cy);
+      labelTxt.scale.set(0.6 + 0.4 * pz, 0.55 + 0.45 * pz);
+      labelTxt.rotation = Math.atan2(ey, ex) - Math.PI / 2;
+      labelTxt.alpha = Math.min(1, pz * 1.45);
+    }
+  } else if (labelTxt) {
+    labelTxt.visible = false;
+  }
+}
+
+function createBallVisual(ballId: number, variant: BilliardsVariant): BallVisual {
+  const root = new Container();
   const r = getBallRadius(variant);
 
-  // Soft directional drop shadow on felt
+  // 1. Static soft directional drop shadow on felt
   const shadow = new Graphics();
-  shadow.ellipse(2.5, 4.5, r * 1.02, r * 0.9).fill({ color: 0x000000, alpha: 0.42 });
-  c.addChild(shadow);
+  shadow.ellipse(2.3, 4.2, r * 1.02, r * 0.9).fill({ color: 0x000000, alpha: 0.42 });
+  root.addChild(shadow);
 
-  const g = new Graphics();
+  // 2. Base spherical color disc
+  const baseG = new Graphics();
+  let baseHex = 0xf8fafc;
+  let strokeHex = 0x090d16;
   if (variant === "pyramid") {
-    // Classic Russian Pyramid: 15 large warm Ivory balls + 1 deep Crimson/Burgundy cue ball!
-    const isCrimson = ballId === 0;
-    const baseCol = isCrimson ? 0x9f1239 : 0xfaf5e6;
-    const rimCol = isCrimson ? 0x4c0519 : 0xb8ad94;
-    g.circle(0, 0, r).fill(baseCol).stroke({ color: rimCol, width: 1.4 });
-    // Soft 3D spherical shading crescent
-    g.circle(r * 0.18, r * 0.22, r * 0.78).fill({
-      color: isCrimson ? 0x4c0519 : 0xd6ccb4,
-      alpha: 0.22,
-    });
-    if (!isCrimson) {
-      // Elegant vintage number badge on ivory ball
-      g.circle(0, 0, r * 0.44).stroke({ color: 0x78350f, width: 0.9, alpha: 0.45 });
-    } else {
-      // Subtle golden dot on crimson Russian cue ball
-      g.circle(0, 0, r * 0.22).fill({ color: 0xfde047, alpha: 0.85 });
-    }
-    // Glossy specular shine
-    g.ellipse(-r * 0.34, -r * 0.36, r * 0.32, r * 0.19).fill({ color: 0xffffff, alpha: 0.68 });
-    c.addChild(g);
-
-    if (!isCrimson) {
-      const txt = new Text({
-        text: String(ballId),
-        style: new TextStyle({
-          fontFamily: "Inter, system-ui, sans-serif",
-          fontSize: ballId >= 10 ? 9 : 10,
-          fontWeight: "900",
-          fill: 0x3f2414,
-        }),
-      });
-      txt.anchor.set(0.5);
-      c.addChild(txt);
-    }
-    return c;
-  }
-
-  // Standard American Pool (8-Ball & 9-Ball)
-  const style = POOL_BALL_STYLES[ballId] ?? POOL_BALL_STYLES[1]!;
-  if (ballId === 0) {
-    // Cue ball with authentic Pro-Cup red orientation dot
-    g.circle(0, 0, r).fill(0xf8fafc).stroke({ color: 0x94a3b8, width: 1.3 });
-    g.circle(r * 0.16, r * 0.2, r * 0.78).fill({ color: 0xcbd5e1, alpha: 0.25 });
-    g.circle(r * 0.36, -r * 0.1, 2.2).fill(0xe11d48);
-    g.ellipse(-r * 0.32, -r * 0.34, r * 0.32, r * 0.18).fill({ color: 0xffffff, alpha: 0.85 });
-    c.addChild(g);
-    return c;
-  }
-
-  if (style.isStripe) {
-    // Authentic white base with bold colored center band!
-    g.circle(0, 0, r).fill(0xf8fafc).stroke({ color: 0x0f172a, width: 1.3 });
-    g.roundRect(-r * 0.96, -r * 0.56, r * 1.92, r * 1.12, r * 0.35).fill(style.colorHex);
-    g.circle(0, 0, r).stroke({ color: 0x0f172a, width: 1.5 });
+    baseHex = ballId === 0 ? 0x9f1239 : 0xfaf5e6;
+    strokeHex = ballId === 0 ? 0x4c0519 : 0xb8ad94;
+  } else if (variant === "snooker") {
+    baseHex =
+      ballId === 0
+        ? 0xf8fafc
+        : ballId >= 8
+          ? 0xdc2626
+          : (SNOOKER_COLOR_STYLES[ballId]?.colorHex ?? 0xdc2626);
+    strokeHex = ballId === 0 ? 0x94a3b8 : 0x090d16;
   } else {
-    g.circle(0, 0, r).fill(style.colorHex).stroke({ color: 0x090d16, width: 1.4 });
+    const st = POOL_BALL_STYLES[ballId] ?? POOL_BALL_STYLES[1]!;
+    baseHex = ballId === 0 || st.isStripe ? 0xf8fafc : st.colorHex;
+    strokeHex = ballId === 0 ? 0x94a3b8 : 0x090d16;
   }
+  baseG.circle(0, 0, r).fill(baseHex);
+  root.addChild(baseG);
 
-  // Soft 3D spherical shading
-  g.circle(r * 0.18, r * 0.22, r * 0.75).fill({ color: 0x000000, alpha: 0.16 });
-  // Crisp white number disc
-  g.circle(0, 0, r * 0.45).fill(0xf8fafc);
-  // Glossy specular pool-hall lamp highlight
-  g.ellipse(-r * 0.34, -r * 0.36, r * 0.3, r * 0.17).fill({ color: 0xffffff, alpha: 0.65 });
-  c.addChild(g);
+  // 3. Masked 3D-spinning surface container (stripes, Pro-Cup dots, rolling number medallion!)
+  const spinContainer = new Container();
+  const maskG = new Graphics();
+  maskG.circle(0, 0, r - 0.5).fill(0xffffff);
+  spinContainer.mask = maskG;
+  root.addChild(maskG);
 
-  const numTxt = new Text({
-    text: String(ballId),
-    style: new TextStyle({
-      fontFamily: "Inter, system-ui, sans-serif",
-      fontSize: ballId >= 10 ? 8.5 : 9.5,
-      fontWeight: "900",
-      fill: 0x0f172a,
-    }),
-  });
-  numTxt.anchor.set(0.5);
-  c.addChild(numTxt);
+  const spinG = new Graphics();
+  spinContainer.addChild(spinG);
 
-  return c;
+  let labelTxt: Text | null = null;
+  if (ballId !== 0 && variant !== "snooker") {
+    labelTxt = new Text({
+      text: String(ballId),
+      style: new TextStyle({
+        fontFamily: "Inter, system-ui, sans-serif",
+        fontSize: ballId >= 10 ? 8.5 : 9.5,
+        fontWeight: "900",
+        fill: variant === "pyramid" ? 0x3f2414 : 0x0f172a,
+      }),
+    });
+    labelTxt.anchor.set(0.5);
+    spinContainer.addChild(labelTxt);
+  }
+  root.addChild(spinContainer);
+
+  // 4. Fixed overhead 3D spherical lighting overlay (rim shadow + glossy lamp specular highlight!)
+  const glossG = new Graphics();
+  glossG.circle(r * 0.2, r * 0.24, r * 0.78).fill({ color: 0x000000, alpha: 0.17 });
+  glossG.ellipse(-r * 0.34, -r * 0.36, r * 0.31, r * 0.18).fill({ color: 0xffffff, alpha: 0.68 });
+  glossG.circle(0, 0, r).stroke({ color: strokeHex, width: 1.35 });
+  root.addChild(glossG);
+
+  const bv: BallVisual = {
+    id: ballId,
+    variant,
+    radius: r,
+    root,
+    spinG,
+    labelTxt,
+    rot: makeIdentityMat(),
+    extraOmegaX: 0,
+    extraOmegaY: 0,
+    extraOmegaZ: 0,
+    dropAnim: 0,
+  };
+  redrawBallSpinSurface(bv);
+  return bv;
 }
 
 export async function mountBilliardsRenderer(
@@ -182,6 +395,8 @@ export async function mountBilliardsRenderer(
 
   let aimAngle = 0;
   let pullPower = 0; // 0..1 visual cue pull-back
+  let aimSpinX = 0;
+  let aimSpinY = 0;
   let strikeAnimSec = 0; // snappy forward lunge animation when shot launches
   let draggingAim = false;
   let draggingCuePlacement = false;
@@ -203,7 +418,7 @@ export async function mountBilliardsRenderer(
 
   sceneRoot.addChild(tableLayer, aimGuideG, highlightG, ballsLayer, cueStickG);
 
-  const ballNodes = new Map<number, Container>();
+  const ballNodes = new Map<number, BallVisual>();
   const displayBalls = new Map<number, { x: number; y: number; potted: boolean }>();
 
   function buildTable(variant: BilliardsVariant): void {
@@ -253,12 +468,31 @@ export async function mountBilliardsRenderer(
     // Subtle inner rail drop shadow onto the cloth
     g.roundRect(tx, ty, TABLE_W, TABLE_H, 8).stroke({ color: 0x000000, width: 8, alpha: 0.24 });
 
-    // 5. Head String (Kitchen Baulk Line) + Foot Spot + Center Emblem
-    g.moveTo(tx + HEAD_STRING_X, ty + 4)
-      .lineTo(tx + HEAD_STRING_X, ty + TABLE_H - 4)
-      .stroke({ color: 0xffffff, width: 1.5, alpha: 0.25 });
-    g.circle(tx + FOOT_SPOT.x, ty + FOOT_SPOT.y, 4.5).fill({ color: 0xffffff, alpha: 0.35 });
-    g.circle(tx + HEAD_STRING_X, ty + TABLE_H / 2, 3.5).fill({ color: 0xffffff, alpha: 0.3 });
+    // 5. Table Markings: Snooker Baulk Line + "D" Semicircle + 6 Color Spots OR Pool Head String
+    if (variant === "snooker") {
+      // Official Baulk Line
+      g.moveTo(tx + SNOOKER_BAULK_X, ty + 4)
+        .lineTo(tx + SNOOKER_BAULK_X, ty + TABLE_H - 4)
+        .stroke({ color: 0xffffff, width: 1.6, alpha: 0.34 });
+      // Official "D" Semicircle opening to the left!
+      g.arc(
+        tx + SNOOKER_BAULK_X,
+        ty + TABLE_H / 2,
+        SNOOKER_D_RADIUS,
+        Math.PI / 2,
+        (Math.PI * 3) / 2,
+      ).stroke({ color: 0xffffff, width: 1.6, alpha: 0.36 });
+      // Official spots for Yellow, Green, Brown, Blue, Pink, Black
+      for (const sp of Object.values(SNOOKER_SPOTS)) {
+        g.circle(tx + sp.x, ty + sp.y, 3.2).fill({ color: 0xffffff, alpha: 0.4 });
+      }
+    } else {
+      g.moveTo(tx + HEAD_STRING_X, ty + 4)
+        .lineTo(tx + HEAD_STRING_X, ty + TABLE_H - 4)
+        .stroke({ color: 0xffffff, width: 1.5, alpha: 0.25 });
+      g.circle(tx + FOOT_SPOT.x, ty + FOOT_SPOT.y, 4.5).fill({ color: 0xffffff, alpha: 0.35 });
+      g.circle(tx + HEAD_STRING_X, ty + TABLE_H / 2, 3.5).fill({ color: 0xffffff, alpha: 0.3 });
+    }
 
     // Subtle Championship Center Watermark Ring
     g.circle(tx + TABLE_W / 2, ty + TABLE_H / 2, 54).stroke({
@@ -299,7 +533,9 @@ export async function mountBilliardsRenderer(
         ? "8-BALL PRO"
         : variant === "nine_ball"
           ? "9-BALL WPA"
-          : "PYRAMID • ბილიარდი";
+          : variant === "snooker"
+            ? "SNOOKER • WPBSA"
+            : "PYRAMID • ბილიარდი";
     const watermark = new Text({
       text: badgeText,
       style: new TextStyle({
@@ -322,11 +558,11 @@ export async function mountBilliardsRenderer(
     displayBalls.clear();
 
     for (const b of state.balls) {
-      const node = createBallNode(b.id, state.variant);
-      node.position.set(FRAME_PAD_X + b.x, FRAME_PAD_Y + b.y);
-      node.visible = !b.potted;
-      ballsLayer.addChild(node);
-      ballNodes.set(b.id, node);
+      const bv = createBallVisual(b.id, state.variant);
+      bv.root.position.set(FRAME_PAD_X + b.x, FRAME_PAD_Y + b.y);
+      bv.root.visible = !b.potted;
+      ballsLayer.addChild(bv.root);
+      ballNodes.set(b.id, bv);
       displayBalls.set(b.id, { x: b.x, y: b.y, potted: b.potted });
     }
   }
@@ -467,15 +703,40 @@ export async function mountBilliardsRenderer(
             .circle(FRAME_PAD_X + eight.x, FRAME_PAD_Y + eight.y, r + 5 + pulse * 2.5)
             .stroke({ color: 0xf43f5e, width: 2.6, alpha: 0.85 });
         }
+      } else if (state.variant === "snooker") {
+        // Highlight required endgame color OR all 6 colors when on "color" shot!
+        if (legalIds.length <= 6) {
+          for (const lid of legalIds) {
+            const tb = state.balls.find((b) => b.id === lid && !b.potted);
+            if (!tb) continue;
+            highlightG
+              .circle(FRAME_PAD_X + tb.x, FRAME_PAD_Y + tb.y, r + 4 + pulse * 2)
+              .stroke({ color: 0xfacc15, width: 2.1, alpha: 0.72 });
+          }
+        }
       }
     }
 
-    // Show interactive Ball-in-Hand kitchen or placement highlight
+    // Show interactive Ball-in-Hand kitchen / Snooker "D" placement highlight
     if (canInteract() && state.ballInHand) {
       if (state.ballInHandKitchenOnly) {
-        aimGuideG
-          .rect(FRAME_PAD_X + 2, FRAME_PAD_Y + 2, HEAD_STRING_X - 2, TABLE_H - 4)
-          .fill({ color: 0x38bdf8, alpha: 0.08 });
+        if (state.variant === "snooker") {
+          aimGuideG
+            .arc(
+              FRAME_PAD_X + SNOOKER_BAULK_X,
+              FRAME_PAD_Y + TABLE_H / 2,
+              SNOOKER_D_RADIUS,
+              Math.PI / 2,
+              (Math.PI * 3) / 2,
+            )
+            .closePath()
+            .fill({ color: 0x34d399, alpha: 0.16 })
+            .stroke({ color: 0x34d399, width: 2, alpha: 0.6 });
+        } else {
+          aimGuideG
+            .rect(FRAME_PAD_X + 2, FRAME_PAD_Y + 2, HEAD_STRING_X - 2, TABLE_H - 4)
+            .fill({ color: 0x38bdf8, alpha: 0.08 });
+        }
       }
       if (ghostPlacePos) {
         highlightG
@@ -499,8 +760,15 @@ export async function mountBilliardsRenderer(
 
     if (!canInteract() || draggingCuePlacement) return;
 
-    // PRO GHOST-BALL TRAJECTORY GUIDE!
-    const preview = computeAimPreview(state.balls, cue.id, aimAngle, state.variant);
+    // PRO SPIN-AWARE GHOST-BALL TRAJECTORY GUIDE!
+    const preview = computeAimPreview(
+      state.balls,
+      cue.id,
+      aimAngle,
+      state.variant,
+      aimSpinX,
+      aimSpinY,
+    );
     if (preview) {
       const cx = FRAME_PAD_X + preview.cueX;
       const cy = FRAME_PAD_Y + preview.cueY;
@@ -540,11 +808,13 @@ export async function mountBilliardsRenderer(
             .moveTo(hx, hy)
             .lineTo(hx + preview.targetDirX * 155, hy + preview.targetDirY * 155)
             .stroke({ color: isLegalHit ? 0xfacc15 : 0xef4444, width: 2.8, alpha: 0.88 });
-          // Cue Ball tangent deflection line!
+          // Spin-aware Cue Ball deflection line (cyan = stun/follow, rose = backspin draw!)
+          const cuePathCol = aimSpinY < -0.2 ? 0xf43f5e : aimSpinY > 0.2 ? 0x34d399 : 0x38bdf8;
+          const cuePathLen = 78 + Math.abs(aimSpinY) * 44;
           aimGuideG
             .moveTo(gx, gy)
-            .lineTo(gx + preview.cueDeflectX * 82, gy + preview.cueDeflectY * 82)
-            .stroke({ color: 0x38bdf8, width: 1.8, alpha: 0.65 });
+            .lineTo(gx + preview.cueDeflectX * cuePathLen, gy + preview.cueDeflectY * cuePathLen)
+            .stroke({ color: cuePathCol, width: 2, alpha: 0.78 });
         }
       }
     }
@@ -675,11 +945,60 @@ export async function mountBilliardsRenderer(
           const x = b0[1] + (b1[1] - b0[1]) * alpha;
           const y = b0[2] + (b1[2] - b0[2]) * alpha;
           const potted = b0[3] === 1 && b1[3] === 1;
+          const prev = displayBalls.get(id);
+          const dx = prev ? x - prev.x : 0;
+          const dy = prev ? y - prev.y : 0;
           displayBalls.set(id, { x, y, potted });
-          const node = ballNodes.get(id);
-          if (node) {
-            node.position.set(FRAME_PAD_X + x, FRAME_PAD_Y + y);
-            node.visible = !potted;
+
+          const bv = ballNodes.get(id);
+          if (bv) {
+            bv.root.position.set(FRAME_PAD_X + x, FRAME_PAD_Y + y);
+            if (potted) {
+              // Silky shrink-into-pocket drop animation!
+              bv.dropAnim = Math.min(1, bv.dropAnim + dt * 6.5);
+              const sc = Math.max(0.35, 1 - bv.dropAnim * 0.65);
+              bv.root.scale.set(sc);
+              bv.root.alpha = Math.max(0, 1 - bv.dropAnim);
+              bv.root.visible = bv.dropAnim < 1;
+            } else {
+              bv.dropAnim = 0;
+              bv.root.scale.set(1);
+              bv.root.alpha = 1;
+              bv.root.visible = true;
+
+              // REAL 3D ROLLING + CUE-TIP ENGLISH SPIN ROTATION!
+              const distMoved = Math.hypot(dx, dy);
+              let spun = false;
+              if (distMoved > 0.04) {
+                // Rolling axis on a flat table is perpendicular to velocity: (-dy/d, dx/d, 0)
+                const ax = -dy / distMoved;
+                const ay = dx / distMoved;
+                rotateMat(bv.rot, ax, ay, 0, distMoved / bv.radius);
+                spun = true;
+              }
+              if (
+                Math.abs(bv.extraOmegaX) > 0.05 ||
+                Math.abs(bv.extraOmegaY) > 0.05 ||
+                Math.abs(bv.extraOmegaZ) > 0.05
+              ) {
+                const decay = Math.exp(-1.55 * dt);
+                const wMag = Math.hypot(bv.extraOmegaX, bv.extraOmegaY, bv.extraOmegaZ);
+                if (wMag > 0.05) {
+                  rotateMat(
+                    bv.rot,
+                    bv.extraOmegaX / wMag,
+                    bv.extraOmegaY / wMag,
+                    bv.extraOmegaZ / wMag,
+                    wMag * dt,
+                  );
+                  spun = true;
+                }
+                bv.extraOmegaX *= decay;
+                bv.extraOmegaY *= decay;
+                bv.extraOmegaZ *= decay;
+              }
+              if (spun) redrawBallSpinSurface(bv);
+            }
           }
         }
       }
@@ -701,13 +1020,19 @@ export async function mountBilliardsRenderer(
             speedMax: 340,
           });
         }
-        // Snap cleanly to authoritative final resting ball positions (including re-spotted cue/8/9 ball!)
+        // Snap cleanly to authoritative final resting ball positions (including re-spotted cue/8/9/snooker color!)
         for (const b of currentState.balls) {
           displayBalls.set(b.id, { x: b.x, y: b.y, potted: b.potted });
-          const node = ballNodes.get(b.id);
-          if (node) {
-            node.position.set(FRAME_PAD_X + b.x, FRAME_PAD_Y + b.y);
-            node.visible = !b.potted;
+          const bv = ballNodes.get(b.id);
+          if (bv) {
+            bv.root.position.set(FRAME_PAD_X + b.x, FRAME_PAD_Y + b.y);
+            bv.root.scale.set(1);
+            bv.root.alpha = 1;
+            bv.dropAnim = b.potted ? 1 : 0;
+            bv.extraOmegaX = 0;
+            bv.extraOmegaY = 0;
+            bv.extraOmegaZ = 0;
+            bv.root.visible = !b.potted;
           }
         }
         options.onPlaybackStateChange?.(false);
@@ -715,10 +1040,12 @@ export async function mountBilliardsRenderer(
     } else {
       // Static resting sync
       for (const b of currentState.balls) {
-        const node = ballNodes.get(b.id);
-        if (node) {
-          node.position.set(FRAME_PAD_X + b.x, FRAME_PAD_Y + b.y);
-          node.visible = !b.potted;
+        const bv = ballNodes.get(b.id);
+        if (bv) {
+          bv.root.position.set(FRAME_PAD_X + b.x, FRAME_PAD_Y + b.y);
+          bv.root.scale.set(1);
+          bv.root.alpha = 1;
+          bv.root.visible = !b.potted;
         }
       }
     }
@@ -771,6 +1098,21 @@ export async function mountBilliardsRenderer(
         replayTimeSec = 0;
         nextAudioEventIdx = 0;
         strikeAnimSec = 0.14;
+        // Inject real visual 3D topspin/backspin/English angular velocity onto the struck cue ball!
+        const cueVisual = ballNodes.get(nextState.lastShot.cueBallId);
+        if (cueVisual) {
+          const sx = nextState.lastShot.spinX;
+          const sy = nextState.lastShot.spinY;
+          const pwr = nextState.lastShot.power;
+          const ang = nextState.lastShot.angle;
+          // Longitudinal follow/draw axis is perpendicular to shot direction
+          const rollAx = -Math.sin(ang);
+          const rollAy = Math.cos(ang);
+          const extraFollowRate = sy * pwr * 26;
+          cueVisual.extraOmegaX = rollAx * extraFollowRate;
+          cueVisual.extraOmegaY = rollAy * extraFollowRate;
+          cueVisual.extraOmegaZ = sx * pwr * 28; // visible Z-axis side-spin twist!
+        }
         options.onPlaybackStateChange?.(true);
       } else if (!activeReplay) {
         // Point aim cleanly toward nearest legal target ball when turn starts
@@ -784,9 +1126,11 @@ export async function mountBilliardsRenderer(
       currentState = nextState;
     },
 
-    setAimControl(angle, power) {
+    setAimControl(angle, power, spinX = 0, spinY = 0) {
       aimAngle = angle;
       pullPower = Math.max(0, Math.min(1, power));
+      aimSpinX = Math.max(-1, Math.min(1, spinX));
+      aimSpinY = Math.max(-1, Math.min(1, spinY));
     },
 
     setMuted(muted) {

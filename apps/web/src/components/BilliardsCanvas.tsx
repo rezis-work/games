@@ -13,6 +13,8 @@ interface BilliardsCanvasProps {
   mySeat: BilliardsSeat | null;
   aimAngle: number;
   pullPower: number;
+  spinX?: number;
+  spinY?: number;
   muted: boolean;
   fullscreen?: boolean;
   onAimAngleChange: (angle: number) => void;
@@ -26,6 +28,8 @@ export function BilliardsCanvas({
   mySeat,
   aimAngle,
   pullPower,
+  spinX = 0,
+  spinY = 0,
   muted,
   fullscreen = false,
   onAimAngleChange,
@@ -41,7 +45,7 @@ export function BilliardsCanvas({
     onSelectCueBall,
     onPlaybackStateChange,
   });
-  const latestRef = useRef({ state, mySeat, muted, aimAngle, pullPower });
+  const latestRef = useRef({ state, mySeat, muted, aimAngle, pullPower, spinX, spinY });
 
   callbacksRef.current = {
     onAimAngleChange,
@@ -49,7 +53,7 @@ export function BilliardsCanvas({
     onSelectCueBall,
     onPlaybackStateChange,
   };
-  latestRef.current = { state, mySeat, muted, aimAngle, pullPower };
+  latestRef.current = { state, mySeat, muted, aimAngle, pullPower, spinX, spinY };
 
   useEffect(() => {
     const host = hostRef.current;
@@ -70,7 +74,12 @@ export function BilliardsCanvas({
       }
       rendererRef.current = handle;
       handle.setMuted(latestRef.current.muted);
-      handle.setAimControl(latestRef.current.aimAngle, latestRef.current.pullPower);
+      handle.setAimControl(
+        latestRef.current.aimAngle,
+        latestRef.current.pullPower,
+        latestRef.current.spinX,
+        latestRef.current.spinY,
+      );
       handle.updateState(latestRef.current.state, latestRef.current.mySeat);
     });
 
@@ -90,8 +99,8 @@ export function BilliardsCanvas({
   }, [state, mySeat]);
 
   useEffect(() => {
-    rendererRef.current?.setAimControl(aimAngle, pullPower);
-  }, [aimAngle, pullPower]);
+    rendererRef.current?.setAimControl(aimAngle, pullPower, spinX, spinY);
+  }, [aimAngle, pullPower, spinX, spinY]);
 
   return (
     <div

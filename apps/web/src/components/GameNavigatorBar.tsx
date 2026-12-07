@@ -38,7 +38,7 @@ const PVP_ITEMS: readonly PvpNavMeta[] = [
   {
     slug: "billiards",
     href: "/billiards",
-    badge: "8B • 9B • Pyramid",
+    badge: "Pool • Pyramid • Snooker",
     accentBorder: "border-emerald-400/50",
     activeClass:
       "border-emerald-400/70 bg-gradient-to-r from-emerald-500/25 to-amber-500/20 text-emerald-200 shadow-[0_0_16px_rgba(16,185,129,0.28)]",

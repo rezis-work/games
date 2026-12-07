@@ -39,7 +39,7 @@ function secureRandomFloat(): number {
   return randomBytes(4).readUInt32BE(0) / 0x1_0000_0000;
 }
 
-const variantSchema = z.enum(["eight_ball", "nine_ball", "pyramid"]);
+const variantSchema = z.enum(["eight_ball", "nine_ball", "pyramid", "snooker"]);
 
 const createMatchSchema = z.object({
   friendUserId: z.string().uuid(),
@@ -60,7 +60,7 @@ const updateConfigSchema = z.object({
 const actionSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("shoot"),
-    cueBallId: z.number().int().min(0).max(15).optional(),
+    cueBallId: z.number().int().min(0).max(22).optional(),
     angle: z.number().finite(),
     power: z.number().min(0.08).max(1),
     spinX: z.number().min(-1).max(1).optional(),
@@ -73,7 +73,7 @@ const actionSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("select_cue_ball"),
-    ballId: z.number().int().min(0).max(15),
+    ballId: z.number().int().min(0).max(22),
   }),
 ]);
 
