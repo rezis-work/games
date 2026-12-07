@@ -36,6 +36,7 @@ import { syncEspnSoccerScoreboard } from "./espn.js";
 export interface SportsSyncConfig {
   readonly oddsApiKey?: string;
   readonly footballDataApiKey?: string;
+  readonly youtubeApiKey?: string;
   readonly enabled: boolean;
   readonly logger?: FastifyBaseLogger;
 }

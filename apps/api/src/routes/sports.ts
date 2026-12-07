@@ -36,6 +36,7 @@ import {
   runSportsSyncCycle,
   settlePendingSportsBets,
 } from "../sports/sync.js";
+import { getFootballStreamsHub, getOfficialMatchVideos } from "../sports/youtube.js";
 import type { LiveBetHub } from "../ws.js";
 
 const placeBetSchema = z.object({
@@ -391,6 +392,36 @@ export function registerSportsRoutes(
 
     const details = await fetchSportsMatchDetails(db, row);
     return reply.send({ details });
+  });
+
+  // Official Legal YouTube Football Live Streams & League Highlights Hub (YouTube Data API v3 + Official RSS)
+  app.get("/api/sports/football/streams", async (request, reply) => {
+    const q = request.query as { refresh?: string };
+    const hubData = await getFootballStreamsHub({
+      youtubeApiKey: syncConfig.youtubeApiKey,
+      forceRefresh: q.refresh === "1",
+      logger: syncConfig.logger,
+    });
+    return reply.send(hubData);
+  });
+
+  // Per-Match Official YouTube Live Broadcast & Highlights for Match Center Modal
+  app.get("/api/sports/football/events/:id/videos", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const idCheck = z.string().uuid().safeParse(id);
+    if (!idCheck.success) {
+      return reply.code(400).send({ error: "Invalid event id" });
+    }
+    const [row] = await db.select().from(sportsEvents).where(eq(sportsEvents.id, id)).limit(1);
+    if (!row) {
+      return reply.code(404).send({ error: "Match not found" });
+    }
+
+    const result = await getOfficialMatchVideos(row, {
+      youtubeApiKey: syncConfig.youtubeApiKey,
+      logger: syncConfig.logger,
+    });
+    return reply.send(result);
   });
 
   // Place a Single or Express (Parlay) Football Bet

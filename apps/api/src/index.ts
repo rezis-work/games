@@ -20,6 +20,7 @@ async function main(): Promise<void> {
     authRateLimitMax: env.authRateLimitMax,
     oddsApiKey: env.oddsApiKey,
     footballDataApiKey: env.footballDataApiKey,
+    youtubeApiKey: env.youtubeApiKey,
     sportsSyncEnabled: env.sportsSyncEnabled,
     logger: true,
   });

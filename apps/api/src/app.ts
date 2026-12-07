@@ -36,6 +36,7 @@ export interface BuildAppOptions {
   authRateLimitMax?: number;
   oddsApiKey?: string;
   footballDataApiKey?: string;
+  youtubeApiKey?: string;
   sportsSyncEnabled?: boolean;
   logger?: boolean;
 }
@@ -90,6 +91,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const sportsSyncConfig = {
     oddsApiKey: options.oddsApiKey,
     footballDataApiKey: options.footballDataApiKey,
+    youtubeApiKey: options.youtubeApiKey,
     enabled: options.sportsSyncEnabled ?? false,
     logger: app.log,
   };

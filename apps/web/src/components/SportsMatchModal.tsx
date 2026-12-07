@@ -4,14 +4,16 @@ import {
   type ClubSquadMember,
   type FootballMarket,
   type FootballSelection,
+  type FootballYouTubeVideo,
   type MatchLineupPlayer,
+  type OfficialFootballChannel,
   type SportsEventView,
   type SportsMatchDetails,
   sportsApi,
 } from "@/lib/apiTransport";
 import { useEffect, useMemo, useState } from "react";
 
-type ModalTab = "squads" | "stats" | "timeline" | "form" | "markets";
+type ModalTab = "squads" | "stats" | "timeline" | "form" | "watch" | "markets";
 
 interface SportsMatchModalProps {
   readonly event: SportsEventView;
@@ -280,6 +282,10 @@ export function SportsMatchModal({
 }: SportsMatchModalProps) {
   const [details, setDetails] = useState<SportsMatchDetails | null>(null);
   const [loading, setLoading] = useState(true);
+  const [matchVideos, setMatchVideos] = useState<FootballYouTubeVideo[]>([]);
+  const [videoChannel, setVideoChannel] = useState<OfficialFootballChannel | null>(null);
+  const [loadingVideos, setLoadingVideos] = useState(false);
+  const [activeVideo, setActiveVideo] = useState<FootballYouTubeVideo | null>(null);
   const [tab, setTab] = useState<ModalTab>(
     event.status === "live" || event.status === "finished" ? "stats" : "squads",
   );
@@ -313,6 +319,29 @@ export function SportsMatchModal({
     };
   }, [event.id, event.status]);
 
+  // Fetch official YouTube live stream / highlights for this match
+  useEffect(() => {
+    let active = true;
+    setLoadingVideos(true);
+    sportsApi
+      .getEventVideos(event.id)
+      .then((res) => {
+        if (!active) return;
+        setMatchVideos(res.videos);
+        setVideoChannel(res.officialChannel);
+        setActiveVideo(res.videos[0] ?? null);
+      })
+      .catch(() => {
+        if (active) setMatchVideos([]);
+      })
+      .finally(() => {
+        if (active) setLoadingVideos(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [event.id]);
+
   // Close on Escape
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -338,6 +367,7 @@ export function SportsMatchModal({
     { id: "stats", label: "Stats", icon: "📊", badge: details?.stats.length },
     { id: "timeline", label: "Timeline", icon: "⏱️", badge: details?.timeline.length },
     { id: "form", label: "Form & Table", icon: "🔥" },
+    { id: "watch", label: "Watch TV", icon: "📺", badge: matchVideos.length },
     { id: "markets", label: "All Markets", icon: "🎯" },
   ];
 
@@ -869,6 +899,101 @@ export function SportsMatchModal({
                       </tbody>
                     </table>
                   </div>
+                </div>
+              )}
+            </div>
+          ) : tab === "watch" ? (
+            <div className="space-y-4">
+              {loadingVideos ? (
+                <div className="aspect-video w-full animate-pulse rounded-2xl bg-slate-900/80" />
+              ) : activeVideo ? (
+                <>
+                  <div className="overflow-hidden rounded-2xl border border-emerald-400/35 bg-black shadow-xl">
+                    <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] bg-slate-950/90 px-3.5 py-2 text-xs">
+                      <div className="flex min-w-0 items-center gap-2">
+                        {activeVideo.isLive ? (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded bg-rose-600 px-1.5 py-0.5 font-mono text-[9px] font-black text-white">
+                            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
+                            LIVE
+                          </span>
+                        ) : activeVideo.matchRelevance === "exact" ? (
+                          <span className="shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[9px] font-black text-emerald-300">
+                            MATCH VIDEO
+                          </span>
+                        ) : (
+                          <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[9px] font-bold text-slate-300">
+                            OFFICIAL LEAGUE
+                          </span>
+                        )}
+                        <span className="truncate font-bold text-white">{activeVideo.title}</span>
+                      </div>
+                      <a
+                        href={activeVideo.watchUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="shrink-0 text-[10px] font-black text-emerald-300 hover:underline"
+                      >
+                        YouTube ↗
+                      </a>
+                    </div>
+                    <div className="aspect-video w-full">
+                      <iframe
+                        key={activeVideo.videoId}
+                        src={activeVideo.embedUrl}
+                        title={activeVideo.title}
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                        allowFullScreen
+                        className="h-full w-full border-0"
+                      />
+                    </div>
+                  </div>
+
+                  {matchVideos.length > 1 && (
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {matchVideos.map((vid) => {
+                        const selected = activeVideo.videoId === vid.videoId;
+                        return (
+                          <button
+                            key={vid.videoId}
+                            type="button"
+                            onClick={() => setActiveVideo(vid)}
+                            className={`flex cursor-pointer items-center gap-2.5 rounded-xl border p-2 text-left transition ${
+                              selected
+                                ? "border-emerald-400 bg-emerald-500/15"
+                                : "border-white/[0.07] bg-slate-900/80 hover:border-white/20"
+                            }`}
+                          >
+                            <img
+                              src={vid.thumbnail}
+                              alt=""
+                              loading="lazy"
+                              className="h-14 w-24 shrink-0 rounded-lg object-cover"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="line-clamp-2 text-[11px] font-black text-white">
+                                {vid.title}
+                              </div>
+                              <div className="mt-1 text-[10px] text-slate-400">
+                                {vid.flag} {vid.channelName}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="rounded-2xl border border-white/[0.08] bg-slate-950/60 p-8 text-center">
+                  <div className="text-3xl">📺</div>
+                  <p className="mt-2 text-sm font-black text-white">
+                    No official YouTube broadcast found for this fixture yet
+                  </p>
+                  <p className="mt-1 text-xs text-slate-400">
+                    {videoChannel
+                      ? `Check the Live TV tab to browse official broadcasts from ${videoChannel.name} and 13 other league channels!`
+                      : "Open the Live TV tab on the Sportsbook board to watch official live league streams & highlights."}
+                  </p>
                 </div>
               )}
             </div>

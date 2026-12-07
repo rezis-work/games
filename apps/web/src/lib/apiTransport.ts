@@ -1448,6 +1448,42 @@ export interface SportsBetsResponse {
   };
 }
 
+export interface OfficialFootballChannel {
+  readonly id: string;
+  readonly handle: string;
+  readonly name: string;
+  readonly flag: string;
+  readonly leagueCode: string;
+  readonly country: string;
+  readonly streamsFullMatches: boolean;
+  readonly isLiveNow?: boolean;
+  readonly liveCount?: number;
+}
+
+export interface FootballYouTubeVideo {
+  readonly videoId: string;
+  readonly title: string;
+  readonly channelId: string;
+  readonly channelName: string;
+  readonly leagueCode: string;
+  readonly flag: string;
+  readonly thumbnail: string;
+  readonly publishedAt: string;
+  readonly isLive: boolean;
+  readonly embedUrl: string;
+  readonly watchUrl: string;
+  readonly matchRelevance?: "exact" | "team" | "league";
+}
+
+export interface FootballStreamsHubPayload {
+  readonly apiMode: "youtube-data-api-v3" | "official-rss-live";
+  readonly hasYouTubeApiKey: boolean;
+  readonly liveStreams: FootballYouTubeVideo[];
+  readonly officialVideos: FootballYouTubeVideo[];
+  readonly channels: OfficialFootballChannel[];
+  readonly updatedAt: string;
+}
+
 export const sportsApi = {
   getEvents: (params?: { league?: string; status?: string; search?: string }) => {
     const sp = new URLSearchParams();
@@ -1459,6 +1495,16 @@ export const sportsApi = {
   },
   getEventDetails: (eventId: string) =>
     apiFetch<{ details: SportsMatchDetails }>(`/api/sports/football/events/${eventId}/details`),
+  getStreams: (refresh = false) =>
+    apiFetch<FootballStreamsHubPayload>(
+      `/api/sports/football/streams${refresh ? "?refresh=1" : ""}`,
+    ),
+  getEventVideos: (eventId: string) =>
+    apiFetch<{
+      apiMode: "youtube-data-api-v3" | "official-rss-live";
+      videos: FootballYouTubeVideo[];
+      officialChannel: OfficialFootballChannel | null;
+    }>(`/api/sports/football/events/${eventId}/videos`),
   placeBet: (payload: {
     stake: MinorUnits;
     legs: ReadonlyArray<{ eventId: string; market: FootballMarket; selection: FootballSelection }>;

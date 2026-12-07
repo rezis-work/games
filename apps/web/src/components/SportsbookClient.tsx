@@ -12,9 +12,10 @@ import { useI18n } from "@/lib/i18n";
 import { formatMoney, toMinorUnits } from "@casino/game-sdk";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useCasino } from "./CasinoProvider";
+import { SportsLiveTvPanel } from "./SportsLiveTvPanel";
 import { SportsMatchModal } from "./SportsMatchModal";
 
-type BoardTab = "upcoming" | "live" | "finished" | "bets";
+type BoardTab = "upcoming" | "live" | "finished" | "tv" | "bets";
 
 interface SlipPick {
   readonly eventId: string;
@@ -178,7 +179,7 @@ export function SportsbookClient() {
   }, []);
 
   const loadEvents = useCallback(async () => {
-    if (tab === "bets") return;
+    if (tab === "bets" || tab === "tv") return;
     try {
       const res = await sportsApi.getEvents({
         league: selectedLeague,
@@ -224,7 +225,7 @@ export function SportsbookClient() {
   useEffect(() => {
     const pollMs = tab === "live" || counts.live > 0 ? 20_000 : 45_000;
     const id = window.setInterval(() => {
-      if (tab !== "bets") {
+      if (tab !== "bets" && tab !== "tv") {
         void loadEvents();
       }
       if (user) {
@@ -681,6 +682,11 @@ export function SportsbookClient() {
                   { id: "upcoming", label: t.sports.upcomingTab, badge: counts.upcoming },
                   { id: "live", label: t.sports.liveTab, badge: counts.live, isLive: true },
                   { id: "finished", label: t.sports.resultsTab, badge: counts.finished },
+                  {
+                    id: "tv",
+                    label: locale === "ka" ? "📺 ლაივ TV" : "📺 Live TV",
+                    badge: 0,
+                  },
                   { id: "bets", label: t.sports.myBetsTab, badge: betStats.pendingCount },
                 ] as const
               ).map((item) => {
@@ -716,7 +722,7 @@ export function SportsbookClient() {
               })}
             </div>
 
-            {tab !== "bets" && (
+            {tab !== "bets" && tab !== "tv" && (
               <input
                 type="search"
                 value={search}
@@ -728,7 +734,7 @@ export function SportsbookClient() {
           </div>
 
           {/* League Pills */}
-          {tab !== "bets" && (
+          {tab !== "bets" && tab !== "tv" && (
             <div className="flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <button
                 type="button"
@@ -767,8 +773,10 @@ export function SportsbookClient() {
             </div>
           )}
 
-          {/* TAB CONTENT: MY BETS */}
-          {tab === "bets" ? (
+          {/* TAB CONTENT: LIVE TV OR MY BETS */}
+          {tab === "tv" ? (
+            <SportsLiveTvPanel locale={locale} />
+          ) : tab === "bets" ? (
             <div className="space-y-3">
               {!user ? (
                 <div className="rounded-3xl border border-white/[0.08] bg-[#0c1324] p-8 text-center">

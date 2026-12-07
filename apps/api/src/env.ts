@@ -30,6 +30,7 @@ const envSchema = z
     AUTO_MIGRATE: booleanString.default(true),
     ODDS_API_KEY: z.string().trim().optional(),
     FOOTBALL_DATA_API_KEY: z.string().trim().optional(),
+    YOUTUBE_API_KEY: z.string().trim().optional(),
     SPORTS_SYNC_ENABLED: booleanString.optional(),
   })
   .superRefine((data, ctx) => {
@@ -56,6 +57,7 @@ export interface ApiEnv {
   readonly autoMigrate: boolean;
   readonly oddsApiKey?: string;
   readonly footballDataApiKey?: string;
+  readonly youtubeApiKey?: string;
   readonly sportsSyncEnabled: boolean;
 }
 
@@ -93,6 +95,7 @@ export function loadApiEnv(source: Record<string, string | undefined> = process.
     autoMigrate: d.AUTO_MIGRATE,
     oddsApiKey: d.ODDS_API_KEY || undefined,
     footballDataApiKey: d.FOOTBALL_DATA_API_KEY || undefined,
+    youtubeApiKey: d.YOUTUBE_API_KEY || undefined,
     sportsSyncEnabled: d.SPORTS_SYNC_ENABLED ?? d.NODE_ENV !== "test",
   };
 }
