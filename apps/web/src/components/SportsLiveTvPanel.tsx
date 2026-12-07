@@ -48,12 +48,30 @@ export function SportsLiveTvPanel({ locale }: { readonly locale: string }) {
     void loadStreams(false);
   }, [loadStreams]);
 
+  const setantaChannelIds = useMemo(
+    () =>
+      new Set([
+        "UCBFe_1BsDBtUhf1vkp0z5Bg", // Setanta Sports Premier League
+        "UCRoKzN3kelfU_hvfvT6XgNA", // Setanta Sports Football
+        "UCCoEHKzDLZLrLtwsdL2X-BQ", // Setanta Sports Georgia
+      ]),
+    [],
+  );
+
+  const setantaVideos = useMemo(() => {
+    if (!hub) return [];
+    return hub.officialVideos.filter((v) => setantaChannelIds.has(v.channelId)).slice(0, 9);
+  }, [hub, setantaChannelIds]);
+
   const filteredVideos = useMemo(() => {
     if (!hub) return [];
     const list = hub.officialVideos;
     if (selectedChannelId === "ALL") return list;
+    if (selectedChannelId === "SETANTA_ALL") {
+      return list.filter((v) => setantaChannelIds.has(v.channelId));
+    }
     return list.filter((v) => v.channelId === selectedChannelId);
-  }, [hub, selectedChannelId]);
+  }, [hub, selectedChannelId, setantaChannelIds]);
 
   const handleSelectVideo = (vid: FootballYouTubeVideo) => {
     setActiveVideo(vid);
@@ -216,6 +234,71 @@ export function SportsLiveTvPanel({ locale }: { readonly locale: string }) {
         )}
       </div>
 
+      {/* FEATURED: SETANTA SPORTS & PREMIER LEAGUE REVIEWS */}
+      {setantaVideos.length > 0 && (
+        <div className="rounded-2xl border border-amber-400/30 bg-gradient-to-br from-[#1f1608]/85 via-[#0c1324] to-[#0c1324] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-base">🎬</span>
+              <h3 className="text-xs font-black uppercase tracking-wider text-amber-200 sm:text-sm">
+                {locale === "ka"
+                  ? "Setanta Sports • პრემიერ ლიგის და ფეხბურთის მიმოხილვები"
+                  : "Setanta Sports • Premier League & Football Reviews"}
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedChannelId("SETANTA_ALL")}
+              className="cursor-pointer text-[11px] font-black text-amber-300 hover:text-amber-200"
+            >
+              {locale === "ka" ? "ყველა Setanta →" : "All Setanta →"}
+            </button>
+          </div>
+          <div className="mt-3 flex gap-3 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {setantaVideos.map((vid) => {
+              const isPlaying = activeVideo?.videoId === vid.videoId;
+              return (
+                <button
+                  key={`setanta-${vid.videoId}`}
+                  type="button"
+                  onClick={() => handleSelectVideo(vid)}
+                  className={`group flex w-[230px] shrink-0 cursor-pointer flex-col overflow-hidden rounded-2xl border text-left transition hover:-translate-y-0.5 ${
+                    isPlaying
+                      ? "border-amber-400 bg-amber-950/30 ring-1 ring-amber-400/50"
+                      : "border-white/[0.08] bg-slate-900/85 hover:border-amber-400/50"
+                  }`}
+                >
+                  <div className="relative aspect-video w-full overflow-hidden bg-slate-950">
+                    <img
+                      src={vid.thumbnail}
+                      alt=""
+                      loading="lazy"
+                      className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                    />
+                    <span className="absolute left-2 top-2 rounded bg-amber-400/95 px-1.5 py-0.5 font-mono text-[9px] font-black text-slate-950 shadow">
+                      SETANTA
+                    </span>
+                  </div>
+                  <div className="p-2.5">
+                    <div className="line-clamp-2 text-[11px] font-black leading-snug text-white group-hover:text-amber-200">
+                      {vid.title}
+                    </div>
+                    <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400">
+                      <span className="truncate">
+                        {vid.flag} {vid.channelName.replace("Setanta Sports ", "")}
+                      </span>
+                      <span className="shrink-0 font-mono text-slate-500">
+                        {formatAge(vid.publishedAt)}
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* CHANNEL FILTER PILLS */}
       {hub && (
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -229,6 +312,17 @@ export function SportsLiveTvPanel({ locale }: { readonly locale: string }) {
             }`}
           >
             📺 All Official Channels
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedChannelId("SETANTA_ALL")}
+            className={`shrink-0 cursor-pointer rounded-xl px-3 py-1.5 text-xs font-black transition ${
+              selectedChannelId === "SETANTA_ALL"
+                ? "bg-amber-400 text-slate-950"
+                : "border border-amber-400/35 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+            }`}
+          >
+            🎬 Setanta Sports
           </button>
           {hub.channels.map((ch) => {
             const active = selectedChannelId === ch.id;

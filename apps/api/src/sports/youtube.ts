@@ -19,6 +19,33 @@ export interface OfficialFootballChannel {
 
 export const OFFICIAL_FOOTBALL_CHANNELS: readonly OfficialFootballChannel[] = [
   {
+    id: "UCBFe_1BsDBtUhf1vkp0z5Bg",
+    handle: "@SetantaSportsPremierLeague",
+    name: "Setanta Sports Premier League",
+    flag: "🏴󠁧󠁢󠁥󠁮󠁧󠁿",
+    leagueCode: "PL_SETANTA",
+    country: "Georgia / EPL",
+    streamsFullMatches: false,
+  },
+  {
+    id: "UCRoKzN3kelfU_hvfvT6XgNA",
+    handle: "@SetantaSportsFootball",
+    name: "Setanta Sports Football",
+    flag: "⚽",
+    leagueCode: "EU_SETANTA",
+    country: "Georgia / Europe",
+    streamsFullMatches: false,
+  },
+  {
+    id: "UCCoEHKzDLZLrLtwsdL2X-BQ",
+    handle: "@SetantaSportsGeorgia",
+    name: "Setanta Sports Georgia",
+    flag: "🇬🇪",
+    leagueCode: "GEO_SETANTA",
+    country: "Georgia",
+    streamsFullMatches: false,
+  },
+  {
     id: "UCgiYzhZ9cG24ODr3uHswxhw",
     handle: "@ErovnuliLiga",
     name: "Crystalbet ეროვნული ლიგა",
@@ -496,7 +523,7 @@ export async function getFootballStreamsHub(options: {
     apiMode: options.youtubeApiKey ? "youtube-data-api-v3" : "official-rss-live",
     hasYouTubeApiKey: Boolean(options.youtubeApiKey),
     liveStreams,
-    officialVideos: officialVideos.slice(0, 48),
+    officialVideos: officialVideos.slice(0, 64),
     channels: OFFICIAL_FOOTBALL_CHANNELS.map((ch) => ({
       ...ch,
       isLiveNow: (liveCountByChannel.get(ch.id) ?? 0) > 0,
@@ -622,7 +649,25 @@ export async function getOfficialMatchVideos(
       }
     }
 
-    // 4. Pad with latest official league channel highlights so Watch tab is always rich!
+    // 4. Also include official Setanta Sports Premier League / Football reviews for PL & top European leagues!
+    const setantaCh =
+      event.leagueCode === "PL"
+        ? CHANNEL_BY_LEAGUE.get("PL_SETANTA")
+        : ["PD", "SA", "BL1", "FL1", "CL", "UEL"].includes(event.leagueCode)
+          ? CHANNEL_BY_LEAGUE.get("EU_SETANTA")
+          : null;
+    if (setantaCh) {
+      const setantaVids = await fetchChannelRssVideos(setantaCh);
+      for (const v of setantaVids.slice(0, 3)) {
+        if (matched.length >= 6) break;
+        if (!seen.has(v.videoId)) {
+          seen.add(v.videoId);
+          matched.push({ ...v, matchRelevance: "league" });
+        }
+      }
+    }
+
+    // 5. Pad with latest official league channel highlights so Watch tab is always rich!
     for (const v of rssVideos.slice(0, 4)) {
       if (matched.length >= 6) break;
       if (!seen.has(v.videoId)) {
