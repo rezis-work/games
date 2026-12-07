@@ -27,9 +27,15 @@ import {
   LEAGUE_BY_CODE,
   buildCalibratedFallbackOdds,
   computeOddsRefreshIntervalHours,
+  enrichEventOdds,
   resolveSelectionOdds,
 } from "../sports/engine.js";
-import { type SportsSyncConfig, runSportsSyncCycle } from "../sports/sync.js";
+import { fetchSportsMatchDetails, syncEspnSoccerScoreboard } from "../sports/espn.js";
+import {
+  type SportsSyncConfig,
+  runSportsSyncCycle,
+  settlePendingSportsBets,
+} from "../sports/sync.js";
 import type { LiveBetHub } from "../ws.js";
 
 const placeBetSchema = z.object({
@@ -38,7 +44,7 @@ const placeBetSchema = z.object({
     .array(
       z.object({
         eventId: z.string().uuid(),
-        market: z.enum(["h2h", "double_chance", "totals", "btts"]),
+        market: z.enum(["h2h", "double_chance", "totals", "btts", "dnb"]),
         selection: z.enum([
           "home",
           "draw",
@@ -46,10 +52,16 @@ const placeBetSchema = z.object({
           "1x",
           "x2",
           "12",
+          "over_1.5",
+          "under_1.5",
           "over_2.5",
           "under_2.5",
+          "over_3.5",
+          "under_3.5",
           "yes",
           "no",
+          "dnb_home",
+          "dnb_away",
         ]),
       }),
     )
@@ -59,6 +71,7 @@ const placeBetSchema = z.object({
 
 export interface SportsEventView {
   readonly id: string;
+  readonly espnEventId: string | null;
   readonly leagueCode: string;
   readonly leagueName: string;
   readonly leagueFlag: string;
@@ -71,6 +84,7 @@ export interface SportsEventView {
   readonly awayCrest: string | null;
   readonly commenceTime: string;
   readonly status: string;
+  readonly liveClock: string | null;
   readonly homeScore: number | null;
   readonly awayScore: number | null;
   readonly halfTimeHome: number | null;
@@ -116,13 +130,15 @@ export interface SportsBetView {
 
 function toEventView(row: SportsEventRow, nowMs: number): SportsEventView {
   const league = LEAGUE_BY_CODE.get(row.leagueCode);
-  const odds =
+  const rawOdds =
     (row.oddsJson as FootballEventOdds | null) ??
     buildCalibratedFallbackOdds(`${row.leagueCode}:${row.homeTeam}:${row.awayTeam}:${row.id}`);
+  const odds = enrichEventOdds(rawOdds);
   const isUpcomingOpen = row.status === "upcoming" && row.commenceTime.getTime() > nowMs;
 
   return {
     id: row.id,
+    espnEventId: row.espnEventId ?? null,
     leagueCode: row.leagueCode,
     leagueName: league?.name ?? row.leagueName,
     leagueFlag: league?.flag ?? "⚽",
@@ -135,6 +151,7 @@ function toEventView(row: SportsEventRow, nowMs: number): SportsEventView {
     awayCrest: row.awayCrest,
     commenceTime: row.commenceTime.toISOString(),
     status: row.status,
+    liveClock: row.liveClock ?? null,
     homeScore: row.homeScore,
     awayScore: row.awayScore,
     halfTimeHome: row.halfTimeHome,
@@ -217,9 +234,26 @@ export function registerSportsRoutes(
   hub: LiveBetHub,
   syncConfig: SportsSyncConfig,
 ): void {
-  // List cached football fixtures & odds (0 external API calls!)
+  // List cached football fixtures & odds + fast on-demand free ESPN live refresh!
   app.get("/api/sports/football/events", async (request, reply) => {
     const q = request.query as { league?: string; status?: string; search?: string };
+
+    // Keep live scores & clocks fresh even right after cold wakeups (0 paid API credits!)
+    if (syncConfig.enabled) {
+      const liveSyncPromise = syncEspnSoccerScoreboard(db, {
+        minIntervalMs: 45_000,
+        logger: syncConfig.logger,
+      })
+        .then(async (res) => {
+          if (res.synced > 0) {
+            await settlePendingSportsBets(db, hub);
+          }
+        })
+        .catch(() => {});
+
+      await Promise.race([liveSyncPromise, new Promise((resolve) => setTimeout(resolve, 2_400))]);
+    }
+
     const now = new Date();
     const nowMs = now.getTime();
     const fromWindow = new Date(nowMs - 3 * 86_400_000);
@@ -232,7 +266,7 @@ export function registerSportsRoutes(
         and(gte(sportsEvents.commenceTime, fromWindow), lte(sportsEvents.commenceTime, toWindow)),
       )
       .orderBy(asc(sportsEvents.commenceTime))
-      .limit(240);
+      .limit(280);
 
     // Count status buckets & leagues across full window before applying UI filters
     const counts = { upcoming: 0, live: 0, finished: 0 };
@@ -251,11 +285,17 @@ export function registerSportsRoutes(
       }
     }
 
+    const allViews = rows.map((r) => toEventView(r, nowMs));
+    const nextKickoffs = allViews
+      .filter((e) => e.canBet)
+      .sort((a, b) => new Date(a.commenceTime).getTime() - new Date(b.commenceTime).getTime())
+      .slice(0, 6);
+
     const wantedStatus = (q.status ?? "upcoming").toLowerCase();
     const wantedLeague = q.league && q.league !== "ALL" ? q.league.toUpperCase() : null;
     const searchNeedle = (q.search ?? "").trim().toLowerCase();
 
-    let filtered = rows.map((r) => toEventView(r, nowMs));
+    let filtered = allViews;
 
     if (wantedStatus === "upcoming") {
       filtered = filtered.filter((e) => e.canBet || e.status === "live");
@@ -291,8 +331,16 @@ export function registerSportsRoutes(
 
     const syncRows = await db.select().from(sportsSyncState);
     const fdSync = syncRows.find((s) => s.key === "football-data:matches");
+    const espnSync = syncRows.find((s) => s.key === "espn:live");
     const quotaSync = syncRows.find((s) => s.key === "odds:quota");
     const creditsRemaining = quotaSync?.creditsRemaining ?? null;
+
+    const latestFixturesAt =
+      espnSync && fdSync
+        ? espnSync.lastSyncedAt > fdSync.lastSyncedAt
+          ? espnSync.lastSyncedAt
+          : fdSync.lastSyncedAt
+        : (espnSync?.lastSyncedAt ?? fdSync?.lastSyncedAt ?? null);
 
     const leagues = FOOTBALL_LEAGUES.filter(
       (l) => (leagueCounts.get(l.code) ?? 0) > 0 || l.priority <= 6,
@@ -304,18 +352,45 @@ export function registerSportsRoutes(
       count: leagueCounts.get(l.code) ?? 0,
     }));
 
+    if ((leagueCounts.get("INTL") ?? 0) > 0) {
+      leagues.push({
+        code: "INTL",
+        name: "World Live",
+        flag: "🌐",
+        country: "World",
+        count: leagueCounts.get("INTL") ?? 0,
+      });
+    }
+
     return reply.send({
       events: filtered,
+      nextKickoffs,
       leagues,
       counts,
       sync: {
-        lastFixturesSyncAt: fdSync?.lastSyncedAt.toISOString() ?? null,
+        lastFixturesSyncAt: latestFixturesAt?.toISOString() ?? null,
         lastOddsSyncAt: quotaSync?.lastSyncedAt.toISOString() ?? null,
         creditsRemaining,
         refreshIntervalHours: computeOddsRefreshIntervalHours(creditsRemaining),
-        hasLiveFeed: Boolean(syncConfig.footballDataApiKey || syncConfig.oddsApiKey),
+        hasLiveFeed: true,
       },
     });
+  });
+
+  // Pro Match Center Details: Lineups/Formations, Club Squads, Live Stats, Timeline, Form & Standings
+  app.get("/api/sports/football/events/:id/details", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const idCheck = z.string().uuid().safeParse(id);
+    if (!idCheck.success) {
+      return reply.code(400).send({ error: "Invalid event id" });
+    }
+    const [row] = await db.select().from(sportsEvents).where(eq(sportsEvents.id, id)).limit(1);
+    if (!row) {
+      return reply.code(404).send({ error: "Match not found" });
+    }
+
+    const details = await fetchSportsMatchDetails(db, row);
+    return reply.send({ details });
   });
 
   // Place a Single or Express (Parlay) Football Bet

@@ -1206,7 +1206,7 @@ export const playLinksApi = {
     ),
 };
 
-export type FootballMarket = "h2h" | "double_chance" | "totals" | "btts";
+export type FootballMarket = "h2h" | "double_chance" | "totals" | "btts" | "dnb";
 
 export type FootballSelection =
   | "home"
@@ -1215,10 +1215,16 @@ export type FootballSelection =
   | "1x"
   | "x2"
   | "12"
+  | "over_1.5"
+  | "under_1.5"
   | "over_2.5"
   | "under_2.5"
+  | "over_3.5"
+  | "under_3.5"
   | "yes"
-  | "no";
+  | "no"
+  | "dnb_home"
+  | "dnb_away";
 
 export interface FootballEventOdds {
   readonly source: "odds-api" | "calibrated";
@@ -1231,11 +1237,19 @@ export interface FootballEventOdds {
     readonly homeAway: number;
   };
   readonly totals: { readonly line: number; readonly over: number; readonly under: number };
+  readonly totalsAlt?: {
+    readonly over15: number;
+    readonly under15: number;
+    readonly over35: number;
+    readonly under35: number;
+  };
+  readonly dnb?: { readonly home: number; readonly away: number };
   readonly btts: { readonly yes: number; readonly no: number };
 }
 
 export interface SportsEventView {
   readonly id: string;
+  readonly espnEventId: string | null;
   readonly leagueCode: string;
   readonly leagueName: string;
   readonly leagueFlag: string;
@@ -1248,6 +1262,7 @@ export interface SportsEventView {
   readonly awayCrest: string | null;
   readonly commenceTime: string;
   readonly status: string;
+  readonly liveClock: string | null;
   readonly homeScore: number | null;
   readonly awayScore: number | null;
   readonly halfTimeHome: number | null;
@@ -1266,6 +1281,7 @@ export interface SportsLeaguePill {
 
 export interface SportsEventsResponse {
   readonly events: SportsEventView[];
+  readonly nextKickoffs?: SportsEventView[];
   readonly leagues: SportsLeaguePill[];
   readonly counts: { readonly upcoming: number; readonly live: number; readonly finished: number };
   readonly sync: {
@@ -1275,6 +1291,116 @@ export interface SportsEventsResponse {
     readonly refreshIntervalHours: number | null;
     readonly hasLiveFeed: boolean;
   };
+}
+
+export interface MatchLineupPlayer {
+  readonly id: string;
+  readonly name: string;
+  readonly shortName: string;
+  readonly jersey: string;
+  readonly position: string;
+  readonly formationPlace: number | null;
+  readonly starter: boolean;
+  readonly goals: number;
+  readonly yellowCard: boolean;
+  readonly redCard: boolean;
+  readonly subbedIn: boolean;
+  readonly subbedOut: boolean;
+}
+
+export interface ClubSquadMember {
+  readonly id: string;
+  readonly name: string;
+  readonly jersey: string;
+  readonly position: string;
+  readonly positionGroup: "GK" | "DEF" | "MID" | "FWD";
+  readonly age: number | null;
+  readonly nationality: string | null;
+}
+
+export interface MatchTeamDetail {
+  readonly id: string | null;
+  readonly name: string;
+  readonly shortName: string;
+  readonly logo: string | null;
+  readonly color: string | null;
+  readonly record: string | null;
+  readonly form: string | null;
+  readonly formation: string | null;
+  readonly lineupConfirmed: boolean;
+  readonly starters: MatchLineupPlayer[];
+  readonly substitutes: MatchLineupPlayer[];
+  readonly squad: ClubSquadMember[];
+}
+
+export interface MatchStatComparison {
+  readonly key: string;
+  readonly label: string;
+  readonly homeDisplay: string;
+  readonly awayDisplay: string;
+  readonly homeValue: number;
+  readonly awayValue: number;
+  readonly isPercent?: boolean;
+}
+
+export interface MatchTimelineEvent {
+  readonly id: string;
+  readonly minute: string;
+  readonly teamSide: "home" | "away" | "neutral";
+  readonly kind: "goal" | "penalty" | "own_goal" | "yellow" | "red" | "sub" | "info";
+  readonly player: string;
+  readonly detail: string;
+}
+
+export interface TeamRecentMatch {
+  readonly id: string;
+  readonly date: string;
+  readonly opponentName: string;
+  readonly opponentLogo: string | null;
+  readonly score: string;
+  readonly result: "W" | "D" | "L";
+  readonly isHome: boolean;
+  readonly competition: string;
+}
+
+export interface StandingRowView {
+  readonly rank: number;
+  readonly teamName: string;
+  readonly teamLogo: string | null;
+  readonly played: number;
+  readonly won: number;
+  readonly drawn: number;
+  readonly lost: number;
+  readonly gd: number;
+  readonly points: number;
+  readonly isHome: boolean;
+  readonly isAway: boolean;
+}
+
+export interface SportsMatchDetails {
+  readonly eventId: string;
+  readonly espnEventId: string | null;
+  readonly leagueName: string;
+  readonly leagueSlug: string | null;
+  readonly status: string;
+  readonly liveClock: string | null;
+  readonly statusDetail: string | null;
+  readonly venue: string | null;
+  readonly city: string | null;
+  readonly attendance: number | null;
+  readonly referee: string | null;
+  readonly homeScore: number | null;
+  readonly awayScore: number | null;
+  readonly home: MatchTeamDetail;
+  readonly away: MatchTeamDetail;
+  readonly stats: MatchStatComparison[];
+  readonly timeline: MatchTimelineEvent[];
+  readonly lastFive: {
+    readonly home: TeamRecentMatch[];
+    readonly away: TeamRecentMatch[];
+  };
+  readonly standings: StandingRowView[];
+  readonly fetchedAt: string;
 }
 
 export interface SportsBetLegView {
@@ -1331,6 +1457,8 @@ export const sportsApi = {
     const qs = sp.toString();
     return apiFetch<SportsEventsResponse>(`/api/sports/football/events${qs ? `?${qs}` : ""}`);
   },
+  getEventDetails: (eventId: string) =>
+    apiFetch<{ details: SportsMatchDetails }>(`/api/sports/football/events/${eventId}/details`),
   placeBet: (payload: {
     stake: MinorUnits;
     legs: ReadonlyArray<{ eventId: string; market: FootballMarket; selection: FootballSelection }>;

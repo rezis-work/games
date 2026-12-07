@@ -31,6 +31,7 @@ import {
   mapFootballDataStatus,
   teamsLikelyMatch,
 } from "./engine.js";
+import { syncEspnSoccerScoreboard } from "./espn.js";
 
 export interface SportsSyncConfig {
   readonly oddsApiKey?: string;
@@ -640,9 +641,22 @@ export async function runSportsSyncCycle(
   let oddsEventsUpdated = 0;
   let creditsRemaining: number | null = null;
 
+  // 1. Free real-time ESPN Live & Worldwide Scoreboard sync (live clocks, live scores, 30+ leagues)
+  try {
+    const espnRes = await syncEspnSoccerScoreboard(db, {
+      force: options?.forceFixtures,
+      includeAdjacentDays: Boolean(options?.forceFixtures),
+      minIntervalMs: 45_000,
+      logger: config.logger,
+    });
+    footballDataSynced += espnRes.synced;
+  } catch (err) {
+    config.logger?.warn({ err }, "ESPN live scoreboard sync failed");
+  }
+
   if (config.footballDataApiKey) {
     try {
-      footballDataSynced = await syncFootballDataFixtures(db, config.footballDataApiKey, {
+      footballDataSynced += await syncFootballDataFixtures(db, config.footballDataApiKey, {
         force: options?.forceFixtures,
         logger: config.logger,
       });
@@ -691,7 +705,7 @@ export function startSportsSyncWorker(
   config: SportsSyncConfig,
   hub?: LiveBetHub,
 ): { stop: () => void } {
-  if (!config.enabled || (!config.footballDataApiKey && !config.oddsApiKey)) {
+  if (!config.enabled) {
     return { stop: () => {} };
   }
 
@@ -704,7 +718,7 @@ export function startSportsSyncWorker(
     try {
       const now = new Date();
       const activeWindowStart = new Date(now.getTime() - 180 * 60_000);
-      const activeWindowEnd = new Date(now.getTime() + 10 * 60_000);
+      const activeWindowEnd = new Date(now.getTime() + 15 * 60_000);
 
       const liveOrKickoff = await db
         .select({ id: sportsEvents.id })
@@ -718,9 +732,22 @@ export function startSportsSyncWorker(
         )
         .limit(1);
 
+      const hasActiveWindow = liveOrKickoff.length > 0;
+
+      // Always keep ESPN live scores fresh (45s during live/kickoff windows, 5 min otherwise)
+      try {
+        await syncEspnSoccerScoreboard(db, {
+          includeAdjacentDays: isStartup,
+          minIntervalMs: hasActiveWindow ? 45_000 : 5 * 60_000,
+          logger: config.logger,
+        });
+      } catch (err) {
+        config.logger?.warn({ err }, "ESPN background sync tick failed");
+      }
+
       const minFixturesIntervalMs = isStartup
         ? 3 * 60_000
-        : liveOrKickoff.length > 0
+        : hasActiveWindow
           ? 3 * 60_000
           : 20 * 60_000;
 
@@ -747,12 +774,12 @@ export function startSportsSyncWorker(
 
   const startupTimer = setTimeout(() => {
     void tick(true);
-  }, 3_000);
+  }, 2_000);
   startupTimer.unref();
 
   const intervalTimer = setInterval(() => {
     void tick(false);
-  }, 3 * 60_000);
+  }, 60_000);
   intervalTimer.unref();
 
   return {

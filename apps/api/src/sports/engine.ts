@@ -1,4 +1,4 @@
-export type FootballMarket = "h2h" | "double_chance" | "totals" | "btts";
+export type FootballMarket = "h2h" | "double_chance" | "totals" | "btts" | "dnb";
 
 export type FootballSelection =
   | "home"
@@ -7,10 +7,16 @@ export type FootballSelection =
   | "1x"
   | "x2"
   | "12"
+  | "over_1.5"
+  | "under_1.5"
   | "over_2.5"
   | "under_2.5"
+  | "over_3.5"
+  | "under_3.5"
   | "yes"
-  | "no";
+  | "no"
+  | "dnb_home"
+  | "dnb_away";
 
 export type FootballEventStatus = "upcoming" | "live" | "finished" | "postponed" | "cancelled";
 export type SportsLegStatus = "pending" | "won" | "lost" | "void";
@@ -35,6 +41,16 @@ export interface FootballEventOdds {
     readonly over: number;
     readonly under: number;
   };
+  readonly totalsAlt?: {
+    readonly over15: number;
+    readonly under15: number;
+    readonly over35: number;
+    readonly under35: number;
+  };
+  readonly dnb?: {
+    readonly home: number;
+    readonly away: number;
+  };
   readonly btts: {
     readonly yes: number;
     readonly no: number;
@@ -47,6 +63,7 @@ export interface FootballLeagueMeta {
   readonly country: string;
   readonly flag: string;
   readonly oddsSportKey: string | null;
+  readonly espnSlug?: string;
   readonly priority: number;
 }
 
@@ -57,6 +74,7 @@ export const FOOTBALL_LEAGUES: readonly FootballLeagueMeta[] = [
     country: "Europe",
     flag: "🇪🇺",
     oddsSportKey: "soccer_uefa_champs_league",
+    espnSlug: "uefa.champions",
     priority: 1,
   },
   {
@@ -65,6 +83,7 @@ export const FOOTBALL_LEAGUES: readonly FootballLeagueMeta[] = [
     country: "England",
     flag: "🏴󠁧󠁢󠁥󠁮󠁧󠁿",
     oddsSportKey: "soccer_epl",
+    espnSlug: "eng.1",
     priority: 2,
   },
   {
@@ -73,6 +92,7 @@ export const FOOTBALL_LEAGUES: readonly FootballLeagueMeta[] = [
     country: "Spain",
     flag: "🇪🇸",
     oddsSportKey: "soccer_spain_la_liga",
+    espnSlug: "esp.1",
     priority: 3,
   },
   {
@@ -81,6 +101,7 @@ export const FOOTBALL_LEAGUES: readonly FootballLeagueMeta[] = [
     country: "Italy",
     flag: "🇮🇹",
     oddsSportKey: "soccer_italy_serie_a",
+    espnSlug: "ita.1",
     priority: 4,
   },
   {
@@ -89,6 +110,7 @@ export const FOOTBALL_LEAGUES: readonly FootballLeagueMeta[] = [
     country: "Germany",
     flag: "🇩🇪",
     oddsSportKey: "soccer_germany_bundesliga",
+    espnSlug: "ger.1",
     priority: 5,
   },
   {
@@ -97,7 +119,26 @@ export const FOOTBALL_LEAGUES: readonly FootballLeagueMeta[] = [
     country: "France",
     flag: "🇫🇷",
     oddsSportKey: "soccer_france_ligue_one",
+    espnSlug: "fra.1",
     priority: 6,
+  },
+  {
+    code: "UEL",
+    name: "UEFA Europa League",
+    country: "Europe",
+    flag: "🇪🇺",
+    oddsSportKey: "soccer_uefa_europa_league",
+    espnSlug: "uefa.europa",
+    priority: 7,
+  },
+  {
+    code: "UECL",
+    name: "UEFA Conference League",
+    country: "Europe",
+    flag: "🇪🇺",
+    oddsSportKey: "soccer_uefa_europa_conference_league",
+    espnSlug: "uefa.europa.conf",
+    priority: 8,
   },
   {
     code: "DED",
@@ -105,7 +146,8 @@ export const FOOTBALL_LEAGUES: readonly FootballLeagueMeta[] = [
     country: "Netherlands",
     flag: "🇳🇱",
     oddsSportKey: "soccer_netherlands_eredivisie",
-    priority: 7,
+    espnSlug: "ned.1",
+    priority: 9,
   },
   {
     code: "PPL",
@@ -113,7 +155,8 @@ export const FOOTBALL_LEAGUES: readonly FootballLeagueMeta[] = [
     country: "Portugal",
     flag: "🇵🇹",
     oddsSportKey: "soccer_portugal_primeira_liga",
-    priority: 8,
+    espnSlug: "por.1",
+    priority: 10,
   },
   {
     code: "ELC",
@@ -121,7 +164,44 @@ export const FOOTBALL_LEAGUES: readonly FootballLeagueMeta[] = [
     country: "England",
     flag: "🏴󠁧󠁢󠁥󠁮󠁧󠁿",
     oddsSportKey: "soccer_efl_champ",
-    priority: 9,
+    espnSlug: "eng.2",
+    priority: 11,
+  },
+  {
+    code: "TSL",
+    name: "Turkish Süper Lig",
+    country: "Turkey",
+    flag: "🇹🇷",
+    oddsSportKey: "soccer_turkey_super_league",
+    espnSlug: "tur.1",
+    priority: 12,
+  },
+  {
+    code: "SPL",
+    name: "Scottish Premiership",
+    country: "Scotland",
+    flag: "🏴󠁧󠁢󠁳󠁣󠁴󠁿",
+    oddsSportKey: "soccer_spl",
+    espnSlug: "sco.1",
+    priority: 13,
+  },
+  {
+    code: "MLS",
+    name: "MLS",
+    country: "USA",
+    flag: "🇺🇸",
+    oddsSportKey: "soccer_usa_mls",
+    espnSlug: "usa.1",
+    priority: 14,
+  },
+  {
+    code: "LMX",
+    name: "Liga MX",
+    country: "Mexico",
+    flag: "🇲🇽",
+    oddsSportKey: "soccer_mexico_ligamx",
+    espnSlug: "mex.1",
+    priority: 15,
   },
   {
     code: "BSA",
@@ -129,7 +209,26 @@ export const FOOTBALL_LEAGUES: readonly FootballLeagueMeta[] = [
     country: "Brazil",
     flag: "🇧🇷",
     oddsSportKey: "soccer_brazil_campeonato",
-    priority: 10,
+    espnSlug: "bra.1",
+    priority: 16,
+  },
+  {
+    code: "ARG",
+    name: "Liga Profesional",
+    country: "Argentina",
+    flag: "🇦🇷",
+    oddsSportKey: "soccer_argentina_primera_division",
+    espnSlug: "arg.1",
+    priority: 17,
+  },
+  {
+    code: "KSA",
+    name: "Saudi Pro League",
+    country: "Saudi Arabia",
+    flag: "🇸🇦",
+    oddsSportKey: null,
+    espnSlug: "ksa.1",
+    priority: 18,
   },
   {
     code: "WC",
@@ -137,7 +236,8 @@ export const FOOTBALL_LEAGUES: readonly FootballLeagueMeta[] = [
     country: "World",
     flag: "🌍",
     oddsSportKey: "soccer_fifa_world_cup",
-    priority: 11,
+    espnSlug: "fifa.world",
+    priority: 19,
   },
   {
     code: "EC",
@@ -145,12 +245,19 @@ export const FOOTBALL_LEAGUES: readonly FootballLeagueMeta[] = [
     country: "Europe",
     flag: "🇪🇺",
     oddsSportKey: "soccer_uefa_european_championship",
-    priority: 12,
+    espnSlug: "uefa.euro",
+    priority: 20,
   },
 ];
 
 export const LEAGUE_BY_CODE = new Map<string, FootballLeagueMeta>(
   FOOTBALL_LEAGUES.map((l) => [l.code, l]),
+);
+
+export const LEAGUE_BY_ESPN_SLUG = new Map<string, FootballLeagueMeta>(
+  FOOTBALL_LEAGUES.filter((l): l is FootballLeagueMeta & { espnSlug: string } =>
+    Boolean(l.espnSlug),
+  ).map((l) => [l.espnSlug, l]),
 );
 
 export const LEAGUE_BY_ODDS_KEY = new Map<string, FootballLeagueMeta>(
@@ -223,6 +330,69 @@ export function deriveBttsFromH2HAndTotals(
   return {
     yes: roundOdds(1 / (pYes * margin)),
     no: roundOdds(1 / (pNo * margin)),
+  };
+}
+
+/**
+ * Derives Over/Under 1.5 and Over/Under 3.5 goal lines from the Over/Under 2.5 market
+ * via Poisson distribution (zero extra API credits!).
+ */
+export function deriveTotalsAltFromTotals(totals: {
+  line: number;
+  over: number;
+  under: number;
+}): { over15: number; under15: number; over35: number; under35: number } {
+  const rawOver = 1 / Math.max(1.02, totals.over);
+  const rawUnder = 1 / Math.max(1.02, totals.under);
+  const pOver25 = rawOver / (rawOver + rawUnder);
+  const lam = Math.max(1.5, Math.min(3.9, 1.45 + pOver25 * 2.35));
+
+  const eLam = Math.exp(-lam);
+  const p0 = eLam;
+  const p1 = lam * eLam;
+  const p2 = ((lam * lam) / 2) * eLam;
+  const p3 = ((lam * lam * lam) / 6) * eLam;
+
+  const pUnder15 = Math.max(0.08, Math.min(0.65, p0 + p1));
+  const pOver15 = Math.max(0.35, Math.min(0.92, 1 - pUnder15));
+  const pUnder35 = Math.max(0.32, Math.min(0.92, p0 + p1 + p2 + p3));
+  const pOver35 = Math.max(0.08, Math.min(0.68, 1 - pUnder35));
+
+  const margin = 1.055;
+  return {
+    over15: roundOdds(1 / (pOver15 * margin)),
+    under15: roundOdds(1 / (pUnder15 * margin)),
+    over35: roundOdds(1 / (pOver35 * margin)),
+    under35: roundOdds(1 / (pUnder35 * margin)),
+  };
+}
+
+/**
+ * Derives Draw No Bet (DNB) odds directly from 1X2 probabilities (zero extra API credits!).
+ */
+export function deriveDnbFromH2H(h2h: { home: number; draw: number; away: number }): {
+  home: number;
+  away: number;
+} {
+  const rawHome = 1 / Math.max(1.02, h2h.home);
+  const rawAway = 1 / Math.max(1.02, h2h.away);
+  const sum = rawHome + rawAway;
+  const pHome = Math.max(0.08, Math.min(0.92, rawHome / sum));
+  const pAway = 1 - pHome;
+  const margin = 1.05;
+  return {
+    home: roundOdds(1 / (pHome * margin)),
+    away: roundOdds(1 / (pAway * margin)),
+  };
+}
+
+/** Ensures even older cached odds rows always have totalsAlt & dnb populated. */
+export function enrichEventOdds(odds: FootballEventOdds): FootballEventOdds {
+  if (odds.totalsAlt && odds.dnb) return odds;
+  return {
+    ...odds,
+    totalsAlt: odds.totalsAlt ?? deriveTotalsAltFromTotals(odds.totals),
+    dnb: odds.dnb ?? deriveDnbFromH2H(odds.h2h),
   };
 }
 
@@ -347,6 +517,8 @@ export function extractOddsApiMarkets(raw: RawOddsApiEvent): FootballEventOdds |
     h2h,
     doubleChance: deriveDoubleChanceFromH2H(h2h),
     totals,
+    totalsAlt: deriveTotalsAltFromTotals(totals),
+    dnb: deriveDnbFromH2H(h2h),
     btts: deriveBttsFromH2HAndTotals(h2h, totals),
   };
 }
@@ -390,6 +562,8 @@ export function buildCalibratedFallbackOdds(seedKey: string): FootballEventOdds 
     h2h,
     doubleChance: deriveDoubleChanceFromH2H(h2h),
     totals,
+    totalsAlt: deriveTotalsAltFromTotals(totals),
+    dnb: deriveDnbFromH2H(h2h),
     btts: deriveBttsFromH2HAndTotals(h2h, totals),
   };
 }
@@ -479,6 +653,25 @@ const TEAM_ALIASES: Record<string, string> = {
   "afc ajax": "ajax",
   "sl benfica": "benfica",
   "sporting cp": "sporting lisbon",
+  "sporting clube de portugal": "sporting lisbon",
+  "sporting portugal": "sporting lisbon",
+  "az alkmaar": "az",
+  "stade rennais 1901": "rennes",
+  "stade brestois 29": "brest",
+  "fc porto": "porto",
+  "real betis balompie": "real betis",
+  "celta de vigo": "celta vigo",
+  "rc celta": "celta vigo",
+  "deportivo alaves": "alaves",
+  "rayo vallecano de madrid": "rayo vallecano",
+  "hellas verona": "verona",
+  "ssc napoli": "napoli",
+  "as roma": "roma",
+  "ss lazio": "lazio",
+  "afc bournemouth": "bournemouth",
+  "leicester city": "leicester",
+  "ipswich town": "ipswich",
+  "leeds united": "leeds",
 };
 
 export function normalizeTeamName(raw: string): string {
@@ -535,10 +728,11 @@ export function mapFootballDataStatus(rawStatus: string): FootballEventStatus {
 }
 
 export function resolveSelectionOdds(
-  odds: FootballEventOdds,
+  rawOdds: FootballEventOdds,
   market: FootballMarket,
   selection: FootballSelection,
 ): { odds: number; line: number | null } | null {
+  const odds = enrichEventOdds(rawOdds);
   if (market === "h2h") {
     if (selection === "home") return { odds: odds.h2h.home, line: null };
     if (selection === "draw") return { odds: odds.h2h.draw, line: null };
@@ -552,13 +746,30 @@ export function resolveSelectionOdds(
     return null;
   }
   if (market === "totals") {
+    if (selection === "over_1.5" && odds.totalsAlt) {
+      return { odds: odds.totalsAlt.over15, line: 1.5 };
+    }
+    if (selection === "under_1.5" && odds.totalsAlt) {
+      return { odds: odds.totalsAlt.under15, line: 1.5 };
+    }
     if (selection === "over_2.5") return { odds: odds.totals.over, line: odds.totals.line };
     if (selection === "under_2.5") return { odds: odds.totals.under, line: odds.totals.line };
+    if (selection === "over_3.5" && odds.totalsAlt) {
+      return { odds: odds.totalsAlt.over35, line: 3.5 };
+    }
+    if (selection === "under_3.5" && odds.totalsAlt) {
+      return { odds: odds.totalsAlt.under35, line: 3.5 };
+    }
     return null;
   }
   if (market === "btts") {
     if (selection === "yes") return { odds: odds.btts.yes, line: null };
     if (selection === "no") return { odds: odds.btts.no, line: null };
+    return null;
+  }
+  if (market === "dnb" && odds.dnb) {
+    if (selection === "dnb_home") return { odds: odds.dnb.home, line: null };
+    if (selection === "dnb_away") return { odds: odds.dnb.away, line: null };
     return null;
   }
   return null;
@@ -604,16 +815,24 @@ export function evaluateLegOutcome(
       return "void";
 
     case "totals": {
-      const target = leg.line ?? 2.5;
+      const target =
+        leg.line ??
+        (leg.selection.endsWith("1.5") ? 1.5 : leg.selection.endsWith("3.5") ? 3.5 : 2.5);
       if (total === target) return "void";
-      if (leg.selection === "over_2.5") return total > target ? "won" : "lost";
-      if (leg.selection === "under_2.5") return total < target ? "won" : "lost";
+      if (leg.selection.startsWith("over_")) return total > target ? "won" : "lost";
+      if (leg.selection.startsWith("under_")) return total < target ? "won" : "lost";
       return "void";
     }
 
     case "btts":
       if (leg.selection === "yes") return h > 0 && a > 0 ? "won" : "lost";
       if (leg.selection === "no") return h === 0 || a === 0 ? "won" : "lost";
+      return "void";
+
+    case "dnb":
+      if (h === a) return "void";
+      if (leg.selection === "dnb_home") return h > a ? "won" : "lost";
+      if (leg.selection === "dnb_away") return a > h ? "won" : "lost";
       return "void";
 
     default:

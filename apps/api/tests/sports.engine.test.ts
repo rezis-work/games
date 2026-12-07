@@ -120,6 +120,27 @@ describe("Football Sportsbook Engine", () => {
     expect(evaluateLegOutcome({ market: "h2h", selection: "home", line: null }, postponed)).toBe(
       "void",
     );
+
+    // Draw No Bet (DNB) & Alt Totals (O/U 1.5, O/U 3.5)
+    const draw11 = { status: "finished", homeScore: 1, awayScore: 1 };
+    expect(evaluateLegOutcome({ market: "dnb", selection: "dnb_home", line: null }, draw11)).toBe(
+      "void",
+    );
+    expect(evaluateLegOutcome({ market: "dnb", selection: "dnb_home", line: null }, score21)).toBe(
+      "won",
+    );
+    expect(evaluateLegOutcome({ market: "dnb", selection: "dnb_away", line: null }, score21)).toBe(
+      "lost",
+    );
+    expect(evaluateLegOutcome({ market: "totals", selection: "over_1.5", line: 1.5 }, draw11)).toBe(
+      "won",
+    );
+    expect(
+      evaluateLegOutcome({ market: "totals", selection: "under_3.5", line: 3.5 }, score21),
+    ).toBe("won");
+    expect(
+      evaluateLegOutcome({ market: "totals", selection: "over_3.5", line: 3.5 }, score21),
+    ).toBe("lost");
   });
 
   it("settles singles, winning parlays, void-adjusted parlays, and all-void refunds correctly", () => {

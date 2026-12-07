@@ -12,6 +12,7 @@ import { useI18n } from "@/lib/i18n";
 import { formatMoney, toMinorUnits } from "@casino/game-sdk";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useCasino } from "./CasinoProvider";
+import { SportsMatchModal } from "./SportsMatchModal";
 
 type BoardTab = "upcoming" | "live" | "finished" | "bets";
 
@@ -99,12 +100,30 @@ function formatSelectionReadable(
     if (selection === "12") return "12";
   }
   if (market === "totals") {
+    if (selection === "over_1.5") return "Over 1.5";
+    if (selection === "under_1.5") return "Under 1.5";
+    if (selection === "over_3.5") return "Over 3.5";
+    if (selection === "under_3.5") return "Under 3.5";
     return selection === "over_2.5" ? labels.over25 : labels.under25;
   }
   if (market === "btts") {
     return selection === "yes" ? `BTTS • ${labels.yes}` : `BTTS • ${labels.no}`;
   }
+  if (market === "dnb") {
+    return selection === "dnb_home" ? `DNB • ${homeTeam}` : `DNB • ${awayTeam}`;
+  }
   return selection;
+}
+
+function formatCountdownShort(iso: string): string {
+  const diffMs = new Date(iso).getTime() - Date.now();
+  if (!Number.isFinite(diffMs) || diffMs <= 0) return "Soon";
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 60) return `in ${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  const rem = mins % 60;
+  if (hrs < 24) return `in ${hrs}h ${rem}m`;
+  return `in ${Math.floor(hrs / 24)}d ${hrs % 24}h`;
 }
 
 export function SportsbookClient() {
@@ -123,8 +142,10 @@ export function SportsbookClient() {
   const [selectedLeague, setSelectedLeague] = useState<string>("ALL");
   const [search, setSearch] = useState("");
   const [events, setEvents] = useState<SportsEventView[]>([]);
+  const [nextKickoffs, setNextKickoffs] = useState<SportsEventView[]>([]);
   const [leagues, setLeagues] = useState<SportsLeaguePill[]>([]);
   const [counts, setCounts] = useState({ upcoming: 0, live: 0, finished: 0 });
+  const [selectedMatch, setSelectedMatch] = useState<SportsEventView | null>(null);
   const [syncMeta, setSyncMeta] = useState<{
     lastFixturesSyncAt: string | null;
     creditsRemaining: number | null;
@@ -165,6 +186,7 @@ export function SportsbookClient() {
         search: search.trim() || undefined,
       });
       setEvents(res.events);
+      setNextKickoffs(res.nextKickoffs ?? []);
       setLeagues(res.leagues);
       setCounts(res.counts);
       setSyncMeta(res.sync);
@@ -198,8 +220,9 @@ export function SportsbookClient() {
     void loadMyBets();
   }, [loadMyBets]);
 
-  // Light periodic UI refresh from our cached DB (0 external API credits!)
+  // Fast 20s polling when Live matches exist or viewing Live tab; 45s otherwise
   useEffect(() => {
+    const pollMs = tab === "live" || counts.live > 0 ? 20_000 : 45_000;
     const id = window.setInterval(() => {
       if (tab !== "bets") {
         void loadEvents();
@@ -207,9 +230,9 @@ export function SportsbookClient() {
       if (user) {
         void loadMyBets();
       }
-    }, 45_000);
+    }, pollMs);
     return () => window.clearInterval(id);
-  }, [tab, user, loadEvents, loadMyBets]);
+  }, [tab, counts.live, user, loadEvents, loadMyBets]);
 
   // Instant WebSocket notification when any bet auto-settles!
   useEffect(() => {
@@ -968,11 +991,85 @@ export function SportsbookClient() {
               ))}
             </div>
           ) : groupedEvents.length === 0 ? (
-            <div className="rounded-3xl border border-white/[0.08] bg-[#0c1324] p-8 text-center">
-              <div className="text-3xl">⚽</div>
-              <h3 className="mt-2 text-base font-black text-white">{t.sports.noMatches}</h3>
-              <p className="mt-1 text-xs text-slate-400">{t.sports.noMatchesSub}</p>
-            </div>
+            tab === "live" && nextKickoffs.length > 0 ? (
+              <div className="space-y-4">
+                <div className="rounded-3xl border border-rose-500/25 bg-gradient-to-br from-[#190e1c] via-[#0c1324] to-[#0b1824] p-6 text-center">
+                  <div className="inline-flex items-center gap-2 rounded-full border border-rose-400/35 bg-rose-500/15 px-3 py-1 font-mono text-[10px] font-black uppercase tracking-widest text-rose-300">
+                    <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
+                    Live Radar • Auto-Updating Every 20s
+                  </div>
+                  <h3 className="mt-2.5 text-base font-black text-white">
+                    {locale === "ka"
+                      ? "ამ წუთას ლაივ მატჩი არ მიმდინარეობს"
+                      : "No matches in play right this minute"}
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-300">
+                    {locale === "ka"
+                      ? `შემდეგი მატჩი იწყება ${formatCountdownShort(nextKickoffs[0]!.commenceTime)} — შეამოწმე შემადგენლობები და დადე ფსონი წინასწარ!`
+                      : `Next kickoff starts ${formatCountdownShort(nextKickoffs[0]!.commenceTime)} — inspect club squads, form & odds below!`}
+                  </p>
+                </div>
+
+                {/* Starting Soon Preview List */}
+                <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0c1324]">
+                  <div className="flex items-center justify-between border-b border-white/[0.06] bg-slate-950/60 px-4 py-2.5">
+                    <span className="text-xs font-black uppercase tracking-wider text-emerald-300">
+                      ⏰ {locale === "ka" ? "უახლოესი მატჩები" : "Starting Soon"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setTab("upcoming")}
+                      className="cursor-pointer text-[11px] font-bold text-emerald-300 hover:text-emerald-200"
+                    >
+                      {locale === "ka" ? "ყველა მატჩი →" : "All Upcoming →"}
+                    </button>
+                  </div>
+                  <div className="divide-y divide-white/[0.06]">
+                    {nextKickoffs.map((ev) => (
+                      <div
+                        key={ev.id}
+                        className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 transition hover:bg-white/[0.02]"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setSelectedMatch(ev)}
+                          className="min-w-0 flex-1 cursor-pointer text-left"
+                        >
+                          <div className="flex items-center gap-2 text-[10px] font-bold text-slate-400">
+                            <span>
+                              {ev.leagueFlag} {ev.leagueName}
+                            </span>
+                            <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-emerald-300">
+                              {formatCountdownShort(ev.commenceTime)}
+                            </span>
+                          </div>
+                          <div className="mt-1 flex items-center gap-2 text-xs font-black text-white">
+                            <ClubCrest src={ev.homeCrest} name={ev.homeShortName} />
+                            <span className="truncate">{ev.homeShortName}</span>
+                            <span className="text-slate-500">vs</span>
+                            <ClubCrest src={ev.awayCrest} name={ev.awayShortName} />
+                            <span className="truncate">{ev.awayShortName}</span>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedMatch(ev)}
+                          className="cursor-pointer rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-1.5 text-[11px] font-black text-emerald-200 transition hover:bg-emerald-500/25"
+                        >
+                          👕 Squads &amp; Odds
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-3xl border border-white/[0.08] bg-[#0c1324] p-8 text-center">
+                <div className="text-3xl">⚽</div>
+                <h3 className="mt-2 text-base font-black text-white">{t.sports.noMatches}</h3>
+                <p className="mt-1 text-xs text-slate-400">{t.sports.noMatchesSub}</p>
+              </div>
+            )
           ) : (
             <div className="space-y-4">
               {groupedEvents.map((group) => (
@@ -991,7 +1088,7 @@ export function SportsbookClient() {
                         {group.items.length}
                       </span>
                     </div>
-                    <div className="hidden grid-cols-3 gap-2 text-center font-mono text-[10px] font-bold text-slate-400 sm:grid sm:w-[244px]">
+                    <div className="hidden grid-cols-3 gap-2 text-center font-mono text-[10px] font-bold text-slate-400 sm:grid sm:w-[248px]">
                       <span>1</span>
                       <span>X</span>
                       <span>2</span>
@@ -1009,24 +1106,31 @@ export function SportsbookClient() {
                       return (
                         <div
                           key={ev.id}
-                          className="p-3.5 transition hover:bg-white/[0.015] sm:px-4"
+                          className={`p-3.5 transition hover:bg-white/[0.02] sm:px-4 ${
+                            isLive ? "bg-rose-950/[0.12]" : ""
+                          }`}
                         >
                           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                            {/* Match Info */}
+                            {/* Match Info — Clickable to open Pro Match Center Modal! */}
                             <div className="min-w-0 flex-1">
                               <div className="mb-2 flex flex-wrap items-center gap-2 text-[11px]">
                                 {isLive ? (
-                                  <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/20 px-2 py-0.5 font-mono text-[10px] font-black text-rose-300">
+                                  <span className="inline-flex items-center gap-1 rounded-md border border-rose-400/40 bg-rose-500/20 px-2 py-0.5 font-mono text-[10px] font-black text-rose-300">
                                     <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-400" />
-                                    {t.sports.liveBadge}
+                                    {ev.liveClock ?? t.sports.liveBadge}
                                   </span>
                                 ) : isFinished ? (
                                   <span className="rounded-md bg-slate-700/60 px-2 py-0.5 font-mono text-[10px] font-black text-slate-300">
-                                    {t.sports.ftBadge}
+                                    {ev.liveClock ?? t.sports.ftBadge}
                                   </span>
                                 ) : (
                                   <span className="font-mono text-[11px] font-semibold text-slate-400">
                                     {formatKickoff(ev.commenceTime, locale)}
+                                  </span>
+                                )}
+                                {ev.halfTimeHome !== null && ev.halfTimeAway !== null && (
+                                  <span className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-[9px] font-bold text-slate-400">
+                                    HT {ev.halfTimeHome}–{ev.halfTimeAway}
                                   </span>
                                 )}
                                 <span
@@ -1042,38 +1146,50 @@ export function SportsbookClient() {
                                 </span>
                               </div>
 
-                              <div className="space-y-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedMatch(ev)}
+                                className="group block w-full cursor-pointer space-y-1.5 text-left"
+                              >
                                 <div className="flex items-center justify-between gap-2">
-                                  <div className="flex min-w-0 items-center gap-2">
+                                  <div className="flex min-w-0 items-center gap-2.5">
                                     <ClubCrest src={ev.homeCrest} name={ev.homeShortName} />
-                                    <span className="truncate text-sm font-black text-white">
+                                    <span className="truncate text-sm font-black text-white transition group-hover:text-emerald-300">
                                       {ev.homeShortName}
                                     </span>
                                   </div>
                                   {(isLive || isFinished) && ev.homeScore !== null && (
-                                    <span className="font-mono text-base font-black text-emerald-300">
+                                    <span
+                                      className={`rounded-lg px-2 py-0.5 font-mono text-base font-black ${
+                                        isLive ? "bg-rose-500/15 text-rose-300" : "text-emerald-300"
+                                      }`}
+                                    >
                                       {ev.homeScore}
                                     </span>
                                   )}
                                 </div>
                                 <div className="flex items-center justify-between gap-2">
-                                  <div className="flex min-w-0 items-center gap-2">
+                                  <div className="flex min-w-0 items-center gap-2.5">
                                     <ClubCrest src={ev.awayCrest} name={ev.awayShortName} />
-                                    <span className="truncate text-sm font-black text-white">
+                                    <span className="truncate text-sm font-black text-white transition group-hover:text-emerald-300">
                                       {ev.awayShortName}
                                     </span>
                                   </div>
                                   {(isLive || isFinished) && ev.awayScore !== null && (
-                                    <span className="font-mono text-base font-black text-emerald-300">
+                                    <span
+                                      className={`rounded-lg px-2 py-0.5 font-mono text-base font-black ${
+                                        isLive ? "bg-rose-500/15 text-rose-300" : "text-emerald-300"
+                                      }`}
+                                    >
                                       {ev.awayScore}
                                     </span>
                                   )}
                                 </div>
-                              </div>
+                              </button>
                             </div>
 
-                            {/* Quick 1X2 Odds Buttons */}
-                            <div className="flex flex-col gap-2 sm:w-[244px] sm:shrink-0">
+                            {/* Quick 1X2 Odds Buttons + Match Center & Markets Bar */}
+                            <div className="flex flex-col gap-2 sm:w-[248px] sm:shrink-0">
                               <div className="grid grid-cols-3 gap-1.5">
                                 {(
                                   [
@@ -1110,22 +1226,34 @@ export function SportsbookClient() {
                                 })}
                               </div>
 
-                              {ev.canBet && (
+                              <div className="flex items-center justify-between gap-2">
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    setExpandedEventIds((prev) => ({
-                                      ...prev,
-                                      [ev.id]: !prev[ev.id],
-                                    }))
-                                  }
-                                  className="cursor-pointer self-end text-[11px] font-bold text-emerald-300/90 hover:text-emerald-200"
+                                  onClick={() => setSelectedMatch(ev)}
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-cyan-400/30 bg-cyan-500/10 px-2 py-1 text-[10px] font-black text-cyan-200 transition hover:border-cyan-400/60 hover:bg-cyan-500/20"
                                 >
-                                  {expanded
-                                    ? `▲ ${t.sports.lessMarkets}`
-                                    : `▼ ${t.sports.moreMarkets} (+7)`}
+                                  <span>👕</span>
+                                  <span>
+                                    {isLive || isFinished ? "Lineups & Stats" : "Squads & Stats"}
+                                  </span>
                                 </button>
-                              )}
+                                {ev.canBet && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedEventIds((prev) => ({
+                                        ...prev,
+                                        [ev.id]: !prev[ev.id],
+                                      }))
+                                    }
+                                    className="cursor-pointer text-[11px] font-bold text-emerald-300/90 hover:text-emerald-200"
+                                  >
+                                    {expanded
+                                      ? `▲ ${t.sports.lessMarkets}`
+                                      : `▼ ${t.sports.moreMarkets} (+13)`}
+                                  </button>
+                                )}
+                              </div>
                             </div>
                           </div>
 
@@ -1266,6 +1394,148 @@ export function SportsbookClient() {
                                   })}
                                 </div>
                               </div>
+
+                              {/* Draw No Bet (DNB) */}
+                              {odds.dnb && (
+                                <div>
+                                  <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                    Draw No Bet
+                                  </div>
+                                  <div className="grid grid-cols-2 gap-1.5">
+                                    {(
+                                      [
+                                        {
+                                          sel: "dnb_home" as const,
+                                          lbl: "DNB 1",
+                                          price: odds.dnb.home,
+                                        },
+                                        {
+                                          sel: "dnb_away" as const,
+                                          lbl: "DNB 2",
+                                          price: odds.dnb.away,
+                                        },
+                                      ] as const
+                                    ).map((btn) => {
+                                      const picked = isPickSelected(ev.id, "dnb", btn.sel);
+                                      return (
+                                        <button
+                                          key={btn.sel}
+                                          type="button"
+                                          onClick={() => togglePick(ev, "dnb", btn.sel, btn.price)}
+                                          className={`flex cursor-pointer flex-col items-center rounded-lg border py-1.5 transition ${
+                                            picked
+                                              ? "border-emerald-300 bg-emerald-500 text-slate-950"
+                                              : "border-white/[0.08] bg-slate-900 text-white hover:border-emerald-400/50"
+                                          }`}
+                                        >
+                                          <span className="text-[9px] font-bold opacity-75">
+                                            {btn.lbl}
+                                          </span>
+                                          <span className="font-mono text-xs font-black">
+                                            {btn.price.toFixed(2)}
+                                          </span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* Alt Goals: O/U 1.5 */}
+                              {odds.totalsAlt && (
+                                <div>
+                                  <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                    Total Goals 1.5
+                                  </div>
+                                  <div className="grid grid-cols-2 gap-1.5">
+                                    {(
+                                      [
+                                        {
+                                          sel: "over_1.5" as const,
+                                          lbl: "O 1.5",
+                                          price: odds.totalsAlt.over15,
+                                        },
+                                        {
+                                          sel: "under_1.5" as const,
+                                          lbl: "U 1.5",
+                                          price: odds.totalsAlt.under15,
+                                        },
+                                      ] as const
+                                    ).map((btn) => {
+                                      const picked = isPickSelected(ev.id, "totals", btn.sel);
+                                      return (
+                                        <button
+                                          key={btn.sel}
+                                          type="button"
+                                          onClick={() =>
+                                            togglePick(ev, "totals", btn.sel, btn.price)
+                                          }
+                                          className={`flex cursor-pointer flex-col items-center rounded-lg border py-1.5 transition ${
+                                            picked
+                                              ? "border-emerald-300 bg-emerald-500 text-slate-950"
+                                              : "border-white/[0.08] bg-slate-900 text-white hover:border-emerald-400/50"
+                                          }`}
+                                        >
+                                          <span className="text-[9px] font-bold opacity-75">
+                                            {btn.lbl}
+                                          </span>
+                                          <span className="font-mono text-xs font-black">
+                                            {btn.price.toFixed(2)}
+                                          </span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* Alt Goals: O/U 3.5 */}
+                              {odds.totalsAlt && (
+                                <div>
+                                  <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                    Total Goals 3.5
+                                  </div>
+                                  <div className="grid grid-cols-2 gap-1.5">
+                                    {(
+                                      [
+                                        {
+                                          sel: "over_3.5" as const,
+                                          lbl: "O 3.5",
+                                          price: odds.totalsAlt.over35,
+                                        },
+                                        {
+                                          sel: "under_3.5" as const,
+                                          lbl: "U 3.5",
+                                          price: odds.totalsAlt.under35,
+                                        },
+                                      ] as const
+                                    ).map((btn) => {
+                                      const picked = isPickSelected(ev.id, "totals", btn.sel);
+                                      return (
+                                        <button
+                                          key={btn.sel}
+                                          type="button"
+                                          onClick={() =>
+                                            togglePick(ev, "totals", btn.sel, btn.price)
+                                          }
+                                          className={`flex cursor-pointer flex-col items-center rounded-lg border py-1.5 transition ${
+                                            picked
+                                              ? "border-emerald-300 bg-emerald-500 text-slate-950"
+                                              : "border-white/[0.08] bg-slate-900 text-white hover:border-emerald-400/50"
+                                          }`}
+                                        >
+                                          <span className="text-[9px] font-bold opacity-75">
+                                            {btn.lbl}
+                                          </span>
+                                          <span className="font-mono text-xs font-black">
+                                            {btn.price.toFixed(2)}
+                                          </span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
@@ -1321,6 +1591,16 @@ export function SportsbookClient() {
             {renderBetSlipBody()}
           </div>
         </div>
+      )}
+      {/* PRO MATCH CENTER MODAL (LINEUPS, SQUADS, STATS, TIMELINE, FORM & MARKETS) */}
+      {selectedMatch && (
+        <SportsMatchModal
+          event={selectedMatch}
+          locale={locale}
+          isPickSelected={isPickSelected}
+          onTogglePick={togglePick}
+          onClose={() => setSelectedMatch(null)}
+        />
       )}
     </div>
   );
