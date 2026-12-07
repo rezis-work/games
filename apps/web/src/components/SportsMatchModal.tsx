@@ -200,11 +200,13 @@ function PitchTeamHalf({
 function SquadListPanel({
   title,
   logo,
+  coach,
   squad,
   accent,
 }: {
   title: string;
   logo: string | null;
+  coach?: string | null;
   squad: ClubSquadMember[];
   accent: "emerald" | "cyan";
 }) {
@@ -219,7 +221,10 @@ function SquadListPanel({
     <div className="rounded-2xl border border-white/[0.08] bg-slate-950/65 p-3">
       <div className="mb-3 flex items-center gap-2 border-b border-white/[0.07] pb-2">
         <ModalCrest src={logo} name={title} size="sm" />
-        <span className="truncate text-xs font-black text-white">{title}</span>
+        <div className="min-w-0">
+          <div className="truncate text-xs font-black text-white">{title}</div>
+          {coach && <div className="truncate text-[10px] text-slate-400">Coach: {coach}</div>}
+        </div>
         <span className="ml-auto rounded-md bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
           {squad.length}
         </span>
@@ -674,12 +679,14 @@ export function SportsMatchModal({
                     <SquadListPanel
                       title={event.homeShortName}
                       logo={details?.home.logo ?? event.homeCrest}
+                      coach={details?.home.coach}
                       squad={details?.home.squad ?? []}
                       accent="emerald"
                     />
                     <SquadListPanel
                       title={event.awayShortName}
                       logo={details?.away.logo ?? event.awayCrest}
+                      coach={details?.away.coach}
                       squad={details?.away.squad ?? []}
                       accent="cyan"
                     />

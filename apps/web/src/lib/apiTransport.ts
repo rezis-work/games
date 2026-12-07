@@ -1324,6 +1324,7 @@ export interface MatchTeamDetail {
   readonly shortName: string;
   readonly logo: string | null;
   readonly color: string | null;
+  readonly coach?: string | null;
   readonly record: string | null;
   readonly form: string | null;
   readonly formation: string | null;

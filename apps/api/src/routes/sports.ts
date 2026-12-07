@@ -35,6 +35,7 @@ import {
   type SportsSyncConfig,
   runSportsSyncCycle,
   settlePendingSportsBets,
+  syncFootballDataFixtures,
 } from "../sports/sync.js";
 import { getFootballStreamsHub, getOfficialMatchVideos } from "../sports/youtube.js";
 import type { LiveBetHub } from "../ws.js";
@@ -239,14 +240,25 @@ export function registerSportsRoutes(
   app.get("/api/sports/football/events", async (request, reply) => {
     const q = request.query as { league?: string; status?: string; search?: string };
 
-    // Keep live scores & clocks fresh even right after cold wakeups (0 paid API credits!)
+    // Keep live scores & clocks fresh even right after cold wakeups (authenticated Football-Data + ESPN)
     if (syncConfig.enabled) {
-      const liveSyncPromise = syncEspnSoccerScoreboard(db, {
-        minIntervalMs: 45_000,
-        logger: syncConfig.logger,
-      })
-        .then(async (res) => {
-          if (res.synced > 0) {
+      const wantLive = (q.status ?? "").toLowerCase() === "live";
+      const liveSyncPromise = Promise.all([
+        syncConfig.footballDataApiKey
+          ? syncFootballDataFixtures(db, syncConfig.footballDataApiKey, {
+              minIntervalMs: wantLive ? 60_000 : 120_000,
+              logger: syncConfig.logger,
+            }).catch(() => 0)
+          : Promise.resolve(0),
+        syncEspnSoccerScoreboard(db, {
+          minIntervalMs: 45_000,
+          logger: syncConfig.logger,
+        })
+          .then((r) => r.synced)
+          .catch(() => 0),
+      ])
+        .then(async ([fdCount, espnCount]) => {
+          if (fdCount + espnCount > 0) {
             await settlePendingSportsBets(db, hub);
           }
         })
@@ -390,7 +402,9 @@ export function registerSportsRoutes(
       return reply.code(404).send({ error: "Match not found" });
     }
 
-    const details = await fetchSportsMatchDetails(db, row);
+    const details = await fetchSportsMatchDetails(db, row, {
+      footballDataApiKey: syncConfig.footballDataApiKey,
+    });
     return reply.send({ details });
   });
 

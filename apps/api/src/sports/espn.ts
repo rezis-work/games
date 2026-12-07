@@ -52,6 +52,7 @@ export interface MatchTeamDetail {
   readonly shortName: string;
   readonly logo: string | null;
   readonly color: string | null;
+  readonly coach?: string | null;
   readonly record: string | null;
   readonly form: string | null;
   readonly formation: string | null;
@@ -268,15 +269,27 @@ function parseIntOrNull(val: unknown): number | null {
 // REAL-TIME FREE ESPN SCOREBOARD SYNC (LIVE SCORES, CLOCKS, WORLD LEAGUES!)
 // ============================================================================
 
+/** Backoff timer if ESPN Akamai blocks datacenter IPs (403) so we fail-fast in 0ms */
+let espnBlockedUntil = 0;
+
+function isEspnTemporarilyBlocked(): boolean {
+  return Date.now() < espnBlockedUntil;
+}
+
 async function fetchEspnScoreboardEvents(dateParam?: string): Promise<Record<string, unknown>[]> {
+  if (isEspnTemporarilyBlocked()) return [];
   const url = dateParam
     ? `https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=${dateParam}`
     : "https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard";
 
   const res = await fetch(url, {
     headers: { Accept: "application/json", "User-Agent": "NeonVaultSports/1.0" },
-    signal: AbortSignal.timeout(8_000),
+    signal: AbortSignal.timeout(6_000),
   });
+  if (res.status === 403) {
+    espnBlockedUntil = Date.now() + 6 * 3_600_000;
+    return [];
+  }
   if (!res.ok) return [];
   const data = (await res.json()) as { events?: Record<string, unknown>[] };
   return data.events ?? [];
@@ -477,6 +490,326 @@ export async function syncEspnSoccerScoreboard(
 
 const detailsCache = new Map<string, { expiresAt: number; data: SportsMatchDetails }>();
 const rosterCache = new Map<string, { expiresAt: number; data: ClubSquadMember[] }>();
+const fdTeamCache = new Map<
+  number,
+  { expiresAt: number; squad: ClubSquadMember[]; coach: string | null; venue: string | null }
+>();
+const fdStandingsCache = new Map<
+  string,
+  { expiresAt: number; rows: Array<Record<string, unknown>> }
+>();
+const fdRecentCache = new Map<
+  number,
+  { expiresAt: number; games: TeamRecentMatch[]; form: string | null }
+>();
+
+function mapFdPositionGroup(rawPos: string | null | undefined): {
+  abbr: string;
+  group: "GK" | "DEF" | "MID" | "FWD";
+} {
+  const p = (rawPos ?? "").toLowerCase();
+  if (p.includes("goalkeeper")) return { abbr: "GK", group: "GK" };
+  if (p.includes("back") || p.includes("defen")) return { abbr: "DEF", group: "DEF" };
+  if (
+    p.includes("forward") ||
+    p.includes("striker") ||
+    p.includes("winger") ||
+    p.includes("offen")
+  ) {
+    return { abbr: "FWD", group: "FWD" };
+  }
+  return { abbr: "MID", group: "MID" };
+}
+
+function calcAge(dob: string | null | undefined): number | null {
+  if (!dob) return null;
+  const d = new Date(dob);
+  if (Number.isNaN(d.getTime())) return null;
+  const diff = Date.now() - d.getTime();
+  return Math.floor(diff / (365.25 * 86_400_000));
+}
+
+async function fetchFootballDataJson<T>(path: string, apiKey: string): Promise<T | null> {
+  try {
+    const res = await fetch(`https://api.football-data.org/v4${path}`, {
+      headers: { "X-Auth-Token": apiKey },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchFdTeamDetails(
+  teamId: number,
+  apiKey: string,
+): Promise<{ squad: ClubSquadMember[]; coach: string | null; venue: string | null }> {
+  const cached = fdTeamCache.get(teamId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { squad: cached.squad, coach: cached.coach, venue: cached.venue };
+  }
+  const raw = await fetchFootballDataJson<{
+    venue?: string | null;
+    coach?: { name?: string | null } | null;
+    squad?: Array<{
+      id?: number;
+      name?: string;
+      position?: string | null;
+      dateOfBirth?: string | null;
+      nationality?: string | null;
+      shirtNumber?: number | null;
+    }>;
+  }>(`/teams/${teamId}`, apiKey);
+
+  if (!raw) return { squad: [], coach: null, venue: null };
+
+  const groupOrder: Record<string, number> = { GK: 0, DEF: 1, MID: 2, FWD: 3 };
+  const squad: ClubSquadMember[] = (raw.squad ?? []).map((p, idx) => {
+    const mapped = mapFdPositionGroup(p.position);
+    return {
+      id: String(p.id ?? idx),
+      name: String(p.name ?? "Player"),
+      jersey: p.shirtNumber ? String(p.shirtNumber) : "–",
+      position: mapped.abbr,
+      positionGroup: mapped.group,
+      age: calcAge(p.dateOfBirth),
+      nationality: p.nationality ?? null,
+    };
+  });
+  squad.sort((a, b) => {
+    const g = (groupOrder[a.positionGroup] ?? 9) - (groupOrder[b.positionGroup] ?? 9);
+    if (g !== 0) return g;
+    return a.name.localeCompare(b.name);
+  });
+
+  const out = {
+    squad,
+    coach: raw.coach?.name ?? null,
+    venue: raw.venue ?? null,
+  };
+  fdTeamCache.set(teamId, { expiresAt: Date.now() + 24 * 3_600_000, ...out });
+  return out;
+}
+
+async function fetchFdRecentForm(
+  teamId: number,
+  apiKey: string,
+): Promise<{ games: TeamRecentMatch[]; form: string | null }> {
+  const cached = fdRecentCache.get(teamId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { games: cached.games, form: cached.form };
+  }
+  const raw = await fetchFootballDataJson<{
+    matches?: Array<{
+      id?: number;
+      utcDate?: string;
+      competition?: { name?: string; code?: string };
+      homeTeam?: { id?: number; shortName?: string; name?: string; crest?: string };
+      awayTeam?: { id?: number; shortName?: string; name?: string; crest?: string };
+      score?: { fullTime?: { home?: number | null; away?: number | null } };
+    }>;
+  }>(`/teams/${teamId}/matches?status=FINISHED&limit=5`, apiKey);
+
+  if (!raw?.matches) return { games: [], form: null };
+
+  const games: TeamRecentMatch[] = raw.matches
+    .slice(-5)
+    .reverse()
+    .map((m) => {
+      const isHome = m.homeTeam?.id === teamId;
+      const opp = isHome ? m.awayTeam : m.homeTeam;
+      const hs = m.score?.fullTime?.home ?? 0;
+      const as = m.score?.fullTime?.away ?? 0;
+      const myGoals = isHome ? hs : as;
+      const oppGoals = isHome ? as : hs;
+      const result: "W" | "D" | "L" = myGoals > oppGoals ? "W" : myGoals < oppGoals ? "L" : "D";
+      return {
+        id: String(m.id ?? Math.random()),
+        date: m.utcDate ?? "",
+        opponentName: opp?.shortName ?? opp?.name ?? "Club",
+        opponentLogo: opp?.crest ?? null,
+        score: `${hs}-${as}`,
+        result,
+        isHome,
+        competition: m.competition?.code ?? m.competition?.name ?? "",
+      };
+    });
+
+  const form = games
+    .slice()
+    .reverse()
+    .map((g) => g.result)
+    .join("");
+  fdRecentCache.set(teamId, {
+    expiresAt: Date.now() + 60 * 60_000,
+    games,
+    form: form || null,
+  });
+  return { games, form: form || null };
+}
+
+async function fetchFdStandings(
+  leagueCode: string,
+  homeTeamId: number | null,
+  awayTeamId: number | null,
+  homeName: string,
+  awayName: string,
+  apiKey: string,
+): Promise<{
+  standings: StandingRowView[];
+  homeRecord: string | null;
+  awayRecord: string | null;
+}> {
+  let tableRows: Array<Record<string, unknown>> = [];
+  const cached = fdStandingsCache.get(leagueCode);
+  if (cached && cached.expiresAt > Date.now()) {
+    tableRows = cached.rows;
+  } else {
+    const raw = await fetchFootballDataJson<{
+      standings?: Array<{ type?: string; table?: Array<Record<string, unknown>> }>;
+    }>(`/competitions/${encodeURIComponent(leagueCode)}/standings`, apiKey);
+    const total = raw?.standings?.find((s) => s.type === "TOTAL") ?? raw?.standings?.[0];
+    tableRows = total?.table ?? [];
+    if (tableRows.length > 0) {
+      fdStandingsCache.set(leagueCode, {
+        expiresAt: Date.now() + 30 * 60_000,
+        rows: tableRows,
+      });
+    }
+  }
+
+  if (tableRows.length === 0) {
+    return { standings: [], homeRecord: null, awayRecord: null };
+  }
+
+  let homeRecord: string | null = null;
+  let awayRecord: string | null = null;
+
+  const mappedAll: StandingRowView[] = tableRows.map((ent, idx) => {
+    const tm = ent.team as
+      | { id?: number; shortName?: string; name?: string; crest?: string }
+      | undefined;
+    const isHome = Boolean(
+      (homeTeamId && tm?.id === homeTeamId) || (tm?.name && teamsLikelyMatch(tm.name, homeName)),
+    );
+    const isAway = Boolean(
+      (awayTeamId && tm?.id === awayTeamId) || (tm?.name && teamsLikelyMatch(tm.name, awayName)),
+    );
+    const won = Number(ent.won ?? 0);
+    const drawn = Number(ent.draw ?? 0);
+    const lost = Number(ent.lost ?? 0);
+    if (isHome) homeRecord = `${won}-${drawn}-${lost}`;
+    if (isAway) awayRecord = `${won}-${drawn}-${lost}`;
+
+    return {
+      rank: Number(ent.position ?? idx + 1),
+      teamName: tm?.shortName ?? tm?.name ?? "Club",
+      teamLogo: tm?.crest ?? null,
+      played: Number(ent.playedGames ?? 0),
+      won,
+      drawn,
+      lost,
+      gd: Number(ent.goalDifference ?? 0),
+      points: Number(ent.points ?? 0),
+      isHome,
+      isAway,
+    };
+  });
+
+  const keepIdx = new Set<number>([0, 1, 2, 3]);
+  mappedAll.forEach((r, i) => {
+    if (r.isHome || r.isAway) {
+      keepIdx.add(Math.max(0, i - 1));
+      keepIdx.add(i);
+      keepIdx.add(Math.min(mappedAll.length - 1, i + 1));
+    }
+  });
+
+  const standings: StandingRowView[] = [];
+  for (const i of Array.from(keepIdx).sort((a, b) => a - b)) {
+    const entry = mappedAll[i];
+    if (entry) standings.push(entry);
+  }
+  return { standings, homeRecord, awayRecord };
+}
+
+async function fetchFootballDataMatchDetails(
+  row: SportsEventRow,
+  fallback: SportsMatchDetails,
+  apiKey: string,
+): Promise<SportsMatchDetails> {
+  if (!row.footballDataId) return fallback;
+
+  const matchRaw = await fetchFootballDataJson<{
+    venue?: string | null;
+    status?: string;
+    matchday?: number | null;
+    homeTeam?: { id?: number; name?: string; shortName?: string; crest?: string };
+    awayTeam?: { id?: number; name?: string; shortName?: string; crest?: string };
+    score?: { fullTime?: { home?: number | null; away?: number | null } };
+    referees?: Array<{ name?: string; type?: string }>;
+  }>(`/matches/${row.footballDataId}`, apiKey);
+
+  const homeId = matchRaw?.homeTeam?.id ?? null;
+  const awayId = matchRaw?.awayTeam?.id ?? null;
+  const mainRef =
+    matchRaw?.referees?.find((r) => r.type === "REFEREE")?.name ??
+    matchRaw?.referees?.[0]?.name ??
+    null;
+
+  // Fetch both club squads + league standings in parallel (heavily cached!)
+  const [homeTeamData, awayTeamData, standingsRes] = await Promise.all([
+    homeId
+      ? fetchFdTeamDetails(homeId, apiKey)
+      : Promise.resolve({ squad: [], coach: null, venue: null }),
+    awayId
+      ? fetchFdTeamDetails(awayId, apiKey)
+      : Promise.resolve({ squad: [], coach: null, venue: null }),
+    fetchFdStandings(row.leagueCode, homeId, awayId, row.homeTeam, row.awayTeam, apiKey),
+  ]);
+
+  // Also fetch Last 5 recent results for both clubs
+  const [homeRecent, awayRecent] = await Promise.all([
+    homeId ? fetchFdRecentForm(homeId, apiKey) : Promise.resolve({ games: [], form: null }),
+    awayId ? fetchFdRecentForm(awayId, apiKey) : Promise.resolve({ games: [], form: null }),
+  ]);
+
+  const venue = matchRaw?.venue ?? homeTeamData.venue ?? null;
+
+  return {
+    ...fallback,
+    venue,
+    referee: mainRef,
+    homeScore: matchRaw?.score?.fullTime?.home ?? fallback.homeScore,
+    awayScore: matchRaw?.score?.fullTime?.away ?? fallback.awayScore,
+    home: {
+      ...fallback.home,
+      id: homeId ? String(homeId) : null,
+      logo: matchRaw?.homeTeam?.crest ?? fallback.home.logo,
+      coach: homeTeamData.coach,
+      record: standingsRes.homeRecord,
+      form: homeRecent.form,
+      squad: homeTeamData.squad,
+    },
+    away: {
+      ...fallback.away,
+      id: awayId ? String(awayId) : null,
+      logo: matchRaw?.awayTeam?.crest ?? fallback.away.logo,
+      coach: awayTeamData.coach,
+      record: standingsRes.awayRecord,
+      form: awayRecent.form,
+      squad: awayTeamData.squad,
+    },
+    lastFive: {
+      home: homeRecent.games,
+      away: awayRecent.games,
+    },
+    standings: standingsRes.standings,
+    fetchedAt: new Date().toISOString(),
+  };
+}
 
 function mapPositionGroup(posAbbr: string): "GK" | "DEF" | "MID" | "FWD" {
   const p = posAbbr.toUpperCase();
@@ -539,6 +872,12 @@ async function resolveEspnIdForEvent(
   if (row.espnEventId) {
     return { espnEventId: row.espnEventId, espnLeagueSlug: row.espnLeagueSlug };
   }
+  if (isEspnTemporarilyBlocked()) {
+    return {
+      espnEventId: null,
+      espnLeagueSlug: LEAGUE_BY_CODE.get(row.leagueCode)?.espnSlug ?? null,
+    };
+  }
 
   // Try matching on ESPN scoreboard for the match date
   const dateParam = formatEspnDateParam(row.commenceTime);
@@ -558,6 +897,10 @@ async function resolveEspnIdForEvent(
         headers: { Accept: "application/json", "User-Agent": "NeonVaultSports/1.0" },
         signal: AbortSignal.timeout(7_000),
       });
+      if (res.status === 403) {
+        espnBlockedUntil = Date.now() + 6 * 3_600_000;
+        break;
+      }
       if (!res.ok) continue;
       const data = (await res.json()) as { events?: Array<Record<string, unknown>> };
       for (const ev of data.events ?? []) {
@@ -669,6 +1012,7 @@ const STAT_WHITELIST: ReadonlyArray<{ key: string; label: string; isPercent?: bo
 export async function fetchSportsMatchDetails(
   db: CasinoDatabase,
   row: SportsEventRow,
+  options?: { footballDataApiKey?: string },
 ): Promise<SportsMatchDetails> {
   const cached = detailsCache.get(row.id);
   if (cached && cached.expiresAt > Date.now()) {
@@ -698,6 +1042,7 @@ export async function fetchSportsMatchDetails(
       shortName: row.homeShortName ?? row.homeTeam,
       logo: row.homeCrest,
       color: null,
+      coach: null,
       record: null,
       form: null,
       formation: null,
@@ -712,6 +1057,7 @@ export async function fetchSportsMatchDetails(
       shortName: row.awayShortName ?? row.awayTeam,
       logo: row.awayCrest,
       color: null,
+      coach: null,
       record: null,
       form: null,
       formation: null,
@@ -727,9 +1073,14 @@ export async function fetchSportsMatchDetails(
     fetchedAt: new Date().toISOString(),
   };
 
-  if (!espnEventId) {
-    detailsCache.set(row.id, { expiresAt: Date.now() + 2 * 60_000, data: fallbackDetail });
-    return fallbackDetail;
+  if (!espnEventId || isEspnTemporarilyBlocked()) {
+    // Seamlessly use authenticated Football-Data.org v4 (squads, coach, venue, referee, form & standings!)
+    const rich = options?.footballDataApiKey
+      ? await fetchFootballDataMatchDetails(row, fallbackDetail, options.footballDataApiKey)
+      : fallbackDetail;
+    const ttl = rich.home.squad.length > 0 || rich.standings.length > 0 ? 15 * 60_000 : 2 * 60_000;
+    detailsCache.set(row.id, { expiresAt: Date.now() + ttl, data: rich });
+    return rich;
   }
 
   try {
@@ -738,7 +1089,19 @@ export async function fetchSportsMatchDetails(
       headers: { Accept: "application/json", "User-Agent": "NeonVaultSports/1.0" },
       signal: AbortSignal.timeout(9_000),
     });
-    if (!res.ok) return fallbackDetail;
+    if (res.status === 403) {
+      espnBlockedUntil = Date.now() + 6 * 3_600_000;
+      const rich = options?.footballDataApiKey
+        ? await fetchFootballDataMatchDetails(row, fallbackDetail, options.footballDataApiKey)
+        : fallbackDetail;
+      detailsCache.set(row.id, { expiresAt: Date.now() + 15 * 60_000, data: rich });
+      return rich;
+    }
+    if (!res.ok) {
+      return options?.footballDataApiKey
+        ? await fetchFootballDataMatchDetails(row, fallbackDetail, options.footballDataApiKey)
+        : fallbackDetail;
+    }
 
     const raw = (await res.json()) as Record<string, unknown>;
     const header = raw.header as Record<string, unknown> | undefined;
