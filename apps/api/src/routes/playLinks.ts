@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import {
   type CasinoDatabase,
   backgammonMatches,
@@ -18,13 +19,22 @@ import {
   jokerMatches,
   jokerStats,
   users,
+  wordBattleMatches,
+  wordBattleStats,
 } from "@casino/db";
+import {
+  type WordBattleMode,
+  type WordBattleState,
+  createLobbyState,
+  resolveModeDefaults,
+} from "@casino/game-word-battle/logic";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { resolveAuthenticatedUser } from "../security.js";
 import type { LiveBetHub } from "../ws.js";
 
 export type PlayLinkGame =
+  | "word-battle"
   | "feud"
   | "billiards"
   | "domino"
@@ -35,6 +45,7 @@ export type PlayLinkGame =
   | "backgammon";
 
 const gameSchema = z.enum([
+  "word-battle",
   "feud",
   "billiards",
   "domino",
@@ -113,10 +124,51 @@ export function registerPlayLinkRoutes(
     }
 
     const { game, wager: rawWager, variant, targetScore, teamMode } = parsed.data;
-    const wager = game === "feud" ? rawWager : Math.max(100, rawWager);
+    const wager = game === "feud" || game === "word-battle" ? rawWager : Math.max(100, rawWager);
     let matchId: string;
 
-    if (game === "feud") {
+    if (game === "word-battle") {
+      await db.insert(wordBattleStats).values({ userId: user.id }).onConflictDoNothing();
+      const mode: WordBattleMode =
+        variant === "head_to_head" ||
+        variant === "speed" ||
+        variant === "hint_battle" ||
+        variant === "team" ||
+        variant === "sudden_death" ||
+        variant === "survival"
+          ? variant
+          : "classic";
+      const settings = resolveModeDefaults(mode, { language: "en" });
+      const state = createLobbyState(settings, { id: user.id, username: user.username });
+      const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      const bytes = randomBytes(6);
+      let roomCode = "";
+      for (let i = 0; i < 6; i++) roomCode += alphabet[bytes[i]! % alphabet.length];
+      const [created] = await db
+        .insert(wordBattleMatches)
+        .values({
+          roomCode,
+          hostUserId: user.id,
+          isPublic: false,
+          isBotMatch: false,
+          status: "lobby",
+          mode: settings.mode,
+          language: settings.language,
+          difficulty: settings.difficulty,
+          category: settings.category,
+          wordLength: settings.wordLength,
+          maxAttempts: settings.maxAttempts,
+          roundDurationSec: settings.roundDurationSec,
+          hintsPerPlayer: settings.hintsPerPlayer,
+          maxPlayers: settings.maxPlayers,
+          wager: 0,
+          playerUserIds: [user.id],
+          spectatorUserIds: [],
+          gameState: state,
+        })
+        .returning({ id: wordBattleMatches.id });
+      matchId = created!.id;
+    } else if (game === "feud") {
       await db.insert(feudStats).values({ userId: user.id }).onConflictDoNothing();
       const [created] = await db
         .insert(feudMatches)
@@ -283,7 +335,39 @@ export function registerPlayLinkRoutes(
 
     let info: PlayLinkInfo | null = null;
 
-    if (game === "feud") {
+    if (game === "word-battle") {
+      const [m] = await db
+        .select()
+        .from(wordBattleMatches)
+        .where(eq(wordBattleMatches.id, matchId))
+        .limit(1);
+      if (m) {
+        const host = await loadHost(m.hostUserId);
+        const gs = m.gameState as WordBattleState | null;
+        const seated = new Set<string>(m.playerUserIds ?? [m.hostUserId]);
+        const playerCount = gs?.players.length ?? seated.size;
+        const isHost = viewer?.id === m.hostUserId;
+        const alreadyJoined = Boolean(viewer && seated.has(viewer.id));
+        const openSeats = m.status === "lobby" ? Math.max(0, m.maxPlayers - playerCount) : 0;
+        const canSpectate = m.status === "playing" || m.status === "round_over";
+        info = {
+          game,
+          matchId,
+          status: m.status,
+          hostUsername: host.username,
+          hostOnline: host.online,
+          wager: 0,
+          openSeats,
+          maxPlayers: m.maxPlayers,
+          canJoin: (openSeats > 0 || canSpectate) && !alreadyJoined,
+          alreadyJoined,
+          isHost,
+          roomPath: `/word-battle?match=${matchId}`,
+          sharePath: `/join/word-battle/${matchId}`,
+          meta: `Word Battle (${m.mode.replace("_", " ").toUpperCase()}) • ${m.language.toUpperCase()} • Code ${m.roomCode}`,
+        };
+      }
+    } else if (game === "feud") {
       const [m] = await db.select().from(feudMatches).where(eq(feudMatches.id, matchId)).limit(1);
       if (m && !m.isBotMatch) {
         const host = await loadHost(m.hostUserId);
@@ -523,6 +607,73 @@ export function registerPlayLinkRoutes(
     const matchId = idParsed.data;
 
     const result = await db.transaction(async (tx) => {
+      if (game === "word-battle") {
+        const [m] = await tx
+          .select()
+          .from(wordBattleMatches)
+          .where(eq(wordBattleMatches.id, matchId))
+          .for("update");
+        if (!m) return { error: "Play link not found", status: 404 as const };
+        const gs = m.gameState as WordBattleState | null;
+        if (!gs) return { error: "Match state unavailable", status: 404 as const };
+        if (gs.players.some((p) => p.id === user.id)) {
+          return { ok: true, notifyUserIds: [] as string[] };
+        }
+        await tx.insert(wordBattleStats).values({ userId: user.id }).onConflictDoNothing();
+        if (gs.phase === "lobby" && gs.players.length < gs.settings.maxPlayers) {
+          const teamA = gs.players.filter((p) => p.team === "A").length;
+          const teamB = gs.players.filter((p) => p.team === "B").length;
+          const nextState: WordBattleState = {
+            ...gs,
+            players: [
+              ...gs.players,
+              {
+                id: user.id,
+                username: user.username,
+                isBot: false,
+                team: gs.settings.mode === "team" ? (teamA <= teamB ? "A" : "B") : undefined,
+                totalScore: 0,
+                roundsWon: 0,
+                survivalStreak: 0,
+                survivalAlive: true,
+                totalRemainingSec: 0,
+                fastestSolveMs: null,
+                round: {
+                  guesses: [],
+                  solved: false,
+                  eliminated: false,
+                  solveAttempt: null,
+                  solveTimeMs: null,
+                  remainingSecOnSolve: 0,
+                  hintsUsed: 0,
+                  freeHintsUsed: 0,
+                  coinHintsUsed: 0,
+                  hints: [],
+                  roundScore: 0,
+                  basePoints: 0,
+                  timeBonus: 0,
+                  hintPenalty: 0,
+                },
+              },
+            ],
+            seq: gs.seq + 1,
+          };
+          const nextIds = Array.from(new Set([...(m.playerUserIds ?? []), user.id]));
+          await tx
+            .update(wordBattleMatches)
+            .set({ playerUserIds: nextIds, gameState: nextState, updatedAt: new Date() })
+            .where(eq(wordBattleMatches.id, matchId));
+          return { ok: true, notifyUserIds: m.playerUserIds ?? [m.hostUserId] };
+        }
+        // Already playing or full: join as Spectator!
+        const nextSpecs = Array.from(new Set([...(m.spectatorUserIds ?? []), user.id]));
+        await tx
+          .update(wordBattleMatches)
+          .set({ spectatorUserIds: nextSpecs, updatedAt: new Date() })
+          .where(eq(wordBattleMatches.id, matchId));
+        return { ok: true, notifyUserIds: m.playerUserIds ?? [m.hostUserId] };
+      }
+
       if (game === "feud") {
         const [m] = await tx
           .select()

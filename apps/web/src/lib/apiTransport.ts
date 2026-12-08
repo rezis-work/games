@@ -62,6 +62,21 @@ import type {
   KhishtiMode,
 } from "@casino/game-joker/logic";
 import type { FairnessState, GameTransport, MinorUnits, RoundOutcome } from "@casino/game-sdk";
+import type {
+  PublicWordBattleState,
+  BotDifficulty as WordBattleBotDifficulty,
+  HintType as WordBattleHintType,
+  WordBattleMode,
+  RankTier as WordBattleRankTier,
+  RevealedHint as WordBattleRevealedHint,
+  TeamSide as WordBattleTeamSide,
+  TileStatus as WordBattleTileStatus,
+} from "@casino/game-word-battle/logic";
+import type {
+  WordBattleCategory,
+  WordBattleDifficulty,
+  WordBattleLang,
+} from "@casino/game-word-battle/words";
 
 export interface AuthUser {
   readonly id: string;
@@ -661,11 +676,29 @@ export interface MatchChatMessage {
 
 export const matchChatApi = {
   list: (
-    game: "backgammon" | "billiards" | "bura" | "chess" | "domino" | "durak" | "feud" | "joker",
+    game:
+      | "backgammon"
+      | "billiards"
+      | "bura"
+      | "chess"
+      | "domino"
+      | "durak"
+      | "feud"
+      | "joker"
+      | "word-battle",
     matchId: string,
   ) => apiFetch<{ messages: MatchChatMessage[] }>(`/api/matches/${game}/${matchId}/chat`),
   send: (
-    game: "backgammon" | "billiards" | "bura" | "chess" | "domino" | "durak" | "feud" | "joker",
+    game:
+      | "backgammon"
+      | "billiards"
+      | "bura"
+      | "chess"
+      | "domino"
+      | "durak"
+      | "feud"
+      | "joker"
+      | "word-battle",
     matchId: string,
     body: string,
   ) =>
@@ -1175,6 +1208,7 @@ export const dominoApi = {
 };
 
 export type PlayLinkGame =
+  | "word-battle"
   | "feud"
   | "billiards"
   | "domino"
@@ -1897,4 +1931,243 @@ export const feudApi = {
       body: JSON.stringify({}),
     }),
   leaderboard: () => apiFetch<{ leaderboard: FeudLeaderboardEntry[] }>("/api/feud/leaderboard"),
+};
+
+// ── Word Battle Arena API ────────────────────────────────────────────────────
+
+export interface WordBattleMatchView {
+  readonly id: string;
+  readonly roomCode: string;
+  readonly hostUserId: string;
+  readonly hostUsername: string;
+  readonly isPublic: boolean;
+  readonly isBotMatch: boolean;
+  readonly status: string;
+  readonly mode: WordBattleMode;
+  readonly language: WordBattleLang;
+  readonly difficulty: WordBattleDifficulty;
+  readonly category: WordBattleCategory;
+  readonly wordLength: number;
+  readonly maxAttempts: number;
+  readonly roundDurationSec: number;
+  readonly hintsPerPlayer: number;
+  readonly maxPlayers: number;
+  readonly playerUserIds: readonly string[];
+  readonly spectatorCount: number;
+  readonly isHost: boolean;
+  readonly isPlayer: boolean;
+  readonly isSpectator: boolean;
+  readonly canStart: boolean;
+  readonly needsTiebreaker: boolean;
+  readonly newlyUnlockedAchievements?: readonly string[];
+  readonly xpAwarded?: number;
+  readonly view: PublicWordBattleState;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly finishedAt: string | null;
+}
+
+export interface WordBattleProfile {
+  readonly userId: string;
+  readonly username: string;
+  readonly elo: number;
+  readonly xp: number;
+  readonly rank: WordBattleRankTier;
+  readonly wins: number;
+  readonly losses: number;
+  readonly matchesPlayed: number;
+  readonly wordsSolved: number;
+  readonly firstAttemptSolves: number;
+  readonly totalScore: number;
+  readonly weeklyScore: number;
+  readonly winStreak: number;
+  readonly bestStreak: number;
+  readonly bestSurvivalStreak: number;
+  readonly fastestSolveMs: number | null;
+  readonly languagesWon: readonly string[];
+  readonly achievements: readonly string[];
+  readonly dailySolvedToday: readonly string[];
+}
+
+export interface WordBattleOpenRoom {
+  readonly id: string;
+  readonly roomCode: string;
+  readonly hostUsername: string;
+  readonly mode: WordBattleMode;
+  readonly language: WordBattleLang;
+  readonly difficulty: WordBattleDifficulty;
+  readonly category: WordBattleCategory;
+  readonly wordLength: number;
+  readonly playerCount: number;
+  readonly maxPlayers: number;
+  readonly status: string;
+  readonly createdAt: string;
+}
+
+export interface WordBattleLiveRoom {
+  readonly id: string;
+  readonly roomCode: string;
+  readonly hostUsername: string;
+  readonly mode: WordBattleMode;
+  readonly language: WordBattleLang;
+  readonly wordLength: number;
+  readonly roundNumber: number;
+  readonly playerCount: number;
+  readonly spectatorCount: number;
+  readonly status: string;
+}
+
+export interface WordBattleHistoryItem {
+  readonly id: string;
+  readonly roomCode: string;
+  readonly mode: WordBattleMode;
+  readonly language: WordBattleLang;
+  readonly status: string;
+  readonly wordLength: number;
+  readonly playerCount: number;
+  readonly myScore: number;
+  readonly won: boolean;
+  readonly secretWords: readonly string[];
+  readonly finishedAt: string | null;
+  readonly createdAt: string;
+}
+
+export interface WordBattleLeaderboardEntry {
+  readonly userId: string;
+  readonly username: string;
+  readonly online: boolean;
+  readonly elo: number;
+  readonly xp: number;
+  readonly rank: WordBattleRankTier;
+  readonly wins: number;
+  readonly losses: number;
+  readonly wordsSolved: number;
+  readonly totalScore: number;
+  readonly weeklyScore: number;
+  readonly bestStreak: number;
+  readonly fastestSolveMs: number | null;
+}
+
+export interface WordBattleOverviewResponse {
+  readonly todayDateKey: string;
+  readonly weekKey: string;
+  readonly scope: "global" | "weekly" | "friends";
+  readonly profile: WordBattleProfile | null;
+  readonly openRooms: readonly WordBattleOpenRoom[];
+  readonly liveRooms: readonly WordBattleLiveRoom[];
+  readonly matchHistory: readonly WordBattleHistoryItem[];
+  readonly leaderboard: readonly WordBattleLeaderboardEntry[];
+}
+
+export const wordBattleApi = {
+  overview: (scope: "global" | "weekly" | "friends" = "global") =>
+    apiFetch<WordBattleOverviewResponse>(`/api/word-battle/overview?scope=${scope}`),
+  createMatch: (payload: {
+    mode?: WordBattleMode;
+    language?: WordBattleLang;
+    difficulty?: WordBattleDifficulty;
+    category?: WordBattleCategory;
+    wordLength?: number;
+    maxAttempts?: number;
+    roundDurationSec?: number;
+    hintsPerPlayer?: number;
+    maxPlayers?: number;
+    totalRounds?: number;
+    isPublic?: boolean;
+    botCount?: number;
+    botDifficulty?: WordBattleBotDifficulty;
+    autoStart?: boolean;
+  }) =>
+    apiFetch<{ match: WordBattleMatchView }>("/api/word-battle/matches", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  quickMatch: (payload: { mode?: WordBattleMode; language?: WordBattleLang }) =>
+    apiFetch<{ match: WordBattleMatchView; joinedExisting: boolean }>(
+      "/api/word-battle/quick-match",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    ),
+  daily: (language: WordBattleLang = "en") =>
+    apiFetch<{ match: WordBattleMatchView; resumed: boolean }>("/api/word-battle/daily", {
+      method: "POST",
+      body: JSON.stringify({ language }),
+    }),
+  joinCode: (code: string) =>
+    apiFetch<{ match: WordBattleMatchView }>("/api/word-battle/join-code", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+  getMatch: (id: string) =>
+    apiFetch<{ match: WordBattleMatchView }>(`/api/word-battle/matches/${id}`),
+  join: (id: string, team?: WordBattleTeamSide) =>
+    apiFetch<{ match: WordBattleMatchView }>(`/api/word-battle/matches/${id}/join`, {
+      method: "POST",
+      body: JSON.stringify(team ? { team } : {}),
+    }),
+  spectate: (id: string) =>
+    apiFetch<{ match: WordBattleMatchView }>(`/api/word-battle/matches/${id}/spectate`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  switchTeam: (id: string, team: WordBattleTeamSide) =>
+    apiFetch<{ match: WordBattleMatchView }>(`/api/word-battle/matches/${id}/team`, {
+      method: "POST",
+      body: JSON.stringify({ team }),
+    }),
+  manageBot: (
+    id: string,
+    action: "add" | "remove",
+    difficulty: WordBattleBotDifficulty = "medium",
+    botId?: string,
+  ) =>
+    apiFetch<{ match: WordBattleMatchView }>(`/api/word-battle/matches/${id}/bot`, {
+      method: "POST",
+      body: JSON.stringify({ action, difficulty, botId }),
+    }),
+  start: (id: string) =>
+    apiFetch<{ match: WordBattleMatchView }>(`/api/word-battle/matches/${id}/start`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  guess: (id: string, word: string) =>
+    apiFetch<{
+      tiles: WordBattleTileStatus[];
+      solved: boolean;
+      match: WordBattleMatchView;
+    }>(`/api/word-battle/matches/${id}/guess`, {
+      method: "POST",
+      body: JSON.stringify({ word }),
+    }),
+  hint: (id: string, hintType: WordBattleHintType, useCoins = false) =>
+    apiFetch<{
+      hint: WordBattleRevealedHint;
+      usedCoins: boolean;
+      match: WordBattleMatchView;
+    }>(`/api/word-battle/matches/${id}/hint`, {
+      method: "POST",
+      body: JSON.stringify({ hintType, useCoins }),
+    }),
+  nextRound: (id: string) =>
+    apiFetch<{ match: WordBattleMatchView }>(`/api/word-battle/matches/${id}/next-round`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  rematch: (id: string) =>
+    apiFetch<{ match: WordBattleMatchView }>(`/api/word-battle/matches/${id}/rematch`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  tick: (id: string) =>
+    apiFetch<{ match: WordBattleMatchView }>(`/api/word-battle/matches/${id}/tick`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  react: (id: string, emoji: "🔥" | "🎯" | "🤯" | "👏" | "😂" | "⚡" | "💀" | "🏆") =>
+    apiFetch<{ ok: boolean }>(`/api/word-battle/matches/${id}/react`, {
+      method: "POST",
+      body: JSON.stringify({ emoji }),
+    }),
 };

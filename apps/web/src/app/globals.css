@@ -165,3 +165,52 @@ body {
 .animate-feud-pop {
   animation: feud-pop 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+
+@keyframes wb-tile-flip {
+  0% {
+    transform: perspective(600px) rotateX(0deg);
+  }
+  48% {
+    transform: perspective(600px) rotateX(-86deg);
+  }
+  100% {
+    transform: perspective(600px) rotateX(0deg);
+  }
+}
+
+@keyframes wb-tile-pop {
+  0% {
+    transform: scale(0.88);
+  }
+  50% {
+    transform: scale(1.1);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes wb-win-bounce {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  40% {
+    transform: translateY(-9px);
+  }
+  70% {
+    transform: translateY(-3px);
+  }
+}
+
+.animate-wb-flip {
+  animation: wb-tile-flip 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-wb-pop {
+  animation: wb-tile-pop 0.14s ease-out both;
+}
+
+.animate-wb-bounce {
+  animation: wb-win-bounce 0.55s ease-in-out both;
+}

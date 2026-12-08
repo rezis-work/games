@@ -937,6 +937,70 @@ export function GameIcon({ slug, className = "h-12 w-12" }: GameIconProps) {
         </svg>
       );
 
+    case "word-battle":
+      return (
+        <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>
+          <rect
+            x="6"
+            y="6"
+            width="52"
+            height="52"
+            rx="14"
+            fill="#0b132b"
+            stroke="#34d399"
+            strokeWidth="2.4"
+          />
+          <rect x="12" y="13" width="18" height="18" rx="4" fill="#10b981" />
+          <text
+            x="21"
+            y="26"
+            textAnchor="middle"
+            fill="#022c22"
+            fontSize="13"
+            fontWeight="900"
+            fontFamily="system-ui, sans-serif"
+          >
+            W
+          </text>
+          <rect x="34" y="13" width="18" height="18" rx="4" fill="#f59e0b" />
+          <text
+            x="43"
+            y="26"
+            textAnchor="middle"
+            fill="#451a03"
+            fontSize="13"
+            fontWeight="900"
+            fontFamily="system-ui, sans-serif"
+          >
+            O
+          </text>
+          <rect x="12" y="34" width="18" height="18" rx="4" fill="#334155" stroke="#64748b" />
+          <text
+            x="21"
+            y="47"
+            textAnchor="middle"
+            fill="#e2e8f0"
+            fontSize="13"
+            fontWeight="900"
+            fontFamily="system-ui, sans-serif"
+          >
+            R
+          </text>
+          <rect x="34" y="34" width="18" height="18" rx="4" fill="#10b981" />
+          <text
+            x="43"
+            y="47"
+            textAnchor="middle"
+            fill="#022c22"
+            fontSize="13"
+            fontWeight="900"
+            fontFamily="system-ui, sans-serif"
+          >
+            D
+          </text>
+        </svg>
+      );
+
     case "feud":
       return (
         <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>

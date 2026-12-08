@@ -43,6 +43,7 @@
     "@casino/game-triple-777": "workspace:*",
     "@casino/game-video-poker": "workspace:*",
     "@casino/game-wheel": "workspace:*",
+    "@casino/game-word-battle": "workspace:*",
     "@casino/rng": "workspace:*",
     "@fastify/cookie": "^11.0.2",
     "@fastify/cors": "^10.0.2",

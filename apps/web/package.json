@@ -43,6 +43,7 @@
     "@casino/game-triple-777": "workspace:*",
     "@casino/game-video-poker": "workspace:*",
     "@casino/game-wheel": "workspace:*",
+    "@casino/game-word-battle": "workspace:*",
     "@casino/rng": "workspace:*",
     "next": "^15.2.4",
     "pixi.js": "^8.9.1",

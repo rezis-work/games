@@ -9,6 +9,7 @@ import { useCasino } from "./CasinoProvider";
 import { GameIcon } from "./GameIcon";
 
 const ALL_LINK_GAMES: readonly PlayLinkGame[] = [
+  "word-battle",
   "feud",
   "billiards",
   "domino",
@@ -56,6 +57,8 @@ export function QuickPlayLinkCard({
 
   const gameLabel = (g: PlayLinkGame): string => {
     switch (g) {
+      case "word-battle":
+        return t.common.wordBattleShort;
       case "feud":
         return t.common.feudShort;
       case "billiards":

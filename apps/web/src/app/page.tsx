@@ -70,6 +70,22 @@ export default function CasinoLobbyPage() {
 
   const pvpArenas: readonly PvpArenaShowcase[] = [
     {
+      slug: "word-battle",
+      href: "/word-battle",
+      leaderboardHref: "/word-battle?tab=leaderboard",
+      badge: "NEW • 2–8P",
+      stakeBadge: "EN • KA • RU • ES",
+      title: "Word Battle Arena",
+      desc: "Real-time multiplayer word duels with 8 modes, 6 hints, Daily Challenge, AI bots, Teams & Spectator Mode.",
+      cta: "Play Word Battle",
+      cardBg: "from-[#072a28] via-[#0d1c2e] to-[#0a1322]",
+      border: "border-emerald-400/55 hover:border-emerald-300/90",
+      glow: "bg-emerald-400/25",
+      ctaClass:
+        "bg-gradient-to-r from-emerald-400 to-cyan-300 text-slate-950 shadow-emerald-500/25",
+      badgeClass: "border-emerald-400/50 bg-emerald-500/20 text-emerald-200",
+    },
+    {
       slug: "domino",
       href: "/domino",
       leaderboardHref: "/domino?tab=leaderboard",

@@ -286,6 +286,9 @@ importers:
       '@casino/game-wheel':
         specifier: workspace:*
         version: link:../../packages/games/wheel
+      '@casino/game-word-battle':
+        specifier: workspace:*
+        version: link:../../packages/games/word-battle
       '@casino/rng':
         specifier: workspace:*
         version: link:../../packages/rng
@@ -422,6 +425,9 @@ importers:
       '@casino/game-wheel':
         specifier: workspace:*
         version: link:../../packages/games/wheel
+      '@casino/game-word-battle':
+        specifier: workspace:*
+        version: link:../../packages/games/word-battle
       '@casino/rng':
         specifier: workspace:*
         version: link:../../packages/rng
@@ -1136,6 +1142,19 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^3.0.7
+        version: 3.2.7(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)
+
+  packages/games/word-battle:
+    dependencies:
+      '@casino/game-sdk':
+        specifier: workspace:*
+        version: link:../../game-sdk
+    devDependencies:
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.4
         version: 3.2.7(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)
 
   packages/rng:

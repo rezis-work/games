@@ -13,6 +13,7 @@ import {
   jokerMatches,
   matchMessages,
   users,
+  wordBattleMatches,
 } from "@casino/db";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -28,6 +29,7 @@ const gameParamSchema = z.enum([
   "durak",
   "feud",
   "joker",
+  "word-battle",
 ]);
 const uuidSchema = z.string().uuid();
 const sendChatSchema = z.object({
@@ -40,9 +42,35 @@ const sendChatSchema = z.object({
 
 async function resolveMatchParticipants(
   db: CasinoDatabase,
-  gameSlug: "backgammon" | "billiards" | "bura" | "chess" | "domino" | "durak" | "feud" | "joker",
+  gameSlug:
+    | "backgammon"
+    | "billiards"
+    | "bura"
+    | "chess"
+    | "domino"
+    | "durak"
+    | "feud"
+    | "joker"
+    | "word-battle",
   matchId: string,
 ): Promise<string[] | null> {
+  if (gameSlug === "word-battle") {
+    const [row] = await db
+      .select({
+        host: wordBattleMatches.hostUserId,
+        players: wordBattleMatches.playerUserIds,
+        spectators: wordBattleMatches.spectatorUserIds,
+      })
+      .from(wordBattleMatches)
+      .where(eq(wordBattleMatches.id, matchId))
+      .limit(1);
+    if (!row) return null;
+    const ids = new Set<string>([row.host]);
+    for (const u of row.players ?? []) ids.add(u);
+    for (const u of row.spectators ?? []) ids.add(u);
+    return Array.from(ids);
+  }
+
   if (gameSlug === "feud") {
     const [row] = await db
       .select({

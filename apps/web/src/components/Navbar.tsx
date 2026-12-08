@@ -13,6 +13,7 @@ import { usePwa } from "./PwaInstallPrompt";
 interface ArenaNavItem {
   readonly href: string;
   readonly slug:
+    | "word-battle"
     | "feud"
     | "billiards"
     | "impostor"
@@ -119,6 +120,16 @@ export function Navbar() {
   }, [arenasOpen, profileOpen]);
 
   const arenas: ArenaNavItem[] = [
+    {
+      href: "/word-battle",
+      slug: "word-battle",
+      label: t.common.wordBattleShort,
+      sub: "2–8P • EN/KA/RU/ES • Daily",
+      pending: 0,
+      activePill:
+        "bg-gradient-to-r from-emerald-500/25 to-cyan-500/25 text-emerald-200 ring-1 ring-emerald-400/60 shadow-[0_0_18px_rgba(16,185,129,0.28)]",
+      badgeBg: "bg-emerald-400 text-slate-950",
+    },
     {
       href: "/feud",
       slug: "feud",

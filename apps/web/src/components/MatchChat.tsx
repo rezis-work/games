@@ -14,7 +14,8 @@ interface MatchChatProps {
     | "domino"
     | "durak"
     | "feud"
-    | "joker";
+    | "joker"
+    | "word-battle";
   readonly matchId: string;
   readonly opponentUsername: string;
   readonly opponentOnline: boolean;

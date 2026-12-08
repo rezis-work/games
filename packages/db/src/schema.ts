@@ -795,6 +795,76 @@ export const feudStats = pgTable(
   (table) => [index("feud_stats_elo_idx").on(table.elo)],
 );
 
+export const wordBattleMatches = pgTable(
+  "word_battle_matches",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    roomCode: varchar("room_code", { length: 8 }).notNull(),
+    hostUserId: uuid("host_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    isPublic: boolean("is_public").notNull().default(true),
+    isBotMatch: boolean("is_bot_match").notNull().default(false),
+    status: varchar("status", { length: 24 }).notNull().default("lobby"),
+    mode: varchar("mode", { length: 24 }).notNull().default("classic"),
+    language: varchar("language", { length: 8 }).notNull().default("en"),
+    difficulty: varchar("difficulty", { length: 16 }).notNull().default("medium"),
+    category: varchar("category", { length: 24 }).notNull().default("all"),
+    wordLength: integer("word_length").notNull().default(5),
+    maxAttempts: integer("max_attempts").notNull().default(6),
+    roundDurationSec: integer("round_duration_sec").notNull().default(120),
+    hintsPerPlayer: integer("hints_per_player").notNull().default(2),
+    maxPlayers: integer("max_players").notNull().default(4),
+    wager: bigint("wager", { mode: "number" }).notNull().default(0),
+    playerUserIds: jsonb("player_user_ids").$type<string[]>().notNull().default([]),
+    spectatorUserIds: jsonb("spectator_user_ids").$type<string[]>().notNull().default([]),
+    gameState: jsonb("game_state"),
+    winnerUserId: uuid("winner_user_id").references(() => users.id, { onDelete: "set null" }),
+    winnerTeam: varchar("winner_team", { length: 8 }),
+    dailyDateKey: varchar("daily_date_key", { length: 16 }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("word_battle_matches_room_code_uidx").on(table.roomCode),
+    index("word_battle_matches_host_idx").on(table.hostUserId, table.status),
+    index("word_battle_matches_public_idx").on(table.isPublic, table.status, table.updatedAt),
+    index("word_battle_matches_daily_idx").on(table.mode, table.dailyDateKey, table.language),
+  ],
+);
+
+export const wordBattleStats = pgTable(
+  "word_battle_stats",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    elo: integer("elo").notNull().default(1200),
+    xp: integer("xp").notNull().default(0),
+    wins: integer("wins").notNull().default(0),
+    losses: integer("losses").notNull().default(0),
+    matchesPlayed: integer("matches_played").notNull().default(0),
+    wordsSolved: integer("words_solved").notNull().default(0),
+    firstAttemptSolves: integer("first_attempt_solves").notNull().default(0),
+    totalScore: integer("total_score").notNull().default(0),
+    weeklyScore: integer("weekly_score").notNull().default(0),
+    weeklyResetKey: varchar("weekly_reset_key", { length: 16 }).notNull().default(""),
+    winStreak: integer("win_streak").notNull().default(0),
+    bestStreak: integer("best_streak").notNull().default(0),
+    bestSurvivalStreak: integer("best_survival_streak").notNull().default(0),
+    fastestSolveMs: integer("fastest_solve_ms"),
+    languagesWon: jsonb("languages_won").$type<string[]>().notNull().default([]),
+    achievements: jsonb("achievements").$type<string[]>().notNull().default([]),
+    dailySolvedDates: jsonb("daily_solved_dates").$type<string[]>().notNull().default([]),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("word_battle_stats_elo_idx").on(table.elo),
+    index("word_battle_stats_weekly_idx").on(table.weeklyResetKey, table.weeklyScore),
+  ],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;
 export type WalletRow = typeof wallets.$inferSelect;
@@ -824,3 +894,5 @@ export type BilliardsMatchRow = typeof billiardsMatches.$inferSelect;
 export type BilliardsStatsRow = typeof billiardsStats.$inferSelect;
 export type FeudMatchRow = typeof feudMatches.$inferSelect;
 export type FeudStatsRow = typeof feudStats.$inferSelect;
+export type WordBattleMatchRow = typeof wordBattleMatches.$inferSelect;
+export type WordBattleStatsRow = typeof wordBattleStats.$inferSelect;

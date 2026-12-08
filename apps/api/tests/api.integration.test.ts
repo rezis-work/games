@@ -2229,4 +2229,141 @@ describe("@casino/api integration (PostgreSQL + Fastify)", () => {
     expect(p1Lb.elo).toBeGreaterThan(1200);
     expect(p1Lb.netProfit).toBe(2500);
   });
+
+  it("runs complete Word Battle Arena (Private Room by code, Georgian & English, 6 Hints + coin hint, Spectator, Daily Challenge, Play Links, Chat & Leaderboard)", async () => {
+    const u1 = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    const u2 = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    const u3 = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    expect(u1.statusCode).toBe(201);
+    expect(u2.statusCode).toBe(201);
+    expect(u3.statusCode).toBe(201);
+
+    const auth1 = { authorization: `Bearer ${u1.json().token}` };
+    const auth2 = { authorization: `Bearer ${u2.json().token}` };
+    const auth3 = { authorization: `Bearer ${u3.json().token}` };
+
+    // 1. Create a Private Classic Battle room (English, 5L, 2 hints)
+    const createRes = await app.inject({
+      method: "POST",
+      url: "/api/word-battle/matches",
+      headers: auth1,
+      payload: {
+        mode: "classic",
+        language: "en",
+        difficulty: "easy",
+        wordLength: 5,
+        hintsPerPlayer: 1,
+        isPublic: false,
+      },
+    });
+    expect(createRes.statusCode).toBe(201);
+    const matchId = createRes.json().match.id as string;
+    const roomCode = createRes.json().match.roomCode as string;
+    expect(roomCode).toHaveLength(6);
+
+    // 2. Player 2 joins via 6-char Private Room code
+    const joinCodeRes = await app.inject({
+      method: "POST",
+      url: "/api/word-battle/join-code",
+      headers: auth2,
+      payload: { code: roomCode },
+    });
+    expect(joinCodeRes.statusCode).toBe(200);
+    expect(joinCodeRes.json().match.view.players.length).toBe(2);
+
+    // 3. Host starts the match -> secretWord is hidden from active players!
+    const startRes = await app.inject({
+      method: "POST",
+      url: `/api/word-battle/matches/${matchId}/start`,
+      headers: auth1,
+    });
+    expect(startRes.statusCode).toBe(200);
+    expect(startRes.json().match.status).toBe("playing");
+    expect(startRes.json().match.view.secretWord).toBeNull();
+
+    // 4. Player 3 joins as live Spectator!
+    const specRes = await app.inject({
+      method: "POST",
+      url: `/api/word-battle/matches/${matchId}/spectate`,
+      headers: auth3,
+    });
+    expect(specRes.statusCode).toBe(200);
+    expect(specRes.json().match.isSpectator).toBe(true);
+    expect(specRes.json().match.spectatorCount).toBe(1);
+
+    // 5. Player 1 uses 1 free hint + 1 virtual-coin extra hint!
+    const hint1 = await app.inject({
+      method: "POST",
+      url: `/api/word-battle/matches/${matchId}/hint`,
+      headers: auth1,
+      payload: { hintType: "first_letter", useCoins: false },
+    });
+    expect(hint1.statusCode).toBe(200);
+    expect(hint1.json().usedCoins).toBe(false);
+
+    const hint2 = await app.inject({
+      method: "POST",
+      url: `/api/word-battle/matches/${matchId}/hint`,
+      headers: auth1,
+      payload: { hintType: "definition", useCoins: true },
+    });
+    expect(hint2.statusCode).toBe(200);
+    expect(hint2.json().usedCoins).toBe(true);
+
+    // 6. Player 1 submits a valid guess, sends emoji reaction & chat message
+    const guessRes = await app.inject({
+      method: "POST",
+      url: `/api/word-battle/matches/${matchId}/guess`,
+      headers: auth1,
+      payload: { word: "CRANE" },
+    });
+    expect(guessRes.statusCode).toBe(200);
+    expect(guessRes.json().tiles).toHaveLength(5);
+
+    const reactRes = await app.inject({
+      method: "POST",
+      url: `/api/word-battle/matches/${matchId}/react`,
+      headers: auth2,
+      payload: { emoji: "🔥" },
+    });
+    expect(reactRes.statusCode).toBe(200);
+
+    const chatRes = await app.inject({
+      method: "POST",
+      url: `/api/matches/word-battle/${matchId}/chat`,
+      headers: auth1,
+      payload: { body: "Great word!" },
+    });
+    expect(chatRes.statusCode).toBe(201);
+
+    // 7. Daily Challenge in Georgian (ქართული) works & Play Link works!
+    const dailyKa = await app.inject({
+      method: "POST",
+      url: "/api/word-battle/daily",
+      headers: auth1,
+      payload: { language: "ka" },
+    });
+    expect(dailyKa.statusCode).toBe(201);
+    expect(dailyKa.json().match.language).toBe("ka");
+    expect(dailyKa.json().match.mode).toBe("daily");
+
+    const linkRes = await app.inject({
+      method: "POST",
+      url: "/api/play-links",
+      headers: auth1,
+      payload: { game: "word-battle", variant: "speed", wager: 0 },
+    });
+    expect(linkRes.statusCode).toBe(201);
+    expect(linkRes.json().sharePath).toContain("/join/word-battle/");
+
+    // 8. Overview returns profile, leaderboard & history
+    const ov = await app.inject({
+      method: "GET",
+      url: "/api/word-battle/overview?scope=global",
+      headers: auth1,
+    });
+    expect(ov.statusCode).toBe(200);
+    expect(ov.json().profile.userId).toBe(u1.json().user.id);
+    expect(ov.json().matchHistory.length).toBeGreaterThanOrEqual(2);
+  });
 });
