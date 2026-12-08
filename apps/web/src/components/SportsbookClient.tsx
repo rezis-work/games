@@ -10,12 +10,15 @@ import {
 } from "@/lib/apiTransport";
 import { useI18n } from "@/lib/i18n";
 import { formatMoney, toMinorUnits } from "@casino/game-sdk";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useCasino } from "./CasinoProvider";
+import { SportsBetDetailModal } from "./SportsBetDetailModal";
+import { SportsCommunityPanel } from "./SportsCommunityPanel";
 import { SportsLiveTvPanel } from "./SportsLiveTvPanel";
 import { SportsMatchModal } from "./SportsMatchModal";
 
-type BoardTab = "upcoming" | "live" | "finished" | "tv" | "bets";
+type BoardTab = "upcoming" | "live" | "finished" | "tv" | "bets" | "all-bets" | "leaderboard";
 
 interface SlipPick {
   readonly eventId: string;
@@ -155,6 +158,14 @@ export function SportsbookClient() {
   } | null>(null);
 
   const [bets, setBets] = useState<SportsBetView[]>([]);
+  const [myBetsPage, setMyBetsPage] = useState(1);
+  const [myBetsPagination, setMyBetsPagination] = useState({
+    page: 1,
+    pageSize: 10,
+    totalItems: 0,
+    totalPages: 1,
+  });
+  const [selectedBetModal, setSelectedBetModal] = useState<SportsBetView | null>(null);
   const [betStats, setBetStats] = useState({
     pendingCount: 0,
     wonCount: 0,
@@ -178,8 +189,10 @@ export function SportsbookClient() {
     window.setTimeout(() => setNotice((prev) => (prev === msg ? null : prev)), 4000);
   }, []);
 
+  const isFixtureTab = tab === "upcoming" || tab === "live" || tab === "finished";
+
   const loadEvents = useCallback(async () => {
-    if (tab === "bets" || tab === "tv") return;
+    if (!isFixtureTab) return;
     try {
       const res = await sportsApi.getEvents({
         league: selectedLeague,
@@ -196,22 +209,26 @@ export function SportsbookClient() {
     } finally {
       setLoadingEvents(false);
     }
-  }, [tab, selectedLeague, search]);
+  }, [tab, isFixtureTab, selectedLeague, search]);
 
   const loadMyBets = useCallback(async () => {
     if (!user) {
       setBets([]);
       setBetStats({ pendingCount: 0, wonCount: 0, totalWagered: 0, totalReturned: 0 });
+      setMyBetsPagination({ page: 1, pageSize: 10, totalItems: 0, totalPages: 1 });
       return;
     }
     try {
-      const res = await sportsApi.getMyBets();
+      const res = await sportsApi.getMyBets({ page: myBetsPage, pageSize: 10 });
       setBets(res.bets);
       setBetStats(res.stats);
+      if (res.pagination) {
+        setMyBetsPagination(res.pagination);
+      }
     } catch {
       // ignore transient auth/network hiccups
     }
-  }, [user]);
+  }, [user, myBetsPage]);
 
   useEffect(() => {
     void loadEvents();
@@ -225,7 +242,7 @@ export function SportsbookClient() {
   useEffect(() => {
     const pollMs = tab === "live" || counts.live > 0 ? 20_000 : 45_000;
     const id = window.setInterval(() => {
-      if (tab !== "bets" && tab !== "tv") {
+      if (isFixtureTab) {
         void loadEvents();
       }
       if (user) {
@@ -233,7 +250,7 @@ export function SportsbookClient() {
       }
     }, pollMs);
     return () => window.clearInterval(id);
-  }, [tab, counts.live, user, loadEvents, loadMyBets]);
+  }, [tab, isFixtureTab, counts.live, user, loadEvents, loadMyBets]);
 
   // Instant WebSocket notification when any bet auto-settles!
   useEffect(() => {
@@ -688,6 +705,16 @@ export function SportsbookClient() {
                     badge: 0,
                   },
                   { id: "bets", label: t.sports.myBetsTab, badge: betStats.pendingCount },
+                  {
+                    id: "all-bets",
+                    label: locale === "ka" ? "🎟️ ყველა ბილეთი" : "🎟️ All Bets",
+                    badge: 0,
+                  },
+                  {
+                    id: "leaderboard",
+                    label: locale === "ka" ? "🏆 რეიტინგი" : "🏆 Leaderboard",
+                    badge: 0,
+                  },
                 ] as const
               ).map((item) => {
                 const active = tab === item.id;
@@ -722,7 +749,7 @@ export function SportsbookClient() {
               })}
             </div>
 
-            {tab !== "bets" && tab !== "tv" && (
+            {isFixtureTab ? (
               <input
                 type="search"
                 value={search}
@@ -730,11 +757,18 @@ export function SportsbookClient() {
                 placeholder={t.sports.searchPlaceholder}
                 className="w-full rounded-xl border border-slate-700/80 bg-slate-950/80 px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-emerald-400 sm:w-52"
               />
+            ) : (
+              <Link
+                href={tab === "leaderboard" ? "/sports/bets?tab=leaderboard" : "/sports/bets"}
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-cyan-400/35 bg-cyan-500/10 px-3 py-2 text-[11px] font-black text-cyan-200 hover:bg-cyan-500/20"
+              >
+                <span>{locale === "ka" ? "სრული გვერდი ↗" : "Full Bets Page ↗"}</span>
+              </Link>
             )}
           </div>
 
           {/* League Pills */}
-          {tab !== "bets" && tab !== "tv" && (
+          {isFixtureTab && (
             <div className="flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <button
                 type="button"
@@ -773,9 +807,15 @@ export function SportsbookClient() {
             </div>
           )}
 
-          {/* TAB CONTENT: LIVE TV OR MY BETS */}
+          {/* TAB CONTENT: LIVE TV, ALL USERS BETS, LEADERBOARD, OR MY BETS */}
           {tab === "tv" ? (
             <SportsLiveTvPanel locale={locale} />
+          ) : tab === "all-bets" || tab === "leaderboard" ? (
+            <SportsCommunityPanel
+              view={tab}
+              locale={locale}
+              onSwitchView={(next) => setTab(next)}
+            />
           ) : tab === "bets" ? (
             <div className="space-y-3">
               {!user ? (
@@ -893,8 +933,17 @@ export function SportsbookClient() {
                               {new Date(bet.createdAt).toLocaleDateString()}
                             </span>
                           </div>
-                          <div className="font-mono text-xs font-black text-amber-300">
-                            ×{bet.totalOdds.toFixed(2)}
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-xs font-black text-amber-300">
+                              ×{bet.totalOdds.toFixed(2)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedBetModal(bet)}
+                              className="cursor-pointer rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-black text-emerald-200 hover:bg-emerald-500/25"
+                            >
+                              {locale === "ka" ? "დეტალები →" : "Full Details →"}
+                            </button>
                           </div>
                         </div>
 
@@ -986,6 +1035,35 @@ export function SportsbookClient() {
                       </div>
                     );
                   })}
+
+                  {myBetsPagination.totalPages > 1 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.07] bg-[#0c1324] px-3.5 py-2.5 text-xs">
+                      <span className="font-mono text-[11px] text-slate-400">
+                        Page {myBetsPagination.page} / {myBetsPagination.totalPages} (
+                        {myBetsPagination.totalItems} bets)
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={myBetsPage <= 1}
+                          onClick={() => setMyBetsPage((p) => Math.max(1, p - 1))}
+                          className="cursor-pointer rounded-lg border border-white/10 bg-slate-900 px-3 py-1 text-[11px] font-bold text-slate-200 disabled:opacity-40"
+                        >
+                          ← Prev
+                        </button>
+                        <button
+                          type="button"
+                          disabled={myBetsPage >= myBetsPagination.totalPages}
+                          onClick={() =>
+                            setMyBetsPage((p) => Math.min(myBetsPagination.totalPages, p + 1))
+                          }
+                          className="cursor-pointer rounded-lg border border-white/10 bg-slate-900 px-3 py-1 text-[11px] font-bold text-slate-200 disabled:opacity-40"
+                        >
+                          Next →
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </>
               )}
             </div>
@@ -1610,6 +1688,14 @@ export function SportsbookClient() {
           onClose={() => setSelectedMatch(null)}
         />
       )}
+
+      {/* FULL BET SLIP DETAILS MODAL */}
+      <SportsBetDetailModal
+        bet={selectedBetModal}
+        locale={locale}
+        onClose={() => setSelectedBetModal(null)}
+        onFilterByUser={() => setTab("all-bets")}
+      />
     </div>
   );
 }

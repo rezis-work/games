@@ -14,6 +14,7 @@ import {
   sportsEvents,
   sportsSyncState,
   sql,
+  users,
   wallets,
 } from "@casino/db";
 import type { FastifyInstance } from "fastify";
@@ -107,8 +108,11 @@ export interface SportsBetLegView {
   readonly awayCrest: string | null;
   readonly commenceTime: string;
   readonly eventStatus: string;
+  readonly liveClock: string | null;
   readonly homeScore: number | null;
   readonly awayScore: number | null;
+  readonly halfTimeHome: number | null;
+  readonly halfTimeAway: number | null;
   readonly market: string;
   readonly selection: string;
   readonly line: number | null;
@@ -118,6 +122,8 @@ export interface SportsBetLegView {
 
 export interface SportsBetView {
   readonly id: string;
+  readonly userId?: string;
+  readonly username?: string;
   readonly ticketType: "single" | "parlay";
   readonly stake: number;
   readonly totalOdds: number;
@@ -128,6 +134,32 @@ export interface SportsBetView {
   readonly createdAt: string;
   readonly settledAt: string | null;
   readonly legs: SportsBetLegView[];
+}
+
+export interface PublicSportsBetView extends SportsBetView {
+  readonly userId: string;
+  readonly username: string;
+  readonly online: boolean;
+}
+
+export interface SportsLeaderboardEntry {
+  readonly rank: number;
+  readonly userId: string;
+  readonly username: string;
+  readonly online: boolean;
+  readonly totalBets: number;
+  readonly pendingBets: number;
+  readonly wonBets: number;
+  readonly lostBets: number;
+  readonly voidBets: number;
+  readonly winRate: number;
+  readonly totalWagered: number;
+  readonly totalPayout: number;
+  readonly netProfit: number;
+  readonly roi: number;
+  readonly biggestWin: number;
+  readonly bestOddsHit: number;
+  readonly currentStreak: number;
 }
 
 function toEventView(row: SportsEventRow, nowMs: number): SportsEventView {
@@ -202,8 +234,11 @@ async function hydrateUserBets(
       awayCrest: r.event.awayCrest,
       commenceTime: r.event.commenceTime.toISOString(),
       eventStatus: r.event.status,
+      liveClock: r.event.liveClock ?? null,
       homeScore: r.event.homeScore,
       awayScore: r.event.awayScore,
+      halfTimeHome: r.event.halfTimeHome ?? null,
+      halfTimeAway: r.event.halfTimeAway ?? null,
       market: r.leg.market,
       selection: r.leg.selection,
       line: r.leg.line,
@@ -217,6 +252,7 @@ async function hydrateUserBets(
 
   return bets.map((b) => ({
     id: b.id,
+    userId: b.userId,
     ticketType: b.ticketType === "parlay" ? "parlay" : "single",
     stake: b.stake,
     totalOdds: b.totalOdds,
@@ -228,6 +264,200 @@ async function hydrateUserBets(
     settledAt: b.settledAt ? b.settledAt.toISOString() : null,
     legs: legsByBet.get(b.id) ?? [],
   }));
+}
+
+async function hydrateBetsByRows(
+  db: CasinoDatabase,
+  hub: LiveBetHub,
+  rows: ReadonlyArray<{
+    bet: typeof sportsBets.$inferSelect;
+    username: string;
+  }>,
+): Promise<PublicSportsBetView[]> {
+  if (rows.length === 0) return [];
+
+  const betIds = rows.map((r) => r.bet.id);
+  const legRows = await db
+    .select({
+      leg: sportsBetLegs,
+      event: sportsEvents,
+    })
+    .from(sportsBetLegs)
+    .innerJoin(sportsEvents, eq(sportsBetLegs.eventId, sportsEvents.id))
+    .where(inArray(sportsBetLegs.betId, betIds));
+
+  const legsByBet = new Map<string, SportsBetLegView[]>();
+  for (const r of legRows) {
+    const league = LEAGUE_BY_CODE.get(r.event.leagueCode);
+    const view: SportsBetLegView = {
+      id: r.leg.id,
+      eventId: r.leg.eventId,
+      leagueCode: r.event.leagueCode,
+      leagueName: league?.name ?? r.event.leagueName,
+      leagueFlag: league?.flag ?? "⚽",
+      homeTeam: r.event.homeShortName ?? r.event.homeTeam,
+      awayTeam: r.event.awayShortName ?? r.event.awayTeam,
+      homeCrest: r.event.homeCrest,
+      awayCrest: r.event.awayCrest,
+      commenceTime: r.event.commenceTime.toISOString(),
+      eventStatus: r.event.status,
+      liveClock: r.event.liveClock ?? null,
+      homeScore: r.event.homeScore,
+      awayScore: r.event.awayScore,
+      halfTimeHome: r.event.halfTimeHome ?? null,
+      halfTimeAway: r.event.halfTimeAway ?? null,
+      market: r.leg.market,
+      selection: r.leg.selection,
+      line: r.leg.line,
+      odds: r.leg.odds,
+      status: r.leg.status,
+    };
+    const arr = legsByBet.get(r.leg.betId) ?? [];
+    arr.push(view);
+    legsByBet.set(r.leg.betId, arr);
+  }
+
+  return rows.map(({ bet: b, username }) => ({
+    id: b.id,
+    userId: b.userId,
+    username,
+    online: hub.isOnline(b.userId),
+    ticketType: b.ticketType === "parlay" ? "parlay" : "single",
+    stake: b.stake,
+    totalOdds: b.totalOdds,
+    potentialPayout: b.potentialPayout,
+    payout: b.payout,
+    status: (b.status as SportsBetView["status"]) ?? "pending",
+    legsCount: b.legsCount,
+    createdAt: b.createdAt.toISOString(),
+    settledAt: b.settledAt ? b.settledAt.toISOString() : null,
+    legs: legsByBet.get(b.id) ?? [],
+  }));
+}
+
+async function computeSportsLeaderboard(
+  db: CasinoDatabase,
+  hub: LiveBetHub,
+  sort: "profit" | "won" | "winRate" | "biggestHit" | "volume",
+): Promise<SportsLeaderboardEntry[]> {
+  const allRows = await db
+    .select({
+      userId: sportsBets.userId,
+      username: users.username,
+      stake: sportsBets.stake,
+      payout: sportsBets.payout,
+      totalOdds: sportsBets.totalOdds,
+      status: sportsBets.status,
+      createdAt: sportsBets.createdAt,
+    })
+    .from(sportsBets)
+    .innerJoin(users, eq(sportsBets.userId, users.id))
+    .orderBy(desc(sportsBets.createdAt));
+
+  interface Acc {
+    userId: string;
+    username: string;
+    totalBets: number;
+    pendingBets: number;
+    wonBets: number;
+    lostBets: number;
+    voidBets: number;
+    totalWagered: number;
+    settledStake: number;
+    totalPayout: number;
+    biggestWin: number;
+    bestOddsHit: number;
+    settledStatusesNewestFirst: string[];
+  }
+
+  const map = new Map<string, Acc>();
+  for (const r of allRows) {
+    let acc = map.get(r.userId);
+    if (!acc) {
+      acc = {
+        userId: r.userId,
+        username: r.username,
+        totalBets: 0,
+        pendingBets: 0,
+        wonBets: 0,
+        lostBets: 0,
+        voidBets: 0,
+        totalWagered: 0,
+        settledStake: 0,
+        totalPayout: 0,
+        biggestWin: 0,
+        bestOddsHit: 0,
+        settledStatusesNewestFirst: [],
+      };
+      map.set(r.userId, acc);
+    }
+    acc.totalBets++;
+    acc.totalWagered += r.stake;
+    if (r.status === "pending") {
+      acc.pendingBets++;
+    } else if (r.status === "won") {
+      acc.wonBets++;
+      acc.settledStake += r.stake;
+      acc.totalPayout += r.payout;
+      if (r.payout > acc.biggestWin) acc.biggestWin = r.payout;
+      if (r.totalOdds > acc.bestOddsHit) acc.bestOddsHit = r.totalOdds;
+      acc.settledStatusesNewestFirst.push("won");
+    } else if (r.status === "lost") {
+      acc.lostBets++;
+      acc.settledStake += r.stake;
+      acc.settledStatusesNewestFirst.push("lost");
+    } else if (r.status === "void") {
+      acc.voidBets++;
+    }
+  }
+
+  const list = Array.from(map.values()).map((a) => {
+    const decided = a.wonBets + a.lostBets;
+    const winRate = decided > 0 ? Math.round((a.wonBets / decided) * 100) : 0;
+    const netProfit = a.totalPayout - a.settledStake;
+    const roi = a.settledStake > 0 ? Math.round((netProfit / a.settledStake) * 100) : 0;
+    let currentStreak = 0;
+    for (const st of a.settledStatusesNewestFirst) {
+      if (st === "won") currentStreak++;
+      else break;
+    }
+    return {
+      rank: 0,
+      userId: a.userId,
+      username: a.username,
+      online: hub.isOnline(a.userId),
+      totalBets: a.totalBets,
+      pendingBets: a.pendingBets,
+      wonBets: a.wonBets,
+      lostBets: a.lostBets,
+      voidBets: a.voidBets,
+      winRate,
+      totalWagered: a.totalWagered,
+      totalPayout: a.totalPayout,
+      netProfit,
+      roi,
+      biggestWin: a.biggestWin,
+      bestOddsHit: Math.round(a.bestOddsHit * 100) / 100,
+      currentStreak,
+    };
+  });
+
+  list.sort((a, b) => {
+    if (sort === "won") return b.wonBets - a.wonBets || b.netProfit - a.netProfit;
+    if (sort === "winRate") {
+      // Favor bettors with at least 1 decided bet
+      const aDec = a.wonBets + a.lostBets > 0 ? 1 : 0;
+      const bDec = b.wonBets + b.lostBets > 0 ? 1 : 0;
+      if (aDec !== bDec) return bDec - aDec;
+      return b.winRate - a.winRate || b.wonBets - a.wonBets || b.netProfit - a.netProfit;
+    }
+    if (sort === "biggestHit") return b.biggestWin - a.biggestWin || b.bestOddsHit - a.bestOddsHit;
+    if (sort === "volume") return b.totalWagered - a.totalWagered || b.totalBets - a.totalBets;
+    // Default: netProfit
+    return b.netProfit - a.netProfit || b.totalPayout - a.totalPayout || b.wonBets - a.wonBets;
+  });
+
+  return list.map((entry, idx) => ({ ...entry, rank: idx + 1 }));
 }
 
 export function registerSportsRoutes(
@@ -577,20 +807,199 @@ export function registerSportsRoutes(
     }
   });
 
-  // List authenticated user's Football Bets (Open & History)
+  // List authenticated user's Football Bets (Open & History, with optional pagination)
   app.get("/api/sports/football/bets", async (request, reply) => {
     const me = await resolveAuthenticatedUser(db, request);
     if (!me) return reply.code(401).send({ error: "Authentication required" });
 
-    const bets = await hydrateUserBets(db, me.id, 60);
-    const pendingCount = bets.filter((b) => b.status === "pending").length;
-    const wonCount = bets.filter((b) => b.status === "won").length;
-    const totalWagered = bets.reduce((s, b) => s + b.stake, 0);
-    const totalReturned = bets.reduce((s, b) => s + b.payout, 0);
+    const q = request.query as { page?: string; pageSize?: string };
+    const allBets = await hydrateUserBets(db, me.id, 200);
+    const pendingCount = allBets.filter((b) => b.status === "pending").length;
+    const wonCount = allBets.filter((b) => b.status === "won").length;
+    const totalWagered = allBets.reduce((s, b) => s + b.stake, 0);
+    const totalReturned = allBets.reduce((s, b) => s + b.payout, 0);
+
+    const hasPaging = q.page !== undefined || q.pageSize !== undefined;
+    const pageSize = Math.max(1, Math.min(50, Number(q.pageSize) || 12));
+    const totalItems = allBets.length;
+    const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+    const page = Math.max(1, Math.min(totalPages, Number(q.page) || 1));
+    const bets = hasPaging
+      ? allBets.slice((page - 1) * pageSize, page * pageSize)
+      : allBets.slice(0, 60);
+
+    return reply.send({
+      bets: bets.map((b) => ({ ...b, username: me.username })),
+      stats: { pendingCount, wonCount, totalWagered, totalReturned },
+      pagination: { page, pageSize, totalItems, totalPages },
+    });
+  });
+
+  // PUBLIC (No login required): Paginated All-Users Football Bets Feed!
+  app.get("/api/sports/football/bets/public", async (request, reply) => {
+    const q = request.query as {
+      page?: string;
+      pageSize?: string;
+      status?: string;
+      username?: string;
+      search?: string;
+      sort?: string;
+    };
+
+    const pageSize = Math.max(1, Math.min(50, Number(q.pageSize) || 12));
+    const statusFilter = (q.status ?? "all").toLowerCase();
+    const usernameFilter = (q.username ?? "").trim().toLowerCase();
+    const searchFilter = (q.search ?? "").trim().toLowerCase();
+    const sortBy = (q.sort ?? "newest").toLowerCase();
+
+    const orderByClause =
+      sortBy === "stake"
+        ? [desc(sportsBets.stake), desc(sportsBets.createdAt)]
+        : sortBy === "odds"
+          ? [desc(sportsBets.totalOdds), desc(sportsBets.createdAt)]
+          : sortBy === "payout"
+            ? [
+                desc(sportsBets.payout),
+                desc(sportsBets.potentialPayout),
+                desc(sportsBets.createdAt),
+              ]
+            : [desc(sportsBets.createdAt)];
+
+    const rawRows = await db
+      .select({ bet: sportsBets, username: users.username })
+      .from(sportsBets)
+      .innerJoin(users, eq(sportsBets.userId, users.id))
+      .orderBy(...orderByClause)
+      .limit(500);
+
+    // Compute global community summary across fetched bets
+    let pendingBets = 0;
+    let wonBets = 0;
+    let totalWagered = 0;
+    let totalPaidOut = 0;
+    for (const r of rawRows) {
+      totalWagered += r.bet.stake;
+      totalPaidOut += r.bet.payout;
+      if (r.bet.status === "pending") pendingBets++;
+      else if (r.bet.status === "won") wonBets++;
+    }
+
+    // Filter by status & username first
+    let filteredRows = rawRows;
+    if (
+      statusFilter === "pending" ||
+      statusFilter === "won" ||
+      statusFilter === "lost" ||
+      statusFilter === "void"
+    ) {
+      filteredRows = filteredRows.filter((r) => r.bet.status === statusFilter);
+    }
+    if (usernameFilter) {
+      filteredRows = filteredRows.filter((r) => r.username.toLowerCase() === usernameFilter);
+    }
+
+    // If free-text search is active (username OR match team/league), hydrate first so team search works cleanly
+    if (searchFilter) {
+      const hydratedAll = await hydrateBetsByRows(db, hub, filteredRows);
+      const matched = hydratedAll.filter((b) => {
+        if (b.username.toLowerCase().includes(searchFilter)) return true;
+        if (b.id.toLowerCase().includes(searchFilter)) return true;
+        return b.legs.some(
+          (l) =>
+            l.homeTeam.toLowerCase().includes(searchFilter) ||
+            l.awayTeam.toLowerCase().includes(searchFilter) ||
+            l.leagueName.toLowerCase().includes(searchFilter),
+        );
+      });
+      const totalItems = matched.length;
+      const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+      const page = Math.max(1, Math.min(totalPages, Number(q.page) || 1));
+      const paged = matched.slice((page - 1) * pageSize, page * pageSize);
+
+      return reply.send({
+        bets: paged,
+        pagination: { page, pageSize, totalItems, totalPages },
+        summary: {
+          totalBets: rawRows.length,
+          pendingBets,
+          wonBets,
+          totalWagered,
+          totalPaidOut,
+        },
+      });
+    }
+
+    const totalItems = filteredRows.length;
+    const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+    const page = Math.max(1, Math.min(totalPages, Number(q.page) || 1));
+    const slice = filteredRows.slice((page - 1) * pageSize, page * pageSize);
+    const bets = await hydrateBetsByRows(db, hub, slice);
 
     return reply.send({
       bets,
-      stats: { pendingCount, wonCount, totalWagered, totalReturned },
+      pagination: { page, pageSize, totalItems, totalPages },
+      summary: {
+        totalBets: rawRows.length,
+        pendingBets,
+        wonBets,
+        totalWagered,
+        totalPaidOut,
+      },
+    });
+  });
+
+  // PUBLIC (No login required): Full details of any Football Bet Slip (for Modal & deep links)
+  app.get("/api/sports/football/bets/:betId", async (request, reply) => {
+    const { betId } = request.params as { betId: string };
+    if (!z.string().uuid().safeParse(betId).success) {
+      return reply.code(400).send({ error: "Invalid bet ID" });
+    }
+
+    const rows = await db
+      .select({ bet: sportsBets, username: users.username })
+      .from(sportsBets)
+      .innerJoin(users, eq(sportsBets.userId, users.id))
+      .where(eq(sportsBets.id, betId))
+      .limit(1);
+
+    if (rows.length === 0) {
+      return reply.code(404).send({ error: "Bet ticket not found" });
+    }
+
+    const [bet] = await hydrateBetsByRows(db, hub, rows);
+    const lb = await computeSportsLeaderboard(db, hub, "profit");
+    const bettorRank = lb.find((e) => e.userId === bet!.userId) ?? null;
+
+    return reply.send({ bet: bet!, bettorStats: bettorRank });
+  });
+
+  // PUBLIC (No login required): Paginated Top Football Bettors Leaderboard!
+  app.get("/api/sports/football/leaderboard", async (request, reply) => {
+    const q = request.query as { page?: string; pageSize?: string; sort?: string };
+    const sortParam = (q.sort ?? "profit").toLowerCase();
+    const sort: "profit" | "won" | "winRate" | "biggestHit" | "volume" =
+      sortParam === "won" ||
+      sortParam === "winrate" ||
+      sortParam === "biggesthit" ||
+      sortParam === "volume"
+        ? sortParam === "winrate"
+          ? "winRate"
+          : sortParam === "biggesthit"
+            ? "biggestHit"
+            : (sortParam as "won" | "volume")
+        : "profit";
+
+    const pageSize = Math.max(1, Math.min(50, Number(q.pageSize) || 10));
+    const all = await computeSportsLeaderboard(db, hub, sort);
+    const totalItems = all.length;
+    const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+    const page = Math.max(1, Math.min(totalPages, Number(q.page) || 1));
+    const leaderboard = all.slice((page - 1) * pageSize, page * pageSize);
+
+    return reply.send({
+      sort,
+      leaderboard,
+      pagination: { page, pageSize, totalItems, totalPages },
     });
   });
 

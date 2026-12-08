@@ -1810,6 +1810,41 @@ describe("@casino/api integration (PostgreSQL + Fastify)", () => {
     const meRes = await app.inject({ method: "GET", url: "/api/auth/me", headers: bettorAuth });
     expect(meRes.json().balance).toBe(startBal - 2000 + 7000);
 
+    // 7. Public (unauthenticated!) All-Users Bets pagination, Bet Detail Modal API & Top Bettors Leaderboard!
+    const publicBetsRes = await app.inject({
+      method: "GET",
+      url: "/api/sports/football/bets/public?page=1&pageSize=10&status=won",
+    });
+    expect(publicBetsRes.statusCode).toBe(200);
+    expect(publicBetsRes.json().pagination.page).toBe(1);
+    const foundPublic = publicBetsRes
+      .json()
+      .bets.find((b: { id: string }) => b.id === settledTicket.id);
+    expect(foundPublic).toBeDefined();
+    expect(foundPublic.username).toBe(bettor.json().user.username);
+    expect(foundPublic.legs.length).toBe(2);
+
+    const detailRes = await app.inject({
+      method: "GET",
+      url: `/api/sports/football/bets/${settledTicket.id}`,
+    });
+    expect(detailRes.statusCode).toBe(200);
+    expect(detailRes.json().bet.id).toBe(settledTicket.id);
+    expect(detailRes.json().bettorStats).toBeDefined();
+    expect(detailRes.json().bettorStats.wonBets).toBeGreaterThanOrEqual(1);
+
+    const lbRes = await app.inject({
+      method: "GET",
+      url: "/api/sports/football/leaderboard?page=1&pageSize=10&sort=profit",
+    });
+    expect(lbRes.statusCode).toBe(200);
+    expect(lbRes.json().pagination.totalItems).toBeGreaterThanOrEqual(1);
+    const lbEntry = lbRes
+      .json()
+      .leaderboard.find((e: { userId: string }) => e.userId === bettor.json().user.id);
+    expect(lbEntry).toBeDefined();
+    expect(lbEntry.netProfit).toBe(5000);
+
     // Cleanup test events so local DB stays clean
     await conn.db.delete(sportsEvents).where(eq(sportsEvents.id, ev1!.id));
     await conn.db.delete(sportsEvents).where(eq(sportsEvents.id, ev2!.id));

@@ -1492,8 +1492,11 @@ export interface SportsBetLegView {
   readonly awayCrest: string | null;
   readonly commenceTime: string;
   readonly eventStatus: string;
+  readonly liveClock?: string | null;
   readonly homeScore: number | null;
   readonly awayScore: number | null;
+  readonly halfTimeHome?: number | null;
+  readonly halfTimeAway?: number | null;
   readonly market: string;
   readonly selection: string;
   readonly line: number | null;
@@ -1503,6 +1506,9 @@ export interface SportsBetLegView {
 
 export interface SportsBetView {
   readonly id: string;
+  readonly userId?: string;
+  readonly username?: string;
+  readonly online?: boolean;
   readonly ticketType: "single" | "parlay";
   readonly stake: MinorUnits;
   readonly totalOdds: number;
@@ -1515,6 +1521,19 @@ export interface SportsBetView {
   readonly legs: SportsBetLegView[];
 }
 
+export interface PublicSportsBetView extends SportsBetView {
+  readonly userId: string;
+  readonly username: string;
+  readonly online: boolean;
+}
+
+export interface SportsPagination {
+  readonly page: number;
+  readonly pageSize: number;
+  readonly totalItems: number;
+  readonly totalPages: number;
+}
+
 export interface SportsBetsResponse {
   readonly bets: SportsBetView[];
   readonly stats: {
@@ -1523,6 +1542,50 @@ export interface SportsBetsResponse {
     readonly totalWagered: MinorUnits;
     readonly totalReturned: MinorUnits;
   };
+  readonly pagination?: SportsPagination;
+}
+
+export interface SportsPublicBetsResponse {
+  readonly bets: PublicSportsBetView[];
+  readonly pagination: SportsPagination;
+  readonly summary: {
+    readonly totalBets: number;
+    readonly pendingBets: number;
+    readonly wonBets: number;
+    readonly totalWagered: MinorUnits;
+    readonly totalPaidOut: MinorUnits;
+  };
+}
+
+export interface SportsLeaderboardEntry {
+  readonly rank: number;
+  readonly userId: string;
+  readonly username: string;
+  readonly online: boolean;
+  readonly totalBets: number;
+  readonly pendingBets: number;
+  readonly wonBets: number;
+  readonly lostBets: number;
+  readonly voidBets: number;
+  readonly winRate: number;
+  readonly totalWagered: MinorUnits;
+  readonly totalPayout: MinorUnits;
+  readonly netProfit: MinorUnits;
+  readonly roi: number;
+  readonly biggestWin: MinorUnits;
+  readonly bestOddsHit: number;
+  readonly currentStreak: number;
+}
+
+export interface SportsBetDetailResponse {
+  readonly bet: PublicSportsBetView;
+  readonly bettorStats: SportsLeaderboardEntry | null;
+}
+
+export interface SportsLeaderboardResponse {
+  readonly sort: "profit" | "won" | "winRate" | "biggestHit" | "volume";
+  readonly leaderboard: SportsLeaderboardEntry[];
+  readonly pagination: SportsPagination;
 }
 
 export interface OfficialFootballChannel {
@@ -1590,7 +1653,49 @@ export const sportsApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  getMyBets: () => apiFetch<SportsBetsResponse>("/api/sports/football/bets"),
+  getMyBets: (params?: { page?: number; pageSize?: number }) => {
+    const sp = new URLSearchParams();
+    if (params?.page) sp.set("page", String(params.page));
+    if (params?.pageSize) sp.set("pageSize", String(params.pageSize));
+    const qs = sp.toString();
+    return apiFetch<SportsBetsResponse>(`/api/sports/football/bets${qs ? `?${qs}` : ""}`);
+  },
+  listPublicBets: (params?: {
+    page?: number;
+    pageSize?: number;
+    status?: "all" | "pending" | "won" | "lost" | "void";
+    username?: string;
+    search?: string;
+    sort?: "newest" | "stake" | "odds" | "payout";
+  }) => {
+    const sp = new URLSearchParams();
+    if (params?.page) sp.set("page", String(params.page));
+    if (params?.pageSize) sp.set("pageSize", String(params.pageSize));
+    if (params?.status && params.status !== "all") sp.set("status", params.status);
+    if (params?.username) sp.set("username", params.username);
+    if (params?.search) sp.set("search", params.search);
+    if (params?.sort) sp.set("sort", params.sort);
+    const qs = sp.toString();
+    return apiFetch<SportsPublicBetsResponse>(
+      `/api/sports/football/bets/public${qs ? `?${qs}` : ""}`,
+    );
+  },
+  getBetDetail: (betId: string) =>
+    apiFetch<SportsBetDetailResponse>(`/api/sports/football/bets/${betId}`),
+  leaderboard: (params?: {
+    page?: number;
+    pageSize?: number;
+    sort?: "profit" | "won" | "winRate" | "biggestHit" | "volume";
+  }) => {
+    const sp = new URLSearchParams();
+    if (params?.page) sp.set("page", String(params.page));
+    if (params?.pageSize) sp.set("pageSize", String(params.pageSize));
+    if (params?.sort) sp.set("sort", params.sort);
+    const qs = sp.toString();
+    return apiFetch<SportsLeaderboardResponse>(
+      `/api/sports/football/leaderboard${qs ? `?${qs}` : ""}`,
+    );
+  },
   triggerSync: () =>
     apiFetch<{ ok: boolean }>("/api/sports/football/sync", {
       method: "POST",
