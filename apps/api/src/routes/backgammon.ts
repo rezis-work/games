@@ -23,6 +23,7 @@ import {
   type BackgammonWinType,
   DEFAULT_BACKGAMMON_WAGER,
   applyBackgammonMove,
+  applyStagedBackgammonMove,
   calculateEloUpdate,
   chooseBackgammonBotTurn,
   computePipCounts,
@@ -128,6 +129,78 @@ const moveSchema = z.object({
 const commitTurnSchema = z.object({
   moves: z.array(moveSchema).min(1).max(4),
 });
+
+const previewBodySchema = z.object({
+  baseSeq: z.number().int().min(0),
+  action: z.enum(["move", "undo", "clear"]),
+  moves: z.array(moveSchema).max(4),
+  undoneMove: moveSchema.optional(),
+});
+
+const wsPreviewSchema = previewBodySchema.extend({
+  matchId: z.string().uuid(),
+});
+
+/**
+ * Validates staged checker moves against the authoritative DB board and streams
+ * the resulting live preview board directly to the opponent over WebSocket so they
+ * watch every checker move and undo in real time instead of waiting until turn submit.
+ */
+async function broadcastValidatedBackgammonPreview(params: {
+  db: CasinoDatabase;
+  hub: LiveBetHub;
+  userId: string;
+  matchId: string;
+  baseSeq: number;
+  action: "move" | "undo" | "clear";
+  moves: readonly z.infer<typeof moveSchema>[];
+  undoneMove?: z.infer<typeof moveSchema>;
+}): Promise<boolean> {
+  const { db, hub, userId, matchId, baseSeq, action, moves, undoneMove } = params;
+  const [row] = await db
+    .select()
+    .from(backgammonMatches)
+    .where(eq(backgammonMatches.id, matchId))
+    .limit(1);
+
+  if (!row || row.isBotMatch || !row.blackUserId) return false;
+  if (row.status !== "playing" || !row.boardState) return false;
+  if (row.whiteUserId !== userId && row.blackUserId !== userId) return false;
+
+  const myColor: BackgammonColor = row.whiteUserId === userId ? "white" : "black";
+  const opponentUserId = myColor === "white" ? row.blackUserId : row.whiteUserId;
+  const board = row.boardState as BackgammonBoardState;
+  const currentSeq = board.stepSeq ?? board.moveCount;
+
+  if (board.turn !== myColor || board.phase !== "moving" || currentSeq !== baseSeq) {
+    return false;
+  }
+
+  let previewBoard: BackgammonBoardState | null = null;
+  if (moves.length > 0) {
+    let cur = board;
+    try {
+      for (const mv of moves) {
+        if (cur.phase !== "moving" || cur.turn !== myColor) return false;
+        cur = applyStagedBackgammonMove(cur, mv);
+      }
+      previewBoard = cur;
+    } catch {
+      return false;
+    }
+  }
+
+  hub.sendToUser(opponentUserId, {
+    type: "bg:preview",
+    matchId: row.id,
+    baseSeq,
+    actor: myColor,
+    action,
+    boardState: previewBoard,
+    undoneMove: action === "undo" ? (undoneMove ?? null) : null,
+  });
+  return true;
+}
 
 export interface BackgammonPlayerView {
   readonly id: string;
@@ -425,6 +498,44 @@ export function registerBackgammonRoutes(
   db: CasinoDatabase,
   hub: LiveBetHub,
 ): void {
+  // Real-time WebSocket relay for live staged checker moves & undo previews to the opponent
+  hub.onUserMessage((userId, msg) => {
+    if (msg.type !== "bg:preview") return;
+    const parsed = wsPreviewSchema.safeParse(msg);
+    if (!parsed.success) return;
+    void broadcastValidatedBackgammonPreview({
+      db,
+      hub,
+      userId,
+      matchId: parsed.data.matchId,
+      baseSeq: parsed.data.baseSeq,
+      action: parsed.data.action,
+      moves: parsed.data.moves,
+      undoneMove: parsed.data.undoneMove,
+    }).catch(() => {});
+  });
+
+  // HTTP fallback for live staged move preview if client's WebSocket is momentarily reconnecting
+  app.post("/api/backgammon/matches/:id/preview", async (request, reply) => {
+    const me = await resolveAuthenticatedUser(db, request);
+    if (!me) return reply.code(401).send({ error: "Authentication required" });
+    const { id } = request.params as { id: string };
+    const parsed = previewBodySchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "Invalid preview payload" });
+
+    const ok = await broadcastValidatedBackgammonPreview({
+      db,
+      hub,
+      userId: me.id,
+      matchId: id,
+      baseSeq: parsed.data.baseSeq,
+      action: parsed.data.action,
+      moves: parsed.data.moves,
+      undoneMove: parsed.data.undoneMove,
+    });
+    return reply.send({ ok });
+  });
+
   // List my active/pending/recent matches
   app.get("/api/backgammon/matches", async (request, reply) => {
     const me = await resolveAuthenticatedUser(db, request);

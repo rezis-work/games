@@ -46,6 +46,12 @@ export interface BackgammonBoardState {
   readonly lastMove: BackgammonMove | null;
   readonly moveCount: number;
   readonly turnNotice: string | null;
+  /**
+   * Home-board point indices where the active player hit an opponent blot during this turn.
+   * Under Georgian Backgammon rules, a checker that kills inside its own gate (home board)
+   * cannot be moved further (or borne off) during the same turn!
+   */
+  readonly homeHitLockedPoints?: readonly number[];
   readonly stepSeq?: number;
   readonly recentSteps?: readonly BackgammonReplayStep[];
 }
@@ -60,6 +66,13 @@ export const DEFAULT_BACKGAMMON_WAGER = 5_000; // $50.00 in minor units
 
 export function opponentColor(color: BackgammonColor): BackgammonColor {
   return color === "white" ? "black" : "white";
+}
+
+/** Returns true if `pointIndex` (0..23) is inside `color`'s own home board (gate). */
+export function isInHomeBoard(pointIndex: number, color: BackgammonColor): boolean {
+  return color === "white"
+    ? pointIndex >= 0 && pointIndex <= 5
+    : pointIndex >= 18 && pointIndex <= 23;
 }
 
 /** Standard starting 24-point Backgammon position */
@@ -98,6 +111,7 @@ export function createInitialBoard(
     lastMove: null,
     moveCount: 0,
     turnNotice: `${startingPlayer === "white" ? "White" : "Black"} won the opening roll (${d1}–${d2})!`,
+    homeHitLockedPoints: [],
   };
 }
 
@@ -164,9 +178,14 @@ export function getSingleDieMoves(
 
   const bearingOffAllowed = canBearOff(board, color);
   const dir = color === "white" ? -1 : 1;
+  const lockedPoints = board.homeHitLockedPoints ?? [];
 
   for (let i = 0; i < 24; i++) {
-    if (ownCount(board.points, i, color) <= 0) continue;
+    const count = ownCount(board.points, i, color);
+    if (count <= 0) continue;
+    // Georgian Backgammon rule: a checker that hit an opponent blot inside its own home board (gate)
+    // cannot be moved away (nor borne off) during the same turn!
+    if (lockedPoints.includes(i) && count <= 1) continue;
 
     const target = i + dir * die;
     if (target >= 0 && target <= 23) {
@@ -220,6 +239,13 @@ function applyMoveRaw(board: BackgammonBoardState, move: BackgammonMove): Backga
     remaining.splice(dieIdx, 1);
   }
 
+  const locked = board.homeHitLockedPoints ? [...board.homeHitLockedPoints] : [];
+  if (didHit && typeof move.to === "number" && isInHomeBoard(move.to, color)) {
+    if (!locked.includes(move.to)) {
+      locked.push(move.to);
+    }
+  }
+
   return {
     ...board,
     points,
@@ -228,6 +254,7 @@ function applyMoveRaw(board: BackgammonBoardState, move: BackgammonMove): Backga
     remainingDice: remaining,
     lastMove: { ...move, hit: didHit },
     moveCount: board.moveCount + 1,
+    homeHitLockedPoints: locked,
   };
 }
 
@@ -389,6 +416,7 @@ export function rollTurnDice(
     dice: [d1, d2],
     remainingDice: remaining,
     lastMove: null,
+    homeHitLockedPoints: [],
     turnNotice: d1 === d2 ? `Doubles ${d1}–${d2}! Four moves!` : null,
   };
 
@@ -425,6 +453,8 @@ export function applyBackgammonMove(
   }
 
   const moved = applyMoveRaw(board, matched);
+  const hitInsideHome =
+    matched.hit === true && typeof matched.to === "number" && isInHomeBoard(matched.to, board.turn);
 
   // Victory check
   if (moved.borneOff[board.turn] >= TOTAL_CHECKERS) {
@@ -435,6 +465,7 @@ export function applyBackgammonMove(
         ...moved,
         phase: "finished",
         remainingDice: [],
+        homeHitLockedPoints: [],
         winner: board.turn,
         winType,
         turnNotice: `${board.turn === "white" ? "White" : "Black"} wins${winType !== "normal" ? ` (${winType.toUpperCase()})` : ""}!`,
@@ -452,6 +483,7 @@ export function applyBackgammonMove(
         ...moved,
         turn: opponentColor(board.turn),
         phase: "rolling",
+        homeHitLockedPoints: [],
         turnNotice: matched.hit ? "Checker hit! Sent to the bar!" : null,
       },
       "move",
@@ -469,7 +501,10 @@ export function applyBackgammonMove(
         turn: opponentColor(board.turn),
         phase: "rolling",
         remainingDice: [],
-        turnNotice: "No legal moves left for remaining dice — turn passed",
+        homeHitLockedPoints: [],
+        turnNotice: hitInsideHome
+          ? "Hit inside your gate (checker locked) — no other legal moves, turn passed"
+          : "No legal moves left for remaining dice — turn passed",
       },
       "move",
       board.turn,
@@ -480,7 +515,11 @@ export function applyBackgammonMove(
     board,
     {
       ...moved,
-      turnNotice: matched.hit ? "Hit! Opponent sent to the bar!" : null,
+      turnNotice: hitInsideHome
+        ? "Hit inside your gate! That checker cannot move again this turn."
+        : matched.hit
+          ? "Hit! Opponent sent to the bar!"
+          : null,
     },
     "move",
     board.turn,
@@ -509,6 +548,8 @@ export function applyStagedBackgammonMove(
   }
 
   const moved = applyMoveRaw(board, matched);
+  const hitInsideHome =
+    matched.hit === true && typeof matched.to === "number" && isInHomeBoard(matched.to, board.turn);
 
   // Victory immediately finishes the game
   if (moved.borneOff[board.turn] >= TOTAL_CHECKERS) {
@@ -519,6 +560,7 @@ export function applyStagedBackgammonMove(
         ...moved,
         phase: "finished",
         remainingDice: [],
+        homeHitLockedPoints: [],
         winner: board.turn,
         winType,
         turnNotice: `${board.turn === "white" ? "White" : "Black"} wins${winType !== "normal" ? ` (${winType.toUpperCase()})` : ""}!`,
@@ -537,7 +579,11 @@ export function applyStagedBackgammonMove(
     {
       ...moved,
       remainingDice: nextRemaining,
-      turnNotice: matched.hit ? "Hit! Opponent sent to the bar!" : null,
+      turnNotice: hitInsideHome
+        ? "Hit inside your gate! That checker cannot move again this turn."
+        : matched.hit
+          ? "Hit! Opponent sent to the bar!"
+          : null,
     },
     "move",
     board.turn,
@@ -656,7 +702,7 @@ function enumerateTurnOutcomes(initial: BackgammonBoardState, maxNodes = 260): T
     for (const move of legal) {
       if (visitedCount >= maxNodes) break;
       const next = applyBackgammonMove(current, move);
-      const nextKey = `${boardSignature(next)}|${next.remainingDice.join(",")}`;
+      const nextKey = `${boardSignature(next)}|${next.remainingDice.join(",")}|${(next.homeHitLockedPoints ?? []).join(",")}`;
       if (next.phase === "moving" && next.turn === startTurn) {
         if (visitedIntermediate.has(nextKey)) continue;
         visitedIntermediate.add(nextKey);

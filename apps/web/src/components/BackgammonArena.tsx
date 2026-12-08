@@ -47,6 +47,29 @@ type ArenaTab = "play" | "friends" | "leaderboard";
 
 const STAKE_PRESETS = [10, 25, 50, 100, 250] as const;
 
+interface OpponentPreviewState {
+  readonly matchId: string;
+  readonly baseSeq: number;
+  readonly actor: BackgammonColor;
+  readonly boardState: BackgammonBoardState;
+}
+
+function boardsMatchPosition(a: BackgammonBoardState, b: BackgammonBoardState): boolean {
+  if (
+    a.bar.white !== b.bar.white ||
+    a.bar.black !== b.bar.black ||
+    a.borneOff.white !== b.borneOff.white ||
+    a.borneOff.black !== b.borneOff.black ||
+    a.points.length !== b.points.length
+  ) {
+    return false;
+  }
+  for (let i = 0; i < a.points.length; i++) {
+    if (a.points[i] !== b.points[i]) return false;
+  }
+  return true;
+}
+
 export function BackgammonArena() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -60,6 +83,7 @@ export function BackgammonArena() {
     setBalance,
     refreshUser,
     subscribeRealtime,
+    sendRealtime,
     refreshPendingCounts,
   } = useCasino();
 
@@ -92,10 +116,12 @@ export function BackgammonArena() {
   const [draftMoves, setDraftMoves] = useState<BackgammonMove[]>([]);
   const [draftSnapshots, setDraftSnapshots] = useState<BackgammonBoardState[]>([]);
   const [draftBoard, setDraftBoard] = useState<BackgammonBoardState | null>(null);
+  const [opponentPreview, setOpponentPreview] = useState<OpponentPreviewState | null>(null);
   const [undoEvent, setUndoEvent] = useState<BackgammonUndoAnimation | null>(null);
   const { isFullscreen, toggleFullscreen, exitFullscreen } = useFullscreenMode();
 
   const activeMatchIdRef = useRef<string | null>(initialMatchId);
+  const opponentPreviewRef = useRef<OpponentPreviewState | null>(null);
   const seenBgSeqRef = useRef<{ matchId: string; seq: number }>({ matchId: "", seq: -1 });
   const prevStableBoardRef = useRef<BackgammonBoardState | null>(null);
   const playbackTimersRef = useRef<number[]>([]);
@@ -105,6 +131,11 @@ export function BackgammonArena() {
     setDraftMoves([]);
     setDraftSnapshots([]);
     setDraftBoard(null);
+  }, []);
+
+  const clearOpponentPreview = useCallback(() => {
+    opponentPreviewRef.current = null;
+    setOpponentPreview(null);
   }, []);
 
   const clearPlayback = useCallback(() => {
@@ -228,6 +259,28 @@ export function BackgammonArena() {
             showNotice("Match series finished.");
           }
         }
+      } else if (event.type === "bg:preview") {
+        if (activeMatchIdRef.current !== event.matchId) return;
+        if (event.action === "undo" && event.undoneMove) {
+          undoSeqRef.current += 1;
+          setUndoEvent({
+            seq: undoSeqRef.current,
+            move: event.undoneMove,
+            color: event.actor,
+          });
+        }
+        if (event.boardState === null) {
+          clearOpponentPreview();
+        } else {
+          const nextPreview: OpponentPreviewState = {
+            matchId: event.matchId,
+            baseSeq: event.baseSeq,
+            actor: event.actor,
+            boardState: event.boardState,
+          };
+          opponentPreviewRef.current = nextPreview;
+          setOpponentPreview(nextPreview);
+        }
       } else if (event.type === "playlink:joined" && event.game === "backgammon") {
         void backgammonApi
           .getMatch(event.matchId)
@@ -257,6 +310,7 @@ export function BackgammonArena() {
     searchQuery,
     showNotice,
     refreshUser,
+    clearOpponentPreview,
   ]);
 
   // Light fallback polling while inside a live human PvP room (keeps state synced even across flaky networks)
@@ -295,8 +349,16 @@ export function BackgammonArena() {
   const bgMyColor: BackgammonColor =
     activeMatch && user && activeMatch.white.id === user.id ? "white" : "black";
 
+  const previewMatchesIncoming =
+    bgBoard !== null &&
+    opponentPreviewRef.current !== null &&
+    opponentPreviewRef.current.matchId === bgMatchId &&
+    opponentPreviewRef.current.baseSeq === seenBgSeqRef.current.seq &&
+    boardsMatchPosition(opponentPreviewRef.current.boardState, bgBoard);
+
   const pendingBgPlayback =
     bgBoard !== null &&
+    !previewMatchesIncoming &&
     playbackBoard === null &&
     seenBgSeqRef.current.matchId === bgMatchId &&
     bgSeq > seenBgSeqRef.current.seq &&
@@ -311,12 +373,14 @@ export function BackgammonArena() {
   useEffect(() => {
     if (!bgMatchId || !bgBoard || (bgStatus !== "playing" && bgStatus !== "finished")) {
       seenBgSeqRef.current = { matchId: "", seq: -1 };
+      clearOpponentPreview();
       clearPlayback();
       return;
     }
 
     if (seenBgSeqRef.current.matchId !== bgMatchId || bgSeq < seenBgSeqRef.current.seq) {
       seenBgSeqRef.current = { matchId: bgMatchId, seq: bgSeq };
+      clearOpponentPreview();
       clearPlayback();
       return;
     }
@@ -324,6 +388,19 @@ export function BackgammonArena() {
     const prevSeq = seenBgSeqRef.current.seq;
     if (bgSeq <= prevSeq) return;
     seenBgSeqRef.current.seq = bgSeq;
+
+    // If we already watched the opponent's staged moves LIVE via bg:preview and the final
+    // committed board matches what is already on screen, skip the redundant replay completely!
+    const livePreview = opponentPreviewRef.current;
+    const alreadyWatchedLive =
+      livePreview !== null &&
+      livePreview.matchId === bgMatchId &&
+      livePreview.baseSeq === prevSeq &&
+      boardsMatchPosition(livePreview.boardState, bgBoard);
+    clearOpponentPreview();
+    if (alreadyWatchedLive) {
+      return;
+    }
 
     const steps: BackgammonReplayStep[] = (bgBoard.recentSteps ?? []).filter(
       (s) => s.seq > prevSeq,
@@ -373,7 +450,7 @@ export function BackgammonArena() {
     scheduleAt(offsetMs + 180, () => {
       setPlaybackBoard(null);
     });
-  }, [bgMatchId, bgSeq, bgStatus, bgBoard, bgMyColor, clearPlayback]);
+  }, [bgMatchId, bgSeq, bgStatus, bgBoard, bgMyColor, clearPlayback, clearOpponentPreview]);
 
   // Clear local draft moves whenever the server advances the turn/sequence or match changes
   useEffect(() => {
@@ -388,6 +465,7 @@ export function BackgammonArena() {
   const openMatchRoom = (match: BackgammonMatchView) => {
     clearPlayback();
     clearDraft();
+    clearOpponentPreview();
     activeMatchIdRef.current = match.id;
     setActiveMatch(match);
     setCustomStakeDollars((match.wager / 100).toFixed(0));
@@ -398,6 +476,7 @@ export function BackgammonArena() {
   const leaveRoomView = () => {
     clearPlayback();
     clearDraft();
+    clearOpponentPreview();
     exitFullscreen();
     activeMatchIdRef.current = null;
     setActiveMatch(null);
@@ -648,6 +727,40 @@ export function BackgammonArena() {
     [activeMatch, busy, bgMyColor, clearDraft, setBalance, refreshUser],
   );
 
+  const broadcastDraftPreview = useCallback(
+    (
+      action: "move" | "undo" | "clear",
+      moves: readonly BackgammonMove[],
+      undoneMove?: BackgammonMove,
+    ) => {
+      if (!activeMatch || activeMatch.isBotMatch || !activeMatch.boardState) return;
+      const baseSeq = activeMatch.boardState.stepSeq ?? activeMatch.boardState.moveCount;
+      const slimMoves = moves.map((m) => ({ from: m.from, to: m.to, die: m.die }));
+      const slimUndone = undoneMove
+        ? { from: undoneMove.from, to: undoneMove.to, die: undoneMove.die }
+        : undefined;
+      const sentViaWs = sendRealtime({
+        type: "bg:preview",
+        matchId: activeMatch.id,
+        baseSeq,
+        action,
+        moves: slimMoves,
+        ...(slimUndone ? { undoneMove: slimUndone } : {}),
+      });
+      if (!sentViaWs) {
+        void backgammonApi
+          .preview(activeMatch.id, {
+            baseSeq,
+            action,
+            moves: slimMoves,
+            ...(slimUndone ? { undoneMove: slimUndone } : {}),
+          })
+          .catch(() => {});
+      }
+    },
+    [activeMatch, sendRealtime],
+  );
+
   const handleMakeMove = (move: BackgammonMove) => {
     if (!activeMatch || busy || playbackBoard || pendingBgPlayback) return;
     const currentBoard = draftBoard ?? activeMatch.boardState;
@@ -666,6 +779,9 @@ export function BackgammonArena() {
       // Winning move? Commit immediately so victory triggers without an extra Confirm click!
       if (nextBoard.phase === "finished") {
         void commitStagedTurn(nextMoves, nextBoard);
+      } else {
+        // Stream staged move live to the opponent immediately so they watch every move in real time!
+        broadcastDraftPreview("move", nextMoves);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Illegal move");
@@ -684,7 +800,8 @@ export function BackgammonArena() {
     setDraftMoves(nextMoves);
     setDraftSnapshots(nextSnapshots);
     setDraftBoard(nextMoves.length > 0 ? prevBoard : null);
-  }, [busy, draftMoves, draftSnapshots, bgMyColor]);
+    broadcastDraftPreview("undo", nextMoves, lastMove);
+  }, [busy, draftMoves, draftSnapshots, bgMyColor, broadcastDraftPreview]);
 
   const handleConfirmTurn = useCallback(() => {
     if (busy || draftMoves.length === 0 || !draftBoard) return;
@@ -786,7 +903,15 @@ export function BackgammonArena() {
       (pendingBgPlayback && prevStableBoardRef.current
         ? prevStableBoardRef.current
         : activeMatch.boardState);
-    const board = !isPlaybackActive && draftBoard ? draftBoard : baseBoard;
+    const activeOpponentPreview =
+      !isPlaybackActive &&
+      opponentPreview !== null &&
+      opponentPreview.matchId === bgMatchId &&
+      opponentPreview.baseSeq === bgSeq
+        ? opponentPreview.boardState
+        : null;
+    const board =
+      !isPlaybackActive && draftBoard ? draftBoard : (activeOpponentPreview ?? baseBoard);
     const livePips = board
       ? computePipCounts(board)
       : (activeMatch.pipCounts ?? { white: 167, black: 167 });

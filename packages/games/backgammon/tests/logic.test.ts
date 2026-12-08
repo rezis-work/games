@@ -13,6 +13,7 @@ import {
   createStandardPoints,
   getLegalMoves,
   isBackgammonTurnComplete,
+  isInHomeBoard,
   pickRandomBackgammonBotProfile,
   rollTurnDice,
 } from "../src/logic.js";
@@ -244,5 +245,104 @@ describe("Backgammon PvP Engine & Official International Rules", () => {
     expect(committed.borneOff).toEqual(staged2.borneOff);
     expect(committed.turn).toBe("black");
     expect(committed.phase).toBe("rolling");
+  });
+
+  it("blocks moving the same checker after hitting an opponent inside your own gate (White & Black home board)", () => {
+    expect(isInHomeBoard(0, "white")).toBe(true);
+    expect(isInHomeBoard(5, "white")).toBe(true);
+    expect(isInHomeBoard(6, "white")).toBe(false);
+    expect(isInHomeBoard(18, "black")).toBe(true);
+    expect(isInHomeBoard(23, "black")).toBe(true);
+    expect(isInHomeBoard(17, "black")).toBe(false);
+
+    // 1. White hits Black blot on index 3 (inside White home board 0..5) with die 2 (5 -> 3),
+    // and still has die 3 left + another checker on index 8 that can play die 3!
+    const wPts = new Array<number>(24).fill(0);
+    wPts[5] = 1; // White checker at index 5
+    wPts[8] = 1; // Another White checker at index 8
+    wPts[3] = -1; // Black blot inside White's gate!
+    wPts[12] = -14;
+    const whiteBoard: BackgammonBoardState = {
+      points: wPts,
+      bar: { white: 0, black: 0 },
+      borneOff: { white: 13, black: 0 },
+      turn: "white",
+      phase: "moving",
+      dice: [2, 3],
+      remainingDice: [2, 3],
+      winner: null,
+      winType: null,
+      lastMove: null,
+      moveCount: 0,
+      turnNotice: null,
+    };
+
+    const afterWhiteHit = applyStagedBackgammonMove(whiteBoard, { from: 5, to: 3, die: 2 });
+    expect(afterWhiteHit.bar.black).toBe(1);
+    expect(afterWhiteHit.homeHitLockedPoints).toEqual([3]);
+
+    // Legal next moves for die 3 MUST NOT allow moving from index 3 (neither 3 -> 0 nor bear-off)!
+    const whiteNextLegal = getLegalMoves(afterWhiteHit);
+    expect(whiteNextLegal.some((m) => m.from === 3)).toBe(false);
+    expect(whiteNextLegal).toEqual([{ from: 8, to: 5, die: 3, hit: false }]);
+    expect(() => applyStagedBackgammonMove(afterWhiteHit, { from: 3, to: 0, die: 3 })).toThrow(
+      /Illegal Backgammon move/,
+    );
+
+    // 2. Black hits White blot inside Black's gate (index 20, inside 18..23) with NO other movable checker:
+    // After hitting 18 -> 20 with die 2, the killer checker on 20 is locked so die 1 cannot be played!
+    const bPts = new Array<number>(24).fill(0);
+    bPts[18] = -1; // Black's last checker
+    bPts[20] = 1; // White blot inside Black's home board!
+    bPts[10] = 14;
+    bPts[19] = 2; // Block index 19 so Black cannot play 18 -> 19 -> 21
+    const blackBoard: BackgammonBoardState = {
+      points: bPts,
+      bar: { white: 0, black: 0 },
+      borneOff: { white: 0, black: 14 },
+      turn: "black",
+      phase: "moving",
+      dice: [2, 1],
+      remainingDice: [2, 1],
+      winner: null,
+      winType: null,
+      lastMove: null,
+      moveCount: 0,
+      turnNotice: null,
+    };
+
+    const blackStaged = applyStagedBackgammonMove(blackBoard, { from: 18, to: 20, die: 2 });
+    expect(blackStaged.homeHitLockedPoints).toEqual([20]);
+    expect(getLegalMoves(blackStaged)).toEqual([]);
+    expect(isBackgammonTurnComplete(blackStaged)).toBe(true);
+
+    // Committing via applyBackgammonMove passes turn cleanly & resets homeHitLockedPoints!
+    const blackCommitted = applyBackgammonMove(blackBoard, { from: 18, to: 20, die: 2 });
+    expect(blackCommitted.turn).toBe("white");
+    expect(blackCommitted.phase).toBe("rolling");
+    expect(blackCommitted.homeHitLockedPoints).toEqual([]);
+
+    // 3. Hitting OUTSIDE your own home board STILL allows continuing with the same checker!
+    const outPts = new Array<number>(24).fill(0);
+    outPts[12] = 1;
+    outPts[10] = -1; // Outside White's home board (0..5)
+    outPts[20] = -14;
+    const outsideBoard: BackgammonBoardState = {
+      points: outPts,
+      bar: { white: 0, black: 0 },
+      borneOff: { white: 14, black: 0 },
+      turn: "white",
+      phase: "moving",
+      dice: [2, 3],
+      remainingDice: [2, 3],
+      winner: null,
+      winType: null,
+      lastMove: null,
+      moveCount: 0,
+      turnNotice: null,
+    };
+    const afterOutsideHit = applyStagedBackgammonMove(outsideBoard, { from: 12, to: 10, die: 2 });
+    expect(afterOutsideHit.homeHitLockedPoints).toEqual([]);
+    expect(getLegalMoves(afterOutsideHit)).toEqual([{ from: 10, to: 7, die: 3, hit: false }]);
   });
 });

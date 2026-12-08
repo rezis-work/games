@@ -22,6 +22,11 @@ import {
   friendsApi,
   jokerApi,
 } from "@/lib/apiTransport";
+import type {
+  BackgammonBoardState,
+  BackgammonColor,
+  BackgammonMove,
+} from "@casino/game-backgammon/logic";
 import type { PublicImpostorState } from "@casino/game-impostor/logic";
 import type { MinorUnits } from "@casino/game-sdk";
 import {
@@ -38,6 +43,15 @@ import {
 export type RealtimeEvent =
   | { readonly type: "bg:invite"; readonly match: BackgammonMatchView }
   | { readonly type: "bg:match"; readonly match: BackgammonMatchView }
+  | {
+      readonly type: "bg:preview";
+      readonly matchId: string;
+      readonly baseSeq: number;
+      readonly actor: BackgammonColor;
+      readonly action: "move" | "undo" | "clear";
+      readonly boardState: BackgammonBoardState | null;
+      readonly undoneMove?: BackgammonMove | null;
+    }
   | { readonly type: "billiards:update"; readonly match: BilliardsMatchView }
   | { readonly type: "bura:invite"; readonly match: BuraMatchView }
   | { readonly type: "bura:update"; readonly match: BuraMatchView }

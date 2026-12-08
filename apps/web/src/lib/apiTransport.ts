@@ -497,6 +497,19 @@ export const backgammonApi = {
         body: JSON.stringify({ moves }),
       },
     ),
+  preview: (
+    id: string,
+    payload: {
+      baseSeq: number;
+      action: "move" | "undo" | "clear";
+      moves: readonly Pick<BackgammonMove, "from" | "to" | "die">[];
+      undoneMove?: Pick<BackgammonMove, "from" | "to" | "die">;
+    },
+  ) =>
+    apiFetch<{ ok: boolean }>(`/api/backgammon/matches/${id}/preview`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   forfeit: (id: string) =>
     apiFetch<{ match: BackgammonMatchView }>(`/api/backgammon/matches/${id}/forfeit`, {
       method: "POST",

@@ -1295,7 +1295,7 @@ export async function mountBackgammonRenderer(
       const undoSeq = extras?.undoEvent?.seq ?? 0;
 
       const sig = nextBoard
-        ? `${nextBoard.moveCount}|${nextBoard.stepSeq ?? 0}|${nextBoard.turn}|${nextBoard.phase}|${nextBoard.dice?.join(",") ?? ""}|${nextBoard.remainingDice.join(",")}|${nextBoard.points.join(",")}|${nextBoard.bar.white},${nextBoard.bar.black}|${nextBoard.borneOff.white},${nextBoard.borneOff.black}|${nextColor}|${nextCanAct ? 1 : 0}|${nextCanUndo ? 1 : 0}|${nextCanConfirm ? 1 : 0}|${undoSeq}`
+        ? `${nextBoard.moveCount}|${nextBoard.stepSeq ?? 0}|${nextBoard.turn}|${nextBoard.phase}|${nextBoard.dice?.join(",") ?? ""}|${nextBoard.remainingDice.join(",")}|${(nextBoard.homeHitLockedPoints ?? []).join(",")}|${nextBoard.points.join(",")}|${nextBoard.bar.white},${nextBoard.bar.black}|${nextBoard.borneOff.white},${nextBoard.borneOff.black}|${nextColor}|${nextCanAct ? 1 : 0}|${nextCanUndo ? 1 : 0}|${nextCanConfirm ? 1 : 0}|${undoSeq}`
         : `null|${nextColor}|${nextCanAct ? 1 : 0}`;
       if (sig === lastRenderSig) {
         return;
