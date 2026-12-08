@@ -18,6 +18,17 @@ import type {
   BuraTargetScore,
 } from "@casino/game-bura/logic";
 import type {
+  CheckersBotDifficulty,
+  CheckersColor,
+  Coord as CheckersCoord,
+  CheckersGameState,
+  CheckersMode,
+  CheckersRankTier,
+  CheckersRuleSet,
+  CheckersStepMove,
+  CheckersTimeControl,
+} from "@casino/game-checkers/logic";
+import type {
   ChessBoardState,
   ChessBotProfile,
   ChessMove,
@@ -680,6 +691,7 @@ export const matchChatApi = {
       | "backgammon"
       | "billiards"
       | "bura"
+      | "checkers"
       | "chess"
       | "domino"
       | "durak"
@@ -693,6 +705,7 @@ export const matchChatApi = {
       | "backgammon"
       | "billiards"
       | "bura"
+      | "checkers"
       | "chess"
       | "domino"
       | "durak"
@@ -1208,6 +1221,7 @@ export const dominoApi = {
 };
 
 export type PlayLinkGame =
+  | "checkers"
   | "word-battle"
   | "feud"
   | "billiards"
@@ -2170,4 +2184,229 @@ export const wordBattleApi = {
       method: "POST",
       body: JSON.stringify({ emoji }),
     }),
+};
+
+// ── Checkers & Draughts Arena API ───────────────────────────────────────────
+
+export interface CheckersSeatView {
+  readonly userId: string | null;
+  readonly username: string;
+  readonly elo: number;
+  readonly rank: CheckersRankTier;
+  readonly online: boolean;
+  readonly isBot: boolean;
+}
+
+export interface CheckersTournamentView {
+  readonly round: "semifinal" | "final" | "champion";
+  readonly opponentName: string;
+  readonly opponentDifficulty: CheckersBotDifficulty;
+  readonly otherSemiWinner: string;
+  readonly otherSemiDifficulty: CheckersBotDifficulty;
+}
+
+export interface CheckersMatchView {
+  readonly id: string;
+  readonly roomCode: string;
+  readonly status: string;
+  readonly ruleSet: CheckersRuleSet;
+  readonly mode: CheckersMode;
+  readonly boardSize: 8 | 10;
+  readonly isRanked: boolean;
+  readonly isPublic: boolean;
+  readonly isBotMatch: boolean;
+  readonly botDifficulty: CheckersBotDifficulty | null;
+  readonly timeControl: CheckersTimeControl;
+  readonly initialTimeMs: number;
+  readonly red: CheckersSeatView;
+  readonly white: CheckersSeatView | null;
+  readonly myColor: CheckersColor | null;
+  readonly isSpectator: boolean;
+  readonly spectatorCount: number;
+  readonly serverNowMs: number;
+  readonly legalMoves: readonly CheckersStepMove[];
+  readonly state: CheckersGameState;
+  readonly tournament: CheckersTournamentView | null;
+  readonly winnerUserId: string | null;
+  readonly winnerColor: CheckersColor | "draw" | null;
+  readonly winReason: string | null;
+  readonly eloDelta?: number;
+  readonly newlyUnlockedAchievements?: readonly string[];
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly finishedAt: string | null;
+}
+
+export interface CheckersProfileView {
+  readonly userId: string;
+  readonly username: string;
+  readonly elo: number;
+  readonly rank: CheckersRankTier;
+  readonly wins: number;
+  readonly losses: number;
+  readonly draws: number;
+  readonly matchesPlayed: number;
+  readonly winRate: number;
+  readonly piecesCaptured: number;
+  readonly kingsCrowned: number;
+  readonly multiCaptures: number;
+  readonly weeklyPoints: number;
+  readonly winStreak: number;
+  readonly bestStreak: number;
+  readonly tournamentsWon: number;
+  readonly puzzlesSolved: readonly string[];
+  readonly dailySolvedToday: boolean;
+  readonly achievements: readonly string[];
+}
+
+export interface CheckersOpenRoom {
+  readonly id: string;
+  readonly roomCode: string;
+  readonly hostUsername: string;
+  readonly ruleSet: CheckersRuleSet;
+  readonly boardSize: 8 | 10;
+  readonly isRanked: boolean;
+  readonly timeControl: CheckersTimeControl;
+  readonly createdAt: string;
+}
+
+export interface CheckersLiveRoom {
+  readonly id: string;
+  readonly roomCode: string;
+  readonly hostUsername: string;
+  readonly ruleSet: CheckersRuleSet;
+  readonly boardSize: 8 | 10;
+  readonly isRanked: boolean;
+  readonly timeControl: CheckersTimeControl;
+  readonly moveCount: number;
+  readonly spectatorCount: number;
+}
+
+export interface CheckersHistoryItem {
+  readonly id: string;
+  readonly roomCode: string;
+  readonly ruleSet: CheckersRuleSet;
+  readonly boardSize: 8 | 10;
+  readonly isRanked: boolean;
+  readonly isBotMatch: boolean;
+  readonly timeControl: CheckersTimeControl;
+  readonly status: string;
+  readonly myColor: CheckersColor;
+  readonly result: "win" | "loss" | "draw" | "active";
+  readonly winReason: string | null;
+  readonly moveCount: number;
+  readonly createdAt: string;
+}
+
+export interface CheckersLeaderboardEntry {
+  readonly userId: string;
+  readonly username: string;
+  readonly online: boolean;
+  readonly elo: number;
+  readonly rank: CheckersRankTier;
+  readonly wins: number;
+  readonly losses: number;
+  readonly draws: number;
+  readonly winRate: number;
+  readonly weeklyPoints: number;
+  readonly bestStreak: number;
+}
+
+export interface CheckersOverviewResponse {
+  readonly todayDateKey: string;
+  readonly dailyPuzzleId: string;
+  readonly weekKey: string;
+  readonly scope: "global" | "weekly" | "friends";
+  readonly profile: CheckersProfileView | null;
+  readonly openRooms: readonly CheckersOpenRoom[];
+  readonly liveRooms: readonly CheckersLiveRoom[];
+  readonly matchHistory: readonly CheckersHistoryItem[];
+  readonly leaderboard: readonly CheckersLeaderboardEntry[];
+}
+
+export const checkersApi = {
+  overview: (scope: "global" | "weekly" | "friends" = "global") =>
+    apiFetch<CheckersOverviewResponse>(`/api/checkers/overview?scope=${scope}`),
+  createMatch: (payload: {
+    ruleSet?: CheckersRuleSet;
+    mode?: CheckersMode;
+    boardSize?: 8 | 10;
+    isRanked?: boolean;
+    timeControl?: CheckersTimeControl;
+    isPublic?: boolean;
+    vsBot?: boolean;
+    botDifficulty?: CheckersBotDifficulty;
+  }) =>
+    apiFetch<{ match: CheckersMatchView }>("/api/checkers/matches", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  quickMatch: (payload: {
+    ruleSet?: CheckersRuleSet;
+    isRanked?: boolean;
+    timeControl?: CheckersTimeControl;
+  }) =>
+    apiFetch<{ match: CheckersMatchView; joinedExisting: boolean }>("/api/checkers/quick-match", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  joinCode: (code: string) =>
+    apiFetch<{ match: CheckersMatchView }>("/api/checkers/join-code", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+  getMatch: (id: string) => apiFetch<{ match: CheckersMatchView }>(`/api/checkers/matches/${id}`),
+  join: (id: string) =>
+    apiFetch<{ match: CheckersMatchView }>(`/api/checkers/matches/${id}/join`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  spectate: (id: string) =>
+    apiFetch<{ match: CheckersMatchView }>(`/api/checkers/matches/${id}/spectate`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  move: (id: string, from: CheckersCoord, to: CheckersCoord) =>
+    apiFetch<{
+      captured: boolean;
+      promoted: boolean;
+      chainContinues: boolean;
+      match: CheckersMatchView;
+    }>(`/api/checkers/matches/${id}/move`, {
+      method: "POST",
+      body: JSON.stringify({ from, to }),
+    }),
+  resign: (id: string) =>
+    apiFetch<{ match: CheckersMatchView }>(`/api/checkers/matches/${id}/resign`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  draw: (id: string, action: "offer" | "accept" | "decline") =>
+    apiFetch<{ match: CheckersMatchView }>(`/api/checkers/matches/${id}/draw`, {
+      method: "POST",
+      body: JSON.stringify({ action }),
+    }),
+  undo: (id: string, action: "request" | "accept" | "decline") =>
+    apiFetch<{ match: CheckersMatchView }>(`/api/checkers/matches/${id}/undo`, {
+      method: "POST",
+      body: JSON.stringify({ action }),
+    }),
+  rematch: (id: string) =>
+    apiFetch<{ match: CheckersMatchView }>(`/api/checkers/matches/${id}/rematch`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  react: (id: string, emoji: "🔥" | "👑" | "👏" | "😮" | "😂" | "⚡" | "🤝" | "💀") =>
+    apiFetch<{ ok: boolean }>(`/api/checkers/matches/${id}/react`, {
+      method: "POST",
+      body: JSON.stringify({ emoji }),
+    }),
+  solvePuzzle: (puzzleId: string, isDaily = false) =>
+    apiFetch<{ ok: boolean; unlocked: string[]; bonusPoints: number }>(
+      "/api/checkers/puzzles/solve",
+      {
+        method: "POST",
+        body: JSON.stringify({ puzzleId, isDaily }),
+      },
+    ),
 };

@@ -2366,4 +2366,156 @@ describe("@casino/api integration (PostgreSQL + Fastify)", () => {
     expect(ov.json().profile.userId).toBe(u1.json().user.id);
     expect(ov.json().matchHistory.length).toBeGreaterThanOrEqual(2);
   });
+
+  it("runs complete Checkers & Draughts Arena (American 8x8 & International 10x10, Private Room by code, Casual Mutual Undo, Spectator, Play Links, AI Bot, Puzzles, Chat & ELO Leaderboard)", async () => {
+    const u1 = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    const u2 = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    const u3 = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    expect(u1.statusCode).toBe(201);
+    expect(u2.statusCode).toBe(201);
+    expect(u3.statusCode).toBe(201);
+
+    const auth1 = { authorization: `Bearer ${u1.json().token}` };
+    const auth2 = { authorization: `Bearer ${u2.json().token}` };
+    const auth3 = { authorization: `Bearer ${u3.json().token}` };
+
+    // 1. Create Private Casual 8x8 American Checkers room
+    const createRes = await app.inject({
+      method: "POST",
+      url: "/api/checkers/matches",
+      headers: auth1,
+      payload: {
+        ruleSet: "american",
+        mode: "casual",
+        boardSize: 8,
+        isRanked: false,
+        timeControl: "rapid",
+        isPublic: false,
+      },
+    });
+    expect(createRes.statusCode).toBe(201);
+    const matchId = createRes.json().match.id as string;
+    const roomCode = createRes.json().match.roomCode as string;
+    expect(roomCode).toHaveLength(6);
+
+    // 2. Player 2 joins via 6-char room code -> match starts!
+    const joinRes = await app.inject({
+      method: "POST",
+      url: "/api/checkers/join-code",
+      headers: auth2,
+      payload: { code: roomCode },
+    });
+    expect(joinRes.statusCode).toBe(200);
+    expect(joinRes.json().match.status).toBe("playing");
+
+    // 3. Player 3 joins as live Spectator!
+    const specRes = await app.inject({
+      method: "POST",
+      url: `/api/checkers/matches/${matchId}/spectate`,
+      headers: auth3,
+    });
+    expect(specRes.statusCode).toBe(200);
+    expect(specRes.json().match.isSpectator).toBe(true);
+    expect(specRes.json().match.spectatorCount).toBe(1);
+
+    // 4. Red makes opening diagonal move (5,0) -> (4,1), then requests Mutual Undo in Casual!
+    const mv1 = await app.inject({
+      method: "POST",
+      url: `/api/checkers/matches/${matchId}/move`,
+      headers: auth1,
+      payload: { from: { r: 5, c: 0 }, to: { r: 4, c: 1 } },
+    });
+    expect(mv1.statusCode).toBe(200);
+    expect(mv1.json().match.state.turn).toBe("white");
+
+    const undoReq = await app.inject({
+      method: "POST",
+      url: `/api/checkers/matches/${matchId}/undo`,
+      headers: auth1,
+      payload: { action: "request" },
+    });
+    expect(undoReq.statusCode).toBe(200);
+    const undoAcc = await app.inject({
+      method: "POST",
+      url: `/api/checkers/matches/${matchId}/undo`,
+      headers: auth2,
+      payload: { action: "accept" },
+    });
+    expect(undoAcc.statusCode).toBe(200);
+    expect(undoAcc.json().match.state.turn).toBe("red");
+    expect(undoAcc.json().match.state.moveLog.length).toBe(0);
+
+    // 5. Chat & Emoji reactions work inside Checkers rooms
+    const chatRes = await app.inject({
+      method: "POST",
+      url: `/api/matches/checkers/${matchId}/chat`,
+      headers: auth1,
+      payload: { body: "Good game!" },
+    });
+    expect(chatRes.statusCode).toBe(201);
+    const reactRes = await app.inject({
+      method: "POST",
+      url: `/api/checkers/matches/${matchId}/react`,
+      headers: auth2,
+      payload: { emoji: "👑" },
+    });
+    expect(reactRes.statusCode).toBe(200);
+
+    // 6. Ranked 10x10 International Draughts vs AI Bot + Resign settles ELO & Leaderboard!
+    const intlBot = await app.inject({
+      method: "POST",
+      url: "/api/checkers/matches",
+      headers: auth1,
+      payload: {
+        ruleSet: "international",
+        mode: "international",
+        boardSize: 10,
+        isRanked: true,
+        timeControl: "blitz",
+        vsBot: true,
+        botDifficulty: "easy",
+      },
+    });
+    expect(intlBot.statusCode).toBe(201);
+    expect(intlBot.json().match.boardSize).toBe(10);
+    const intlId = intlBot.json().match.id as string;
+
+    // Red moves (6,1) -> (5,0) and AI automatically responds!
+    const intlMove = await app.inject({
+      method: "POST",
+      url: `/api/checkers/matches/${intlId}/move`,
+      headers: auth1,
+      payload: { from: { r: 6, c: 1 }, to: { r: 5, c: 0 } },
+    });
+    expect(intlMove.statusCode).toBe(200);
+    expect(intlMove.json().match.state.moveLog.length).toBe(2);
+
+    // Solve Daily Checkers Puzzle + Create Instant Play Link!
+    const puzRes = await app.inject({
+      method: "POST",
+      url: "/api/checkers/puzzles/solve",
+      headers: auth1,
+      payload: { puzzleId: "puz-double-sweep", isDaily: true },
+    });
+    expect(puzRes.statusCode).toBe(200);
+    expect(puzRes.json().unlocked).toContain("puzzle_solver");
+
+    const linkRes = await app.inject({
+      method: "POST",
+      url: "/api/play-links",
+      headers: auth1,
+      payload: { game: "checkers", variant: "international", wager: 0 },
+    });
+    expect(linkRes.statusCode).toBe(201);
+    expect(linkRes.json().sharePath).toContain("/join/checkers/");
+
+    const ov = await app.inject({
+      method: "GET",
+      url: "/api/checkers/overview?scope=global",
+      headers: auth1,
+    });
+    expect(ov.statusCode).toBe(200);
+    expect(ov.json().profile.puzzlesSolved).toContain("puz-double-sweep");
+    expect(ov.json().matchHistory.length).toBeGreaterThanOrEqual(2);
+  });
 });

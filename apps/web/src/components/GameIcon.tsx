@@ -937,6 +937,29 @@ export function GameIcon({ slug, className = "h-12 w-12" }: GameIconProps) {
         </svg>
       );
 
+    case "checkers":
+      return (
+        <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>
+          <rect
+            x="6"
+            y="6"
+            width="52"
+            height="52"
+            rx="14"
+            fill="#1f140d"
+            stroke="#f59e0b"
+            strokeWidth="2.4"
+          />
+          <rect x="12" y="12" width="20" height="20" rx="3" fill="#452715" />
+          <rect x="32" y="32" width="20" height="20" rx="3" fill="#452715" />
+          <rect x="32" y="12" width="20" height="20" rx="3" fill="#e7d3b1" fillOpacity="0.22" />
+          <rect x="12" y="32" width="20" height="20" rx="3" fill="#e7d3b1" fillOpacity="0.22" />
+          <circle cx="22" cy="22" r="7.5" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="2" />
+          <circle cx="42" cy="42" r="8" fill="#dc2626" stroke="#fbbf24" strokeWidth="2.2" />
+          <path d="M38 43L39.5 38.5L42 41L44.5 38.5L46 43H38Z" fill="#fde047" />
+        </svg>
+      );
+
     case "word-battle":
       return (
         <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>

@@ -10,6 +10,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 const VALID_GAMES = new Set<PlayLinkGame>([
+  "checkers",
   "word-battle",
   "feud",
   "billiards",
@@ -68,6 +69,8 @@ export default function JoinPlayLinkPage() {
 
   const gameTitle = (g: PlayLinkGame): string => {
     switch (g) {
+      case "checkers":
+        return t.common.checkersShort;
       case "word-battle":
         return t.common.wordBattleShort;
       case "feud":

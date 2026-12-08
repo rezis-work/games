@@ -13,6 +13,7 @@ import { usePwa } from "./PwaInstallPrompt";
 interface ArenaNavItem {
   readonly href: string;
   readonly slug:
+    | "checkers"
     | "word-battle"
     | "feud"
     | "billiards"
@@ -120,6 +121,16 @@ export function Navbar() {
   }, [arenasOpen, profileOpen]);
 
   const arenas: ArenaNavItem[] = [
+    {
+      href: "/checkers",
+      slug: "checkers",
+      label: t.common.checkersShort,
+      sub: "American 8×8 • Intl 10×10 • Ranked",
+      pending: 0,
+      activePill:
+        "bg-gradient-to-r from-red-500/25 to-amber-500/25 text-amber-200 ring-1 ring-red-400/60 shadow-[0_0_18px_rgba(239,68,68,0.28)]",
+      badgeBg: "bg-red-500 text-white",
+    },
     {
       href: "/word-battle",
       slug: "word-battle",

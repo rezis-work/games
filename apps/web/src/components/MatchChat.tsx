@@ -10,6 +10,7 @@ interface MatchChatProps {
     | "backgammon"
     | "billiards"
     | "bura"
+    | "checkers"
     | "chess"
     | "domino"
     | "durak"

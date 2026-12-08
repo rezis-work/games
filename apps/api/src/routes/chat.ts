@@ -5,6 +5,7 @@ import {
   backgammonMatches,
   billiardsMatches,
   buraMatches,
+  checkersMatches,
   chessMatches,
   dominoMatches,
   durakMatches,
@@ -24,6 +25,7 @@ const gameParamSchema = z.enum([
   "backgammon",
   "billiards",
   "bura",
+  "checkers",
   "chess",
   "domino",
   "durak",
@@ -46,6 +48,7 @@ async function resolveMatchParticipants(
     | "backgammon"
     | "billiards"
     | "bura"
+    | "checkers"
     | "chess"
     | "domino"
     | "durak"
@@ -54,6 +57,23 @@ async function resolveMatchParticipants(
     | "word-battle",
   matchId: string,
 ): Promise<string[] | null> {
+  if (gameSlug === "checkers") {
+    const [row] = await db
+      .select({
+        red: checkersMatches.redUserId,
+        white: checkersMatches.whiteUserId,
+        spectators: checkersMatches.spectatorUserIds,
+      })
+      .from(checkersMatches)
+      .where(eq(checkersMatches.id, matchId))
+      .limit(1);
+    if (!row) return null;
+    const ids = new Set<string>([row.red]);
+    if (row.white) ids.add(row.white);
+    for (const u of row.spectators ?? []) ids.add(u);
+    return Array.from(ids);
+  }
+
   if (gameSlug === "word-battle") {
     const [row] = await db
       .select({

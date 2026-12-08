@@ -865,6 +865,73 @@ export const wordBattleStats = pgTable(
   ],
 );
 
+export const checkersMatches = pgTable(
+  "checkers_matches",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    roomCode: varchar("room_code", { length: 8 }).notNull(),
+    redUserId: uuid("red_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    whiteUserId: uuid("white_user_id").references(() => users.id, { onDelete: "cascade" }),
+    isPublic: boolean("is_public").notNull().default(true),
+    isBotMatch: boolean("is_bot_match").notNull().default(false),
+    botDifficulty: varchar("bot_difficulty", { length: 16 }),
+    status: varchar("status", { length: 24 }).notNull().default("lobby"),
+    ruleSet: varchar("rule_set", { length: 16 }).notNull().default("american"),
+    mode: varchar("mode", { length: 24 }).notNull().default("classic"),
+    boardSize: integer("board_size").notNull().default(8),
+    isRanked: boolean("is_ranked").notNull().default(false),
+    timeControl: varchar("time_control", { length: 16 }).notNull().default("rapid"),
+    initialTimeMs: integer("initial_time_ms").notNull().default(300_000),
+    spectatorUserIds: jsonb("spectator_user_ids").$type<string[]>().notNull().default([]),
+    gameState: jsonb("game_state"),
+    tournamentState: jsonb("tournament_state"),
+    winnerUserId: uuid("winner_user_id").references(() => users.id, { onDelete: "set null" }),
+    winnerColor: varchar("winner_color", { length: 8 }),
+    winReason: varchar("win_reason", { length: 96 }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("checkers_matches_room_code_uidx").on(table.roomCode),
+    index("checkers_matches_red_idx").on(table.redUserId, table.status),
+    index("checkers_matches_white_idx").on(table.whiteUserId, table.status),
+    index("checkers_matches_public_idx").on(table.isPublic, table.status, table.updatedAt),
+  ],
+);
+
+export const checkersStats = pgTable(
+  "checkers_stats",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    elo: integer("elo").notNull().default(1200),
+    wins: integer("wins").notNull().default(0),
+    losses: integer("losses").notNull().default(0),
+    draws: integer("draws").notNull().default(0),
+    matchesPlayed: integer("matches_played").notNull().default(0),
+    piecesCaptured: integer("pieces_captured").notNull().default(0),
+    kingsCrowned: integer("kings_crowned").notNull().default(0),
+    multiCaptures: integer("multi_captures").notNull().default(0),
+    weeklyPoints: integer("weekly_points").notNull().default(0),
+    weeklyResetKey: varchar("weekly_reset_key", { length: 16 }).notNull().default(""),
+    winStreak: integer("win_streak").notNull().default(0),
+    bestStreak: integer("best_streak").notNull().default(0),
+    tournamentsWon: integer("tournaments_won").notNull().default(0),
+    puzzlesSolved: jsonb("puzzles_solved").$type<string[]>().notNull().default([]),
+    dailyPuzzlesSolved: jsonb("daily_puzzles_solved").$type<string[]>().notNull().default([]),
+    achievements: jsonb("achievements").$type<string[]>().notNull().default([]),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("checkers_stats_elo_idx").on(table.elo),
+    index("checkers_stats_weekly_idx").on(table.weeklyResetKey, table.weeklyPoints),
+  ],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;
 export type WalletRow = typeof wallets.$inferSelect;
@@ -896,3 +963,5 @@ export type FeudMatchRow = typeof feudMatches.$inferSelect;
 export type FeudStatsRow = typeof feudStats.$inferSelect;
 export type WordBattleMatchRow = typeof wordBattleMatches.$inferSelect;
 export type WordBattleStatsRow = typeof wordBattleStats.$inferSelect;
+export type CheckersMatchRow = typeof checkersMatches.$inferSelect;
+export type CheckersStatsRow = typeof checkersStats.$inferSelect;

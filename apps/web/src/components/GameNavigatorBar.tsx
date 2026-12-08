@@ -8,6 +8,7 @@ import { useCasino } from "./CasinoProvider";
 import { GameIcon } from "./GameIcon";
 
 export type NavPvpSlug =
+  | "checkers"
   | "word-battle"
   | "feud"
   | "billiards"
@@ -37,6 +38,14 @@ interface PvpNavMeta {
 }
 
 const PVP_ITEMS: readonly PvpNavMeta[] = [
+  {
+    slug: "checkers",
+    href: "/checkers",
+    badge: "8×8 • 10×10 • ELO",
+    accentBorder: "border-red-400/55",
+    activeClass:
+      "border-red-400/75 bg-gradient-to-r from-red-500/25 to-amber-500/25 text-amber-200 shadow-[0_0_16px_rgba(239,68,68,0.28)]",
+  },
   {
     slug: "word-battle",
     href: "/word-battle",
@@ -136,6 +145,7 @@ export function GameNavigatorBar({ mode, currentSlug, categoryLabel }: GameNavig
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const pendingBySlug: Record<NavPvpSlug, number> = {
+    checkers: 0,
     "word-battle": 0,
     feud: 0,
     billiards: 0,
@@ -151,6 +161,8 @@ export function GameNavigatorBar({ mode, currentSlug, categoryLabel }: GameNavig
   const pvpLabel = useCallback(
     (slug: NavPvpSlug): string => {
       switch (slug) {
+        case "checkers":
+          return t.common.checkersShort;
         case "word-battle":
           return t.common.wordBattleShort;
         case "feud":

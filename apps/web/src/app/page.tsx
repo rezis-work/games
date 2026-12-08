@@ -70,6 +70,21 @@ export default function CasinoLobbyPage() {
 
   const pvpArenas: readonly PvpArenaShowcase[] = [
     {
+      slug: "checkers",
+      href: "/checkers",
+      leaderboardHref: "/checkers?tab=leaderboard",
+      badge: "NEW • 8×8 & 10×10",
+      stakeBadge: "RANKED ELO • BOTS",
+      title: "Checkers & Draughts",
+      desc: "American Checkers & International 10×10 Flying Kings with Ranked ELO, 5 clocks, AI bots, Tournaments & Daily Puzzles.",
+      cta: "Play Checkers",
+      cardBg: "from-[#2c0e0e] via-[#1c1317] to-[#121222]",
+      border: "border-red-400/55 hover:border-amber-300/90",
+      glow: "bg-red-500/25",
+      ctaClass: "bg-gradient-to-r from-red-500 to-amber-400 text-slate-950 shadow-red-500/25",
+      badgeClass: "border-red-400/50 bg-red-500/20 text-amber-200",
+    },
+    {
       slug: "word-battle",
       href: "/word-battle",
       leaderboardHref: "/word-battle?tab=leaderboard",

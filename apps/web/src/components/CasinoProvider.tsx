@@ -7,6 +7,7 @@ import {
   type BackgammonMatchView,
   type BilliardsMatchView,
   type BuraMatchView,
+  type CheckersMatchView,
   type ChessMatchView,
   type DominoMatchView,
   type DurakMatchView,
@@ -65,6 +66,15 @@ export type RealtimeEvent =
   | { readonly type: "durak:update"; readonly match: DurakMatchView }
   | { readonly type: "feud:update"; readonly match: FeudMatchView }
   | { readonly type: "wb:update"; readonly match: WordBattleMatchView }
+  | { readonly type: "ck:update"; readonly match: CheckersMatchView }
+  | {
+      readonly type: "ck:react";
+      readonly matchId: string;
+      readonly userId: string;
+      readonly username: string;
+      readonly emoji: string;
+      readonly createdAt: number;
+    }
   | {
       readonly type: "wb:react";
       readonly matchId: string;

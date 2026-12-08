@@ -783,7 +783,12 @@ export function registerJokerRoutes(
       })
       .from(jokerStats)
       .innerJoin(users, eq(jokerStats.userId, users.id))
-      .orderBy(desc(jokerStats.elo), desc(jokerStats.wins), desc(jokerStats.premiumsEarned))
+      .orderBy(
+        desc(jokerStats.elo),
+        desc(jokerStats.wins),
+        desc(jokerStats.premiumsEarned),
+        desc(jokerStats.updatedAt),
+      )
       .limit(50);
 
     return reply.send({

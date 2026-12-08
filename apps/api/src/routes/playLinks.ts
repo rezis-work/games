@@ -7,6 +7,8 @@ import {
   billiardsStats,
   buraMatches,
   buraStats,
+  checkersMatches,
+  checkersStats,
   chessMatches,
   chessStats,
   dominoMatches,
@@ -23,6 +25,12 @@ import {
   wordBattleStats,
 } from "@casino/db";
 import {
+  type CheckersRuleSet,
+  type CheckersTimeControl,
+  TIME_CONTROL_MS,
+  createInitialCheckersState,
+} from "@casino/game-checkers/logic";
+import {
   type WordBattleMode,
   type WordBattleState,
   createLobbyState,
@@ -34,6 +42,7 @@ import { resolveAuthenticatedUser } from "../security.js";
 import type { LiveBetHub } from "../ws.js";
 
 export type PlayLinkGame =
+  | "checkers"
   | "word-battle"
   | "feud"
   | "billiards"
@@ -45,6 +54,7 @@ export type PlayLinkGame =
   | "backgammon";
 
 const gameSchema = z.enum([
+  "checkers",
   "word-battle",
   "feud",
   "billiards",
@@ -124,10 +134,48 @@ export function registerPlayLinkRoutes(
     }
 
     const { game, wager: rawWager, variant, targetScore, teamMode } = parsed.data;
-    const wager = game === "feud" || game === "word-battle" ? rawWager : Math.max(100, rawWager);
+    const wager =
+      game === "feud" || game === "word-battle" || game === "checkers"
+        ? rawWager
+        : Math.max(100, rawWager);
     let matchId: string;
 
-    if (game === "word-battle") {
+    if (game === "checkers") {
+      await db.insert(checkersStats).values({ userId: user.id }).onConflictDoNothing();
+      const ruleSet: CheckersRuleSet = variant === "international" ? "international" : "american";
+      const boardSize: 8 | 10 = ruleSet === "international" ? 10 : 8;
+      const timeControl: CheckersTimeControl = "rapid";
+      const state = createInitialCheckersState({
+        ruleSet,
+        boardSize,
+        timeControl,
+        isRanked: false,
+      });
+      const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      const bytes = randomBytes(6);
+      let roomCode = "";
+      for (let i = 0; i < 6; i++) roomCode += alphabet[bytes[i]! % alphabet.length];
+      const [created] = await db
+        .insert(checkersMatches)
+        .values({
+          roomCode,
+          redUserId: user.id,
+          whiteUserId: null,
+          isPublic: false,
+          isBotMatch: false,
+          status: "lobby",
+          ruleSet,
+          mode: ruleSet === "international" ? "international" : "classic",
+          boardSize,
+          isRanked: false,
+          timeControl,
+          initialTimeMs: TIME_CONTROL_MS[timeControl],
+          spectatorUserIds: [],
+          gameState: state,
+        })
+        .returning({ id: checkersMatches.id });
+      matchId = created!.id;
+    } else if (game === "word-battle") {
       await db.insert(wordBattleStats).values({ userId: user.id }).onConflictDoNothing();
       const mode: WordBattleMode =
         variant === "head_to_head" ||
@@ -335,7 +383,38 @@ export function registerPlayLinkRoutes(
 
     let info: PlayLinkInfo | null = null;
 
-    if (game === "word-battle") {
+    if (game === "checkers") {
+      const [m] = await db
+        .select()
+        .from(checkersMatches)
+        .where(eq(checkersMatches.id, matchId))
+        .limit(1);
+      if (m) {
+        const host = await loadHost(m.redUserId);
+        const isHost = viewer?.id === m.redUserId;
+        const alreadyJoined = Boolean(
+          viewer && (viewer.id === m.redUserId || viewer.id === m.whiteUserId),
+        );
+        const openSeats = m.status === "lobby" && !m.whiteUserId && !m.isBotMatch ? 1 : 0;
+        const canSpectate = m.status === "playing";
+        info = {
+          game,
+          matchId,
+          status: m.status,
+          hostUsername: host.username,
+          hostOnline: host.online,
+          wager: 0,
+          openSeats,
+          maxPlayers: 2,
+          canJoin: (openSeats > 0 || canSpectate) && !alreadyJoined,
+          alreadyJoined,
+          isHost,
+          roomPath: `/checkers?match=${matchId}`,
+          sharePath: `/join/checkers/${matchId}`,
+          meta: `${m.ruleSet === "international" ? "International 10×10" : "American 8×8"} Checkers • ${m.timeControl.toUpperCase()} • Code ${m.roomCode}`,
+        };
+      }
+    } else if (game === "word-battle") {
       const [m] = await db
         .select()
         .from(wordBattleMatches)
@@ -607,6 +686,48 @@ export function registerPlayLinkRoutes(
     const matchId = idParsed.data;
 
     const result = await db.transaction(async (tx) => {
+      if (game === "checkers") {
+        const [m] = await tx
+          .select()
+          .from(checkersMatches)
+          .where(eq(checkersMatches.id, matchId))
+          .for("update");
+        if (!m) return { error: "Play link not found", status: 404 as const };
+        if (m.redUserId === user.id || m.whiteUserId === user.id) {
+          return { ok: true, notifyUserIds: [] as string[] };
+        }
+        await tx.insert(checkersStats).values({ userId: user.id }).onConflictDoNothing();
+        if (m.status === "lobby" && !m.whiteUserId && !m.isBotMatch) {
+          const freshState = createInitialCheckersState({
+            ruleSet: m.ruleSet as CheckersRuleSet,
+            boardSize: (m.boardSize === 10 ? 10 : 8) as 8 | 10,
+            timeControl: m.timeControl as CheckersTimeControl,
+            isRanked: m.isRanked,
+            nowMs: Date.now(),
+          });
+          await tx
+            .update(checkersMatches)
+            .set({
+              whiteUserId: user.id,
+              status: "playing",
+              gameState: freshState,
+              updatedAt: new Date(),
+            })
+            .where(eq(checkersMatches.id, matchId));
+          return { ok: true, notifyUserIds: [m.redUserId] };
+        }
+        // Already playing -> join as Spectator!
+        const nextSpecs = Array.from(new Set([...(m.spectatorUserIds ?? []), user.id]));
+        await tx
+          .update(checkersMatches)
+          .set({ spectatorUserIds: nextSpecs, updatedAt: new Date() })
+          .where(eq(checkersMatches.id, matchId));
+        return {
+          ok: true,
+          notifyUserIds: [m.redUserId, ...(m.whiteUserId ? [m.whiteUserId] : [])],
+        };
+      }
+
       if (game === "word-battle") {
         const [m] = await tx
           .select()
