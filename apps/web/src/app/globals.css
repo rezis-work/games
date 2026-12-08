@@ -104,3 +104,64 @@ body {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+@keyframes feud-flip {
+  0% {
+    transform: perspective(700px) rotateX(-82deg) scale(0.96);
+    opacity: 0.3;
+  }
+  65% {
+    transform: perspective(700px) rotateX(10deg) scale(1.02);
+    opacity: 1;
+  }
+  100% {
+    transform: perspective(700px) rotateX(0deg) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes feud-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  18% {
+    transform: translateX(-8px);
+  }
+  36% {
+    transform: translateX(8px);
+  }
+  54% {
+    transform: translateX(-5px);
+  }
+  72% {
+    transform: translateX(5px);
+  }
+}
+
+@keyframes feud-pop {
+  0% {
+    transform: scale(0.55);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-feud-flip {
+  animation: feud-flip 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-feud-shake {
+  animation: feud-shake 0.42s ease-in-out;
+}
+
+.animate-feud-pop {
+  animation: feud-pop 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}

@@ -64,11 +64,17 @@ export function FeudArena() {
   const [botThinking, setBotThinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [strikeOverlayCount, setStrikeOverlayCount] = useState<number>(0);
+  const [boardShaking, setBoardShaking] = useState(false);
+  const [triedGuesses, setTriedGuesses] = useState<
+    Array<{ text: string; hit: boolean; team: FeudTeam | null }>
+  >([]);
+  const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [fmSecondsLeft, setFmSecondsLeft] = useState<number>(20);
   const { isFullscreen, toggleFullscreen, exitFullscreen } = useFullscreenMode();
 
   const soundRef = useRef<FeudSoundEngine | null>(null);
   const lastEventSeqRef = useRef<number>(0);
+  const lastRoundKeyRef = useRef<string>("");
   const answerInputRef = useRef<HTMLInputElement | null>(null);
   const botTimerRef = useRef<number | null>(null);
   const strikeTimerRef = useRef<number | null>(null);
@@ -158,6 +164,18 @@ export function FeudArena() {
   const activeLastEvent = activeView?.lastEvent ?? null;
   const activeStrikes = activeView?.round.strikes ?? 0;
   const activeTurnTeam = activeView?.round.activeTeam ?? null;
+  const activeRoundNumber = activeView?.round.roundNumber ?? 0;
+  const activeLastGuessText = activeView?.lastGuessText ?? null;
+  const activeLastGuessTeam = activeView?.lastGuessTeam ?? null;
+
+  // Reset per-round tried-guess chips whenever a new match or round begins
+  useEffect(() => {
+    const key = `${activeMatchId ?? ""}:${activeRoundNumber}`;
+    if (lastRoundKeyRef.current !== key) {
+      lastRoundKeyRef.current = key;
+      setTriedGuesses([]);
+    }
+  }, [activeMatchId, activeRoundNumber]);
 
   useEffect(() => {
     if (!activeMatchId || activeIsBot) return;
@@ -182,6 +200,27 @@ export function FeudArena() {
     if (isInitialLoad) return;
 
     const s = soundRef.current;
+    if (activeLastGuessText) {
+      const wasHit =
+        activeLastEvent === "reveal" ||
+        activeLastEvent === "control_won" ||
+        activeLastEvent === "steal_success" ||
+        activeLastEvent === "board_cleared";
+      const wasMiss =
+        activeLastEvent === "strike" ||
+        activeLastEvent === "steal_opportunity" ||
+        activeLastEvent === "steal_fail";
+      if (wasHit || wasMiss) {
+        setTriedGuesses((prev) => {
+          const next = [
+            { text: activeLastGuessText, hit: wasHit, team: activeLastGuessTeam },
+            ...prev,
+          ];
+          return next.slice(0, 8);
+        });
+      }
+    }
+
     if (activeLastEvent === "buzz") {
       s?.buzz();
     } else if (activeLastEvent === "reveal" || activeLastEvent === "fast_money_answer") {
@@ -197,12 +236,17 @@ export function FeudArena() {
       const xCount =
         activeLastEvent === "steal_opportunity" ? 3 : Math.max(1, Math.min(3, activeStrikes || 1));
       setStrikeOverlayCount(xCount);
+      setBoardShaking(true);
       if (strikeTimerRef.current) window.clearTimeout(strikeTimerRef.current);
       strikeTimerRef.current = window.setTimeout(() => {
         setStrikeOverlayCount(0);
-      }, 1150);
+        setBoardShaking(false);
+      }, 1050);
     } else if (activeLastEvent === "fast_money_duplicate") {
       s?.duplicate();
+      setBoardShaking(true);
+      if (strikeTimerRef.current) window.clearTimeout(strikeTimerRef.current);
+      strikeTimerRef.current = window.setTimeout(() => setBoardShaking(false), 500);
     } else if (
       activeLastEvent === "steal_success" ||
       activeLastEvent === "board_cleared" ||
@@ -211,7 +255,14 @@ export function FeudArena() {
     ) {
       s?.fanfare();
     }
-  }, [activeMatchId, activeEventSeq, activeLastEvent, activeStrikes]);
+  }, [
+    activeMatchId,
+    activeEventSeq,
+    activeLastEvent,
+    activeStrikes,
+    activeLastGuessText,
+    activeLastGuessTeam,
+  ]);
 
   // Paced AI Bot reaction sequencer (for Solo vs AI mode!)
   const activeBotProfile = activeMatch?.botProfile ?? "professional";
@@ -453,12 +504,12 @@ export function FeudArena() {
       >
         {/* Dramatic Full-Screen RED X Strike Flash Overlay */}
         {strikeOverlayCount > 0 && (
-          <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-rose-950/35 backdrop-blur-[2px]">
-            <div className="flex animate-bounce items-center gap-4 sm:gap-7">
+          <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-rose-950/45 backdrop-blur-[2px]">
+            <div className="animate-feud-pop flex items-center gap-3 sm:gap-7">
               {Array.from({ length: strikeOverlayCount }).map((_, idx) => (
                 <div
                   key={`strike-x-${idx + 1}`}
-                  className="flex h-28 w-28 items-center justify-center rounded-3xl border-4 border-rose-300 bg-gradient-to-b from-rose-600 to-red-800 font-black text-7xl text-white shadow-[0_0_60px_rgba(244,63,94,0.85)] sm:h-40 sm:w-40 sm:text-9xl"
+                  className="flex h-24 w-24 items-center justify-center rounded-3xl border-4 border-rose-300 bg-gradient-to-b from-rose-500 to-red-800 font-black text-6xl text-white shadow-[0_0_60px_rgba(244,63,94,0.9)] sm:h-40 sm:w-40 sm:text-9xl"
                 >
                   ✕
                 </div>
@@ -467,9 +518,9 @@ export function FeudArena() {
           </div>
         )}
 
-        {/* Top Studio Broadcast Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/35 bg-gradient-to-r from-[#0a1433] via-[#131d47] to-[#0a1433] px-3 py-2.5 shadow-xl sm:px-4">
-          <div className="flex items-center gap-2.5">
+        {/* Top Studio Broadcast Bar (Compact on mobile, zero overflow!) */}
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-400/35 bg-gradient-to-r from-[#0a1433] via-[#131d47] to-[#0a1433] px-2.5 py-2 shadow-xl sm:px-4 sm:py-2.5">
+          <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
               onClick={() => {
@@ -478,36 +529,38 @@ export function FeudArena() {
                 lastEventSeqRef.current = 0;
                 void loadHub();
               }}
-              className="cursor-pointer rounded-xl border border-white/15 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-800"
+              className="shrink-0 cursor-pointer rounded-xl border border-white/15 bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-slate-800 sm:text-xs"
             >
-              ← Studio Hall
+              ← Hall
             </button>
-            <GameIcon slug="feud" className="h-8 w-8 shrink-0" />
-            <div>
+            <GameIcon slug="feud" className="hidden h-8 w-8 shrink-0 sm:block" />
+            <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="text-xs font-black text-white sm:text-sm">Family Feud Studio</span>
-                <span className="rounded-md bg-amber-400/20 px-1.5 py-0.5 font-mono text-[9px] font-black text-amber-200">
+                <span className="truncate text-xs font-black text-white sm:text-sm">
+                  Family Feud
+                </span>
+                <span className="shrink-0 rounded-md bg-amber-400/20 px-1.5 py-0.5 font-mono text-[9px] font-black text-amber-200">
                   {activeMatch.wager > 0
                     ? `POT ${formatMoney(activeMatch.wager * Math.max(2, totalHumans))}`
                     : activeMatch.isBotMatch
-                      ? "SOLO VS AI"
-                      : "FREE PARTY"}
+                      ? "VS AI"
+                      : "PARTY"}
                 </span>
               </div>
-              <div className="text-[10px] font-bold text-slate-400">
-                {activeMatch.mode === "tv_300" ? "300-Pt TV Race" : "4-Round + Fast Money"} • Series{" "}
+              <div className="truncate text-[10px] font-bold text-slate-400">
+                {activeMatch.mode === "tv_300" ? "300-Pt TV" : "4-Round"} • Series{" "}
                 {activeMatch.team1SeriesScore}–{activeMatch.team2SeriesScore}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               onClick={() => setShowRulesModal(true)}
-              className="cursor-pointer rounded-xl border border-white/15 bg-slate-900 px-2.5 py-1.5 text-xs font-black text-amber-200 hover:bg-slate-800"
+              className="cursor-pointer rounded-xl border border-white/15 bg-slate-900 px-2.5 py-1.5 text-[11px] font-black text-amber-200 hover:bg-slate-800 sm:text-xs"
             >
-              📖 Rules
+              📖 <span className="hidden sm:inline">Rules</span>
             </button>
             {isPlaying && (
               <>
@@ -721,35 +774,35 @@ export function FeudArena() {
 
         {/* LIVE TV STUDIO STAGE (MAIN ROUNDS + FAST MONEY + VICTORY!) */}
         {(isPlaying || isGameOver) && view && (
-          <div className="space-y-4">
-            {/* 1. GIANT LED SCOREBOARD + ROUND BANK + STRIKE LAMPS */}
-            <div className="grid grid-cols-3 items-stretch gap-2.5 sm:gap-4">
+          <div className="space-y-2.5 sm:space-y-4">
+            {/* 1. COMPACT MOBILE-FRIENDLY LED SCOREBOARD + ROUND BANK + STRIKES */}
+            <div className="grid grid-cols-[1fr_auto_1fr] items-stretch gap-1.5 sm:grid-cols-3 sm:gap-4">
               {/* Team 1 Podium Score */}
               <div
-                className={`flex flex-col justify-between rounded-2xl border-2 p-3 transition sm:p-4 ${
+                className={`flex min-w-0 flex-col justify-between rounded-2xl border-2 p-2 transition sm:p-4 ${
                   view.round.controllingTeam === "team1" || view.round.activeTeam === "team1"
-                    ? "border-sky-400 bg-gradient-to-b from-sky-500/25 to-[#0b1736] shadow-[0_0_28px_rgba(56,189,248,0.3)]"
+                    ? "border-sky-400 bg-gradient-to-b from-sky-500/25 to-[#0b1736] shadow-[0_0_24px_rgba(56,189,248,0.3)]"
                     : "border-sky-500/25 bg-[#0b1530]"
                 }`}
               >
                 <div className="flex items-center justify-between gap-1">
-                  <span className="truncate text-xs font-black text-sky-300 sm:text-sm">
+                  <span className="truncate text-[11px] font-black text-sky-300 sm:text-sm">
                     {view.team1Name}
                   </span>
                   {activeMatch.myTeam === "team1" && (
-                    <span className="rounded bg-sky-400 px-1.5 py-0.5 font-mono text-[9px] font-black text-slate-950">
+                    <span className="shrink-0 rounded bg-sky-400 px-1 py-0.5 font-mono text-[8px] font-black text-slate-950 sm:px-1.5 sm:text-[9px]">
                       YOU
                     </span>
                   )}
                 </div>
-                <div className="my-1 text-center font-mono text-3xl font-black tracking-tight text-white sm:text-5xl">
+                <div className="my-0.5 text-center font-mono text-2xl font-black tracking-tight text-white sm:my-1 sm:text-5xl">
                   {view.team1Score}
                 </div>
-                <div className="flex flex-wrap gap-1">
-                  {view.team1Members.map((m) => (
+                <div className="flex flex-wrap justify-center gap-1 sm:justify-start">
+                  {view.team1Members.slice(0, 3).map((m) => (
                     <span
                       key={m.userId}
-                      className={`truncate rounded-md px-1.5 py-0.5 text-[9px] font-bold ${
+                      className={`max-w-[92px] truncate rounded-md px-1.5 py-0.5 text-[9px] font-bold sm:max-w-none ${
                         view.round.activePlayerUserId === m.userId
                           ? "bg-sky-400 text-slate-950"
                           : "bg-white/10 text-slate-300"
@@ -758,36 +811,40 @@ export function FeudArena() {
                       {m.username}
                     </span>
                   ))}
+                  {view.team1Members.length > 3 && (
+                    <span className="rounded-md bg-white/10 px-1 py-0.5 text-[9px] font-bold text-slate-400">
+                      +{view.team1Members.length - 3}
+                    </span>
+                  )}
                 </div>
               </div>
 
               {/* Center: Round Bank + Multiplier + 3 Red X Strike Lamps */}
-              <div className="flex flex-col items-center justify-between rounded-2xl border-2 border-amber-400/60 bg-gradient-to-b from-[#1d2a66] via-[#101a47] to-[#0b1233] p-3 text-center shadow-[0_0_32px_rgba(251,191,36,0.2)] sm:p-4">
-                <div className="rounded-full border border-amber-300/60 bg-amber-400/20 px-2.5 py-0.5 font-mono text-[9px] font-black uppercase tracking-wider text-amber-200 sm:text-[10px]">
+              <div className="flex min-w-[112px] flex-col items-center justify-between rounded-2xl border-2 border-amber-400/65 bg-gradient-to-b from-[#1d2a66] via-[#101a47] to-[#0b1233] px-2.5 py-2 text-center shadow-[0_0_28px_rgba(251,191,36,0.22)] sm:px-4 sm:py-3.5">
+                <div className="rounded-full border border-amber-300/60 bg-amber-400/20 px-2 py-0.5 font-mono text-[8px] font-black uppercase tracking-wider text-amber-200 sm:px-2.5 sm:text-[10px]">
                   {view.phase.startsWith("fast_money")
                     ? "⚡ FAST MONEY"
                     : view.round.isSuddenDeath
-                      ? "⚡ SUDDEN DEATH • 3×"
-                      : `ROUND ${view.round.roundNumber} • ${view.round.multiplier}×`}
+                      ? "⚡ SUDDEN DEATH"
+                      : `R${view.round.roundNumber} • ${view.round.multiplier}×`}
                 </div>
                 <div>
-                  <div className="font-mono text-[9px] font-bold uppercase tracking-widest text-amber-300/80">
-                    {view.phase.startsWith("fast_money") ? "BONUS TOTAL" : "ROUND BANK"}
+                  <div className="font-mono text-[8px] font-bold uppercase tracking-widest text-amber-300/80 sm:text-[9px]">
+                    {view.phase.startsWith("fast_money") ? "BONUS" : "BANK"}
                   </div>
-                  <div className="font-mono text-3xl font-black text-amber-300 drop-shadow-[0_0_12px_rgba(251,191,36,0.5)] sm:text-5xl">
+                  <div className="font-mono text-2xl font-black text-amber-300 drop-shadow-[0_0_12px_rgba(251,191,36,0.55)] sm:text-5xl">
                     {view.phase.startsWith("fast_money")
                       ? (view.fastMoney?.totalScore ?? 0)
                       : view.round.roundPot}
                   </div>
                 </div>
-                {/* 3 Illuminated Red-X Strike Indicators */}
-                <div className="flex items-center gap-1.5 sm:gap-2">
+                <div className="flex items-center gap-1 sm:gap-2">
                   {[1, 2, 3].map((n) => (
                     <span
                       key={n}
-                      className={`flex h-6 w-6 items-center justify-center rounded-lg border-2 font-black text-xs transition sm:h-8 sm:w-8 sm:text-base ${
+                      className={`flex h-5 w-5 items-center justify-center rounded-md border-2 font-black text-[10px] transition sm:h-8 sm:w-8 sm:rounded-lg sm:text-base ${
                         view.round.strikes >= n
-                          ? "border-rose-300 bg-rose-600 text-white shadow-[0_0_16px_rgba(244,63,94,0.8)]"
+                          ? "animate-feud-pop border-rose-300 bg-rose-600 text-white shadow-[0_0_16px_rgba(244,63,94,0.85)]"
                           : "border-white/15 bg-slate-950/60 text-slate-700"
                       }`}
                     >
@@ -799,30 +856,30 @@ export function FeudArena() {
 
               {/* Team 2 Podium Score */}
               <div
-                className={`flex flex-col justify-between rounded-2xl border-2 p-3 transition sm:p-4 ${
+                className={`flex min-w-0 flex-col justify-between rounded-2xl border-2 p-2 transition sm:p-4 ${
                   view.round.controllingTeam === "team2" || view.round.activeTeam === "team2"
-                    ? "border-amber-400 bg-gradient-to-b from-amber-500/25 to-[#291709] shadow-[0_0_28px_rgba(251,191,36,0.3)]"
+                    ? "border-amber-400 bg-gradient-to-b from-amber-500/25 to-[#291709] shadow-[0_0_24px_rgba(251,191,36,0.3)]"
                     : "border-amber-500/25 bg-[#1b140d]"
                 }`}
               >
                 <div className="flex items-center justify-between gap-1">
-                  <span className="truncate text-xs font-black text-amber-300 sm:text-sm">
+                  <span className="truncate text-[11px] font-black text-amber-300 sm:text-sm">
                     {view.team2Name}
                   </span>
                   {activeMatch.myTeam === "team2" && (
-                    <span className="rounded bg-amber-400 px-1.5 py-0.5 font-mono text-[9px] font-black text-slate-950">
+                    <span className="shrink-0 rounded bg-amber-400 px-1 py-0.5 font-mono text-[8px] font-black text-slate-950 sm:px-1.5 sm:text-[9px]">
                       YOU
                     </span>
                   )}
                 </div>
-                <div className="my-1 text-center font-mono text-3xl font-black tracking-tight text-white sm:text-5xl">
+                <div className="my-0.5 text-center font-mono text-2xl font-black tracking-tight text-white sm:my-1 sm:text-5xl">
                   {view.team2Score}
                 </div>
-                <div className="flex flex-wrap gap-1">
-                  {view.team2Members.map((m) => (
+                <div className="flex flex-wrap justify-center gap-1 sm:justify-start">
+                  {view.team2Members.slice(0, 3).map((m) => (
                     <span
                       key={m.userId}
-                      className={`truncate rounded-md px-1.5 py-0.5 text-[9px] font-bold ${
+                      className={`max-w-[92px] truncate rounded-md px-1.5 py-0.5 text-[9px] font-bold sm:max-w-none ${
                         view.round.activePlayerUserId === m.userId
                           ? "bg-amber-400 text-slate-950"
                           : "bg-white/10 text-slate-300"
@@ -831,34 +888,92 @@ export function FeudArena() {
                       {m.username}
                     </span>
                   ))}
+                  {view.team2Members.length > 3 && (
+                    <span className="rounded-md bg-white/10 px-1 py-0.5 text-[9px] font-bold text-slate-400">
+                      +{view.team2Members.length - 3}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
 
-            {/* 2. TV HOST TELEPROMPTER BAR */}
-            <div className="flex items-center gap-3 rounded-2xl border border-amber-400/40 bg-gradient-to-r from-[#16204d] via-[#1c2863] to-[#16204d] px-4 py-3 shadow-lg">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2 border-amber-300 bg-amber-400/20 text-xl">
+            {/* 2. LIVE PHASE PROGRESS STEPPER (Instant clarity of what happens now & next!) */}
+            {!isGameOver && (
+              <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                {(
+                  [
+                    {
+                      id: "faceoff",
+                      label: "1. Face-Off",
+                      active:
+                        view.phase === "face_off_buzz" ||
+                        view.phase === "face_off_answer" ||
+                        view.phase === "face_off_challenge",
+                    },
+                    {
+                      id: "playpass",
+                      label: "2. Play / Pass",
+                      active: view.phase === "play_or_pass",
+                    },
+                    {
+                      id: "board",
+                      label: "3. Clear Board",
+                      active: view.phase === "playing_board",
+                    },
+                    {
+                      id: "steal",
+                      label: "4. Steal!",
+                      active: view.phase === "steal",
+                    },
+                    {
+                      id: "fastmoney",
+                      label: "⚡ Fast Money",
+                      active: view.phase.startsWith("fast_money"),
+                    },
+                  ] as const
+                ).map((step) => (
+                  <span
+                    key={step.id}
+                    className={`shrink-0 rounded-full border px-2.5 py-1 font-mono text-[10px] font-black transition ${
+                      step.active
+                        ? "border-amber-300 bg-amber-400 text-slate-950 shadow-[0_0_12px_rgba(251,191,36,0.45)]"
+                        : "border-white/10 bg-slate-900/75 text-slate-500"
+                    }`}
+                  >
+                    {step.label}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {/* 3. TV HOST TELEPROMPTER BAR */}
+            <div className="flex items-center gap-2.5 rounded-2xl border border-amber-400/40 bg-gradient-to-r from-[#16204d] via-[#1c2863] to-[#16204d] px-3 py-2.5 shadow-lg sm:gap-3 sm:px-4 sm:py-3">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-amber-300 bg-amber-400/20 text-base sm:h-10 sm:w-10 sm:text-xl">
                 🎙️
               </span>
               <div className="min-w-0 flex-1">
-                <div className="font-mono text-[10px] font-black uppercase tracking-widest text-amber-300">
-                  TV HOST • SURVEY SAYS!
+                <div className="font-mono text-[9px] font-black uppercase tracking-widest text-amber-300 sm:text-[10px]">
+                  HOST • SURVEY SAYS!
                 </div>
                 <div className="text-xs font-bold leading-snug text-white sm:text-sm">
-                  {botThinking ? `🤖 ${view.team2Name} is answering...` : view.hostCallout}
+                  {botThinking ? `🤖 ${view.team2Name} is thinking...` : view.hostCallout}
                 </div>
               </div>
             </div>
 
-            {/* 3A. FAST MONEY BONUS STUDIO */}
+            {/* 4A. FAST MONEY BONUS STUDIO */}
             {view.phase === "fast_money_intro" ||
             view.phase === "fast_money_p1" ||
             view.phase === "fast_money_p2" ? (
-              <div className="space-y-4 rounded-3xl border-4 border-amber-400/70 bg-gradient-to-b from-[#132056] via-[#0c163d] to-[#070d26] p-5 shadow-[0_0_50px_rgba(251,191,36,0.2)] sm:p-7">
+              <div
+                className={`space-y-3.5 rounded-3xl border-4 border-amber-400/75 bg-gradient-to-b from-[#132056] via-[#0c163d] to-[#070d26] p-4 shadow-[0_0_50px_rgba(251,191,36,0.2)] sm:p-7 ${
+                  boardShaking ? "animate-feud-shake" : ""
+                }`}
+              >
                 {view.phase === "fast_money_intro" ? (
-                  <div className="space-y-4 py-4 text-center">
+                  <div className="space-y-4 py-3 text-center">
                     <div className="text-5xl">⚡🏆⚡</div>
-                    <h2 className="text-2xl font-black uppercase text-amber-300 sm:text-3xl">
+                    <h2 className="text-xl font-black uppercase text-amber-300 sm:text-3xl">
                       FAST MONEY BONUS ROUND!
                     </h2>
                     <p className="mx-auto max-w-xl text-xs leading-relaxed text-slate-200 sm:text-sm">
@@ -869,15 +984,15 @@ export function FeudArena() {
                       <strong>Pass 1 (20s)</strong> and <strong>Pass 2 (25s)</strong> with{" "}
                       <strong>no duplicate answers</strong>. Reach{" "}
                       <strong className="text-amber-300">{FAST_MONEY_TARGET_SCORE}+ points</strong>{" "}
-                      to claim the Fast Money Grand Championship!
+                      to win the Fast Money Grand Bonus!
                     </p>
                     {myTeam === view.winnerTeam ? (
-                      <div className="flex flex-wrap justify-center gap-3 pt-2">
+                      <div className="flex flex-col justify-center gap-2.5 pt-2 sm:flex-row">
                         <button
                           type="button"
                           disabled={busy}
                           onClick={() => void sendAction({ type: "start_fast_money" })}
-                          className="cursor-pointer rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-orange-400 px-8 py-4 text-sm font-black uppercase tracking-wider text-slate-950 shadow-xl hover:brightness-110"
+                          className="cursor-pointer rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-orange-400 px-7 py-4 text-sm font-black uppercase tracking-wider text-slate-950 shadow-xl hover:brightness-110"
                         >
                           ⚡ Start 20s Fast Money Clock!
                         </button>
@@ -885,7 +1000,7 @@ export function FeudArena() {
                           type="button"
                           disabled={busy}
                           onClick={() => void sendAction({ type: "skip_fast_money" })}
-                          className="cursor-pointer rounded-2xl border border-white/20 bg-slate-900 px-5 py-4 text-xs font-bold text-slate-300 hover:bg-slate-800"
+                          className="cursor-pointer rounded-2xl border border-white/20 bg-slate-900 px-5 py-3.5 text-xs font-bold text-slate-300 hover:bg-slate-800"
                         >
                           Skip Bonus
                         </button>
@@ -898,12 +1013,12 @@ export function FeudArena() {
                   </div>
                 ) : (
                   view.fastMoney && (
-                    <div className="space-y-4">
+                    <div className="space-y-3.5">
                       {/* Countdown & 200-Pt Progress Header */}
-                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/40 bg-slate-950/75 px-4 py-3">
-                        <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-amber-400/40 bg-slate-950/75 px-3.5 py-2.5 sm:px-4 sm:py-3">
+                        <div className="flex items-center gap-2.5">
                           <span
-                            className={`flex h-12 w-12 items-center justify-center rounded-2xl border-2 font-mono text-xl font-black ${
+                            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border-2 font-mono text-lg font-black sm:h-12 sm:w-12 sm:text-xl ${
                               fmSecondsLeft <= 5
                                 ? "animate-pulse border-rose-400 bg-rose-600 text-white"
                                 : "border-amber-400 bg-amber-500/20 text-amber-200"
@@ -912,14 +1027,14 @@ export function FeudArena() {
                             {fmSecondsLeft}s
                           </span>
                           <div>
-                            <div className="font-mono text-xs font-black uppercase text-amber-300">
-                              PASS {view.fastMoney.activePass} OF 2 • QUESTION{" "}
-                              {view.fastMoney.activeQuestionIndex + 1}/5
+                            <div className="font-mono text-[11px] font-black uppercase text-amber-300 sm:text-xs">
+                              PASS {view.fastMoney.activePass}/2 • Q
+                              {view.fastMoney.activeQuestionIndex + 1} OF 5
                             </div>
                             <div className="text-[11px] text-slate-300">
                               {view.fastMoney.activePass === 1
-                                ? "Answer fast! Click Pass to skip & return."
-                                : "NO DUPLICATES from Pass 1 — hit 200+ combined points!"}
+                                ? "Tap Pass to skip & come back."
+                                : "NO duplicates from Pass 1!"}
                             </div>
                           </div>
                         </div>
@@ -931,7 +1046,7 @@ export function FeudArena() {
                               {view.fastMoney.totalScore} / {FAST_MONEY_TARGET_SCORE}
                             </span>
                           </div>
-                          <div className="mt-1 h-3 overflow-hidden rounded-full bg-slate-800">
+                          <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-slate-800">
                             <div
                               className="h-full bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-400 transition-all duration-300"
                               style={{
@@ -942,16 +1057,15 @@ export function FeudArena() {
                         </div>
                       </div>
 
-                      {/* Duplicate Buzzer Warning */}
                       {view.fastMoney.lastDuplicateWarning && (
-                        <div className="animate-pulse rounded-xl border-2 border-rose-400 bg-rose-600/30 px-4 py-2.5 text-center text-xs font-black text-rose-100">
+                        <div className="animate-pulse rounded-xl border-2 border-rose-400 bg-rose-600/35 px-3 py-2 text-center text-xs font-black text-rose-100">
                           🚨 {view.fastMoney.lastDuplicateWarning}
                         </div>
                       )}
 
-                      {/* Active Fast Money Question + Rapid-Fire Input */}
-                      <div className="rounded-2xl border-2 border-cyan-400/50 bg-[#0a1333] p-4 text-center">
-                        <div className="text-base font-black text-white sm:text-xl">
+                      {/* Active Fast Money Question + iOS-Zoom-Free Rapid-Fire Input */}
+                      <div className="sticky bottom-2 z-20 rounded-2xl border-2 border-cyan-400/60 bg-[#081232]/95 p-3.5 text-center shadow-2xl backdrop-blur-md sm:static sm:p-4">
+                        <div className="text-sm font-black text-white sm:text-xl">
                           {view.fastMoney.prompts[view.fastMoney.activeQuestionIndex]}
                         </div>
                         {canTypeFastMoney && (
@@ -965,36 +1079,40 @@ export function FeudArena() {
                                 });
                               }
                             }}
-                            className="mx-auto mt-3 flex max-w-xl gap-2"
+                            className="mx-auto mt-2.5 flex max-w-xl flex-col gap-2 sm:flex-row"
                           >
                             <input
                               ref={answerInputRef}
                               type="text"
+                              enterKeyHint="send"
+                              autoComplete="off"
                               value={answerInput}
                               onChange={(e) => setAnswerInput(e.target.value)}
-                              placeholder="Type quick answer & press Enter..."
-                              className="flex-1 rounded-xl border-2 border-amber-400/60 bg-slate-950 px-4 py-3 text-sm font-bold text-white placeholder:text-slate-500 focus:border-amber-300 focus:outline-none"
+                              placeholder="Quick answer..."
+                              className="flex-1 rounded-xl border-2 border-amber-400/60 bg-slate-950 px-3.5 py-2.5 text-base font-bold text-white placeholder:text-slate-500 focus:border-amber-300 focus:outline-none sm:py-3"
                             />
-                            <button
-                              type="submit"
-                              disabled={busy || !answerInput.trim()}
-                              className="cursor-pointer rounded-xl bg-amber-400 px-5 py-3 text-xs font-black uppercase text-slate-950 hover:bg-amber-300 disabled:opacity-40"
-                            >
-                              Submit
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => void sendAction({ type: "fast_money_pass" })}
-                              className="cursor-pointer rounded-xl border border-white/15 bg-slate-900 px-3.5 py-3 text-xs font-black text-slate-300 hover:bg-slate-800"
-                            >
-                              Pass
-                            </button>
+                            <div className="grid grid-cols-[1fr_auto] gap-2 sm:flex">
+                              <button
+                                type="submit"
+                                disabled={busy || !answerInput.trim()}
+                                className="cursor-pointer rounded-xl bg-amber-400 px-5 py-3 text-xs font-black uppercase text-slate-950 hover:bg-amber-300 disabled:opacity-40"
+                              >
+                                Submit →
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void sendAction({ type: "fast_money_pass" })}
+                                className="cursor-pointer rounded-xl border border-white/15 bg-slate-900 px-4 py-3 text-xs font-black text-slate-300 hover:bg-slate-800"
+                              >
+                                Skip
+                              </button>
+                            </div>
                           </form>
                         )}
                       </div>
 
-                      {/* Iconic 2-Column Fast Money LED Board */}
+                      {/* Fast Money LED Board */}
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         {[0, 1, 2, 3, 4].map((idx) => {
                           const e1 = view.fastMoney!.pass1Answers[idx];
@@ -1003,7 +1121,7 @@ export function FeudArena() {
                           return (
                             <div
                               key={idx}
-                              className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 ${
+                              className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
                                 isCurrent
                                   ? "border-amber-300 bg-amber-400/15"
                                   : "border-white/10 bg-slate-950/65"
@@ -1013,12 +1131,11 @@ export function FeudArena() {
                                 <div className="truncate text-[10px] font-bold text-slate-400">
                                   Q{idx + 1}: {view.fastMoney!.prompts[idx]}
                                 </div>
-                                <div className="mt-1 flex items-center gap-2 text-xs font-black">
+                                <div className="mt-1 flex items-center justify-between gap-2 text-xs font-black">
                                   <span className="truncate text-sky-200">
                                     P1: {e1 ? (e1.matchedLabel ?? e1.guess) : "—"} (
                                     {e1?.points ?? 0})
                                   </span>
-                                  <span className="text-slate-600">|</span>
                                   <span className="truncate text-amber-200">
                                     P2: {e2 ? (e2.matchedLabel ?? e2.guess) : "—"} (
                                     {e2?.points ?? 0})
@@ -1034,21 +1151,45 @@ export function FeudArena() {
                 )}
               </div>
             ) : (
-              /* 3B. MAIN ILLUMINATED FAMILY FEUD SURVEY BOARD */
-              <div className="relative overflow-hidden rounded-3xl border-4 border-amber-400/80 bg-gradient-to-b from-[#162768] via-[#0e1b4d] to-[#081033] p-4 shadow-[0_0_60px_rgba(251,191,36,0.22)] sm:p-6">
+              /* 4B. MAIN ILLUMINATED FAMILY FEUD TV SURVEY BOARD */
+              <div
+                className={`relative overflow-hidden rounded-3xl border-[3px] border-amber-400/85 bg-gradient-to-b from-[#162768] via-[#0e1b4d] to-[#081033] p-3 shadow-[0_0_55px_rgba(251,191,36,0.22)] sm:border-4 sm:p-6 ${
+                  boardShaking ? "animate-feud-shake" : ""
+                }`}
+              >
+                {/* Golden Marquee Studio Light Bulbs (Top Strip) */}
+                <div className="pointer-events-none mb-2.5 flex items-center justify-between px-1 opacity-85 sm:mb-3.5">
+                  {Array.from({ length: 14 }).map((_, i) => (
+                    <span
+                      key={`bulb-top-${i + 1}`}
+                      className={`h-1.5 w-1.5 rounded-full sm:h-2 sm:w-2 ${
+                        i % 2 === 0
+                          ? "bg-amber-300 shadow-[0_0_8px_#fde047]"
+                          : "bg-sky-300/75 shadow-[0_0_6px_#38bdf8]"
+                      }`}
+                    />
+                  ))}
+                </div>
+
                 {/* Survey Question Header */}
-                <div className="mb-4 text-center">
-                  <span className="inline-block rounded-full border border-sky-400/40 bg-sky-500/15 px-3 py-0.5 font-mono text-[10px] font-black uppercase tracking-widest text-sky-200">
-                    100 PEOPLE SURVEYED • {view.round.category}
-                  </span>
-                  <h2 className="mt-2 text-lg font-black leading-tight text-white drop-shadow sm:text-2xl">
+                <div className="mb-3 text-center sm:mb-4">
+                  <div className="flex flex-wrap items-center justify-center gap-1.5">
+                    <span className="inline-block rounded-full border border-sky-400/40 bg-sky-500/15 px-2.5 py-0.5 font-mono text-[9px] font-black uppercase tracking-widest text-sky-200 sm:text-[10px]">
+                      100 SURVEYED • {view.round.category}
+                    </span>
+                    <span className="inline-block rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 font-mono text-[9px] font-black uppercase text-amber-200 sm:text-[10px]">
+                      {view.round.slots.filter((s) => s.revealed).length}/{view.round.slots.length}{" "}
+                      FOUND
+                    </span>
+                  </div>
+                  <h2 className="mt-1.5 text-base font-black leading-snug text-white drop-shadow sm:mt-2 sm:text-2xl">
                     “{view.round.prompt}”
                   </h2>
                 </div>
 
-                {/* Iconic 2-Column LED Survey Answer Slots */}
+                {/* Illuminated LED Survey Answer Slots (Compact h-11 on mobile -> fits whole board without scrolling!) */}
                 <div
-                  className={`grid gap-2.5 sm:gap-3 ${
+                  className={`grid gap-1.5 sm:gap-3 ${
                     view.round.slots.length === 1
                       ? "mx-auto max-w-md grid-cols-1"
                       : "grid-cols-1 sm:grid-cols-2"
@@ -1057,29 +1198,29 @@ export function FeudArena() {
                   {view.round.slots.map((slot) => (
                     <div
                       key={slot.id}
-                      className={`flex h-14 items-center justify-between overflow-hidden rounded-xl border-2 px-3 transition-all duration-300 sm:h-16 sm:px-4 ${
+                      className={`flex h-11 items-center justify-between overflow-hidden rounded-xl border-2 px-2.5 transition-all duration-300 sm:h-16 sm:px-4 ${
                         slot.revealed
-                          ? "border-amber-300 bg-gradient-to-r from-[#0e347a] via-[#1346a3] to-[#0e347a] shadow-[0_0_22px_rgba(56,189,248,0.35)]"
+                          ? "animate-feud-flip border-amber-300 bg-gradient-to-r from-[#0f3a8a] via-[#1752bf] to-[#0f3a8a] shadow-[0_0_22px_rgba(56,189,248,0.4)]"
                           : "border-sky-400/35 bg-gradient-to-b from-[#0b1947] to-[#060f2e]"
                       }`}
                     >
                       {slot.revealed ? (
                         <>
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-400 font-mono text-xs font-black text-slate-950">
+                          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-400 font-mono text-[11px] font-black text-slate-950 sm:h-7 sm:w-7 sm:text-xs">
                               {slot.rank}
                             </span>
-                            <span className="truncate text-sm font-black uppercase tracking-wide text-white sm:text-base">
+                            <span className="truncate text-xs font-black uppercase tracking-wide text-white sm:text-base">
                               {slot.label}
                             </span>
                           </div>
-                          <span className="ml-2 flex h-10 min-w-[46px] shrink-0 items-center justify-center rounded-lg border border-amber-300/70 bg-slate-950/90 px-2 font-mono text-lg font-black text-amber-300">
+                          <span className="ml-2 flex h-8 min-w-[40px] shrink-0 items-center justify-center rounded-lg border border-amber-300/75 bg-slate-950/90 px-2 font-mono text-base font-black text-amber-300 sm:h-10 sm:min-w-[48px] sm:text-lg">
                             {slot.points}
                           </span>
                         </>
                       ) : (
                         <div className="flex w-full items-center justify-center">
-                          <span className="flex h-9 w-16 items-center justify-center rounded-full border-2 border-amber-400/70 bg-gradient-to-b from-[#1a3380] to-[#0e1c52] font-mono text-lg font-black text-amber-200 shadow-inner">
+                          <span className="flex h-7 w-14 items-center justify-center rounded-full border-2 border-amber-400/70 bg-gradient-to-b from-[#1a3380] to-[#0e1c52] font-mono text-sm font-black text-amber-200 shadow-inner sm:h-9 sm:w-16 sm:text-lg">
                             {slot.rank}
                           </span>
                         </div>
@@ -1088,18 +1229,39 @@ export function FeudArena() {
                   ))}
                 </div>
 
-                {/* INTERACTIVE PODIUM / ANSWER / PLAY-OR-PASS / NEXT-ROUND STAGE CONTROLS */}
+                {/* Tried Guesses History Chips (prevents accidental duplicate strikes!) */}
+                {triedGuesses.length > 0 && !isGameOver && (
+                  <div className="no-scrollbar mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:mt-3">
+                    <span className="shrink-0 font-mono text-[9px] font-black uppercase text-slate-400">
+                      Tried:
+                    </span>
+                    {triedGuesses.map((g, i) => (
+                      <span
+                        key={`${g.text}-${i}`}
+                        className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                          g.hit
+                            ? "border-emerald-400/45 bg-emerald-500/15 text-emerald-200"
+                            : "border-rose-400/40 bg-rose-500/15 text-rose-200 line-through"
+                        }`}
+                      >
+                        {g.hit ? "✓" : "✕"} {g.text}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {/* STICKY MOBILE-FRIENDLY INTERACTIVE STAGE DOCK */}
                 {!isGameOver && (
-                  <div className="mt-5 rounded-2xl border border-white/15 bg-slate-950/75 p-4">
+                  <div className="sticky bottom-2 z-20 mt-3.5 rounded-2xl border-2 border-amber-400/35 bg-[#060c22]/95 p-3 shadow-2xl backdrop-blur-md sm:static sm:mt-5 sm:p-4">
                     {/* PHASE: FACE-OFF BUZZER RACE */}
                     {view.phase === "face_off_buzz" && (
-                      <div className="flex flex-col items-center gap-3 text-center">
-                        <div className="flex flex-wrap items-center justify-center gap-3 text-xs font-black">
-                          <span className="rounded-lg bg-sky-500/20 px-3 py-1 text-sky-200">
+                      <div className="flex flex-col items-center gap-2.5 text-center">
+                        <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] font-black sm:text-xs">
+                          <span className="rounded-lg bg-sky-500/20 px-2.5 py-1 text-sky-200">
                             🔵 {view.round.podiumTeam1?.username ?? view.team1Name}
                           </span>
                           <span className="font-mono text-amber-300">VS</span>
-                          <span className="rounded-lg bg-amber-500/20 px-3 py-1 text-amber-200">
+                          <span className="rounded-lg bg-amber-500/20 px-2.5 py-1 text-amber-200">
                             🟡 {view.round.podiumTeam2?.username ?? view.team2Name}
                           </span>
                         </div>
@@ -1107,37 +1269,40 @@ export function FeudArena() {
                           type="button"
                           disabled={!canBuzzNow}
                           onClick={() => void sendAction({ type: "buzz" })}
-                          className="group relative flex h-24 w-64 cursor-pointer flex-col items-center justify-center rounded-full border-4 border-amber-300 bg-gradient-to-b from-rose-500 via-red-600 to-red-800 shadow-[0_0_45px_rgba(244,63,94,0.65)] transition hover:scale-105 active:scale-95 disabled:opacity-50"
+                          className="flex min-h-[72px] w-full max-w-xs cursor-pointer flex-col items-center justify-center rounded-full border-4 border-amber-300 bg-gradient-to-b from-rose-500 via-red-600 to-red-800 px-6 py-3 shadow-[0_0_40px_rgba(244,63,94,0.7)] transition hover:scale-[1.03] active:scale-95 disabled:opacity-50 sm:min-h-[88px]"
                         >
-                          <span className="text-2xl font-black uppercase tracking-wider text-white drop-shadow">
+                          <span className="text-xl font-black uppercase tracking-wider text-white drop-shadow sm:text-2xl">
                             🔔 BUZZ IN!
                           </span>
                           <span className="font-mono text-[10px] font-bold text-amber-200">
-                            TAP OR PRESS SPACEBAR
+                            TAP NOW OR PRESS SPACE
                           </span>
                         </button>
                       </div>
                     )}
 
-                    {/* PHASE: PLAY OR PASS DECISION */}
+                    {/* PHASE: PLAY OR PASS STRATEGY CARDS (Explains WHY you'd Play vs Pass!) */}
                     {view.phase === "play_or_pass" && (
-                      <div className="space-y-3 text-center">
+                      <div className="space-y-2.5 text-center">
                         <div className="text-xs font-black uppercase tracking-wider text-amber-300">
                           {view.round.faceOffWinnerTeam === myTeam
-                            ? "You won the Face-Off! Play the board or Pass to the other team?"
+                            ? "You won the Face-Off! Choose your strategy:"
                             : `Waiting for ${view.round.faceOffWinnerTeam === "team1" ? view.team1Name : view.team2Name} to choose PLAY or PASS...`}
                         </div>
                         {view.round.faceOffWinnerTeam === myTeam && (
-                          <div className="flex flex-wrap justify-center gap-3">
+                          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                             <button
                               type="button"
                               disabled={busy}
                               onClick={() =>
                                 void sendAction({ type: "play_or_pass", choice: "play" })
                               }
-                              className="cursor-pointer rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-300 px-8 py-3.5 text-sm font-black uppercase text-slate-950 shadow-lg hover:brightness-110"
+                              className="cursor-pointer rounded-2xl border-2 border-emerald-300 bg-gradient-to-b from-emerald-400 to-teal-500 px-4 py-3 text-left text-slate-950 shadow-lg transition hover:brightness-110 active:scale-[0.98]"
                             >
-                              🎯 PLAY THE BOARD
+                              <div className="text-sm font-black uppercase">🎯 PLAY THE BOARD</div>
+                              <div className="mt-0.5 text-[11px] font-bold text-slate-900/90">
+                                Clear the rest before 3 strikes to keep the pot.
+                              </div>
                             </button>
                             <button
                               type="button"
@@ -1145,25 +1310,31 @@ export function FeudArena() {
                               onClick={() =>
                                 void sendAction({ type: "play_or_pass", choice: "pass" })
                               }
-                              className="cursor-pointer rounded-2xl border-2 border-amber-400/70 bg-amber-500/20 px-7 py-3.5 text-sm font-black uppercase text-amber-200 hover:bg-amber-500/30"
+                              className="cursor-pointer rounded-2xl border-2 border-amber-400/75 bg-amber-500/20 px-4 py-3 text-left text-amber-100 transition hover:bg-amber-500/30 active:scale-[0.98]"
                             >
-                              👉 PASS TO OPPONENT
+                              <div className="text-sm font-black uppercase text-amber-300">
+                                👉 PASS (TRAP OPPONENT)
+                              </div>
+                              <div className="mt-0.5 text-[11px] font-semibold text-amber-100/85">
+                                Hard question? Make them risk 3 strikes so you can steal with 1
+                                guess!
+                              </div>
                             </button>
                           </div>
                         )}
                       </div>
                     )}
 
-                    {/* PHASE: TYPING SURVEY ANSWER (FACE-OFF / BOARD PLAY / STEAL) */}
+                    {/* PHASE: TYPING SURVEY ANSWER (16px font = ZERO iOS Safari auto-zoom!) */}
                     {(view.phase === "face_off_answer" ||
                       view.phase === "face_off_challenge" ||
                       view.phase === "playing_board" ||
                       view.phase === "steal") && (
-                      <div className="space-y-2.5">
+                      <div className="space-y-2">
                         {view.phase === "steal" && (
-                          <div className="rounded-xl border border-amber-400/60 bg-amber-500/20 px-3 py-2 text-center text-xs font-black uppercase text-amber-200">
-                            ⚡ STEAL OPPORTUNITY! One answer on the board steals all{" "}
-                            {view.round.roundPot} points!
+                          <div className="rounded-xl border border-amber-400/60 bg-amber-500/20 px-3 py-1.5 text-center text-[11px] font-black uppercase text-amber-200 sm:text-xs">
+                            ⚡ STEAL SHOT! ONE answer on the board steals all {view.round.roundPot}{" "}
+                            pts!
                           </div>
                         )}
                         {canTypeMainAnswer ? (
@@ -1179,28 +1350,33 @@ export function FeudArena() {
                             <input
                               ref={answerInputRef}
                               type="text"
+                              enterKeyHint="send"
+                              autoComplete="off"
                               value={answerInput}
                               onChange={(e) => setAnswerInput(e.target.value)}
                               placeholder={
                                 view.phase === "steal"
-                                  ? "Enter your team's FINAL STEAL guess..."
+                                  ? "Your FINAL STEAL answer..."
                                   : "Type your survey answer..."
                               }
-                              className="flex-1 rounded-xl border-2 border-amber-400/60 bg-slate-900 px-4 py-3 text-sm font-bold text-white placeholder:text-slate-500 focus:border-amber-300 focus:outline-none"
+                              className="flex-1 rounded-xl border-2 border-amber-400/65 bg-slate-900 px-3.5 py-2.5 text-base font-bold text-white placeholder:text-slate-500 focus:border-amber-300 focus:outline-none sm:py-3"
                             />
                             <button
                               type="submit"
                               disabled={busy || !answerInput.trim()}
-                              className="cursor-pointer rounded-xl bg-gradient-to-r from-amber-400 via-yellow-300 to-orange-400 px-6 py-3 text-xs font-black uppercase tracking-wider text-slate-950 shadow-lg hover:brightness-110 disabled:opacity-40"
+                              className="cursor-pointer rounded-xl bg-gradient-to-r from-amber-400 via-yellow-300 to-orange-400 px-6 py-3 text-xs font-black uppercase tracking-wider text-slate-950 shadow-lg hover:brightness-110 active:scale-95 disabled:opacity-40"
                             >
                               {view.phase === "steal" ? "⚡ STEAL!" : "Survey Says! →"}
                             </button>
                           </form>
                         ) : (
-                          <div className="py-2 text-center text-xs font-bold text-slate-300">
-                            {botThinking
-                              ? `🤖 ${view.team2Name} is submitting an answer...`
-                              : `Waiting for ${view.round.activePlayerUsername ?? "opponent"} to answer...`}
+                          <div className="flex items-center justify-center gap-2 py-2 text-center text-xs font-bold text-slate-300">
+                            <span className="h-2 w-2 animate-ping rounded-full bg-amber-400" />
+                            <span>
+                              {botThinking
+                                ? `🤖 ${view.team2Name} is answering...`
+                                : `Waiting for ${view.round.activePlayerUsername ?? "opponent"} to answer...`}
+                            </span>
                           </div>
                         )}
                       </div>
@@ -1208,17 +1384,17 @@ export function FeudArena() {
 
                     {/* PHASE: ROUND SUMMARY */}
                     {view.phase === "round_summary" && (
-                      <div className="flex flex-col items-center gap-3 text-center">
-                        <div className="text-sm font-black text-emerald-300">
+                      <div className="flex flex-col items-center gap-2.5 text-center">
+                        <div className="text-xs font-black text-emerald-300 sm:text-sm">
                           🏆{" "}
                           {view.round.roundWinnerTeam === "team1" ? view.team1Name : view.team2Name}{" "}
-                          banked +{view.round.roundPointsAwarded} points this round!
+                          banked +{view.round.roundPointsAwarded} points!
                         </div>
                         <button
                           type="button"
                           disabled={busy}
                           onClick={() => void sendAction({ type: "next_round" })}
-                          className="cursor-pointer rounded-2xl bg-gradient-to-r from-amber-400 to-emerald-400 px-8 py-3.5 text-sm font-black uppercase tracking-wider text-slate-950 shadow-lg hover:brightness-110"
+                          className="w-full max-w-sm cursor-pointer rounded-2xl bg-gradient-to-r from-amber-400 to-emerald-400 px-8 py-3.5 text-sm font-black uppercase tracking-wider text-slate-950 shadow-lg hover:brightness-110 active:scale-95"
                         >
                           {view.round.roundNumber >= 4
                             ? "Continue to Final / Fast Money →"
@@ -1231,16 +1407,16 @@ export function FeudArena() {
 
                 {/* GAME OVER GRAND TROPHY OVERLAY */}
                 {isGameOver && (
-                  <div className="mt-5 space-y-4 rounded-3xl border-2 border-amber-400 bg-gradient-to-b from-[#162559] to-[#09112b] p-6 text-center shadow-2xl">
+                  <div className="mt-4 space-y-4 rounded-3xl border-2 border-amber-400 bg-gradient-to-b from-[#162559] to-[#09112b] p-5 text-center shadow-2xl sm:p-6">
                     <div className="text-5xl">{view.winnerTeam === myTeam ? "🏆" : "🎬"}</div>
                     <h2
-                      className={`text-3xl font-black uppercase ${
+                      className={`text-2xl font-black uppercase sm:text-3xl ${
                         view.winnerTeam === myTeam ? "text-amber-300" : "text-rose-300"
                       }`}
                     >
                       {view.winnerTeam === myTeam ? "YOU'VE WON THE SHOW!" : "SHOW COMPLETE!"}
                     </h2>
-                    <div className="font-mono text-lg font-black text-white">
+                    <div className="font-mono text-base font-black text-white sm:text-lg">
                       {view.team1Name} {view.team1Score} — {view.team2Score} {view.team2Name}
                     </div>
                     {view.fastMoney && (
@@ -1256,7 +1432,7 @@ export function FeudArena() {
                           : `⚡ Fast Money Score: ${view.fastMoney.totalScore} / 200 Points`}
                       </div>
                     )}
-                    <div className="flex flex-wrap justify-center gap-3 pt-2">
+                    <div className="flex flex-col justify-center gap-2.5 pt-2 sm:flex-row">
                       <button
                         type="button"
                         onClick={() =>
@@ -1284,20 +1460,46 @@ export function FeudArena() {
                     </div>
                   </div>
                 )}
+
+                {/* Golden Marquee Studio Light Bulbs (Bottom Strip) */}
+                <div className="pointer-events-none mt-3 flex items-center justify-between px-1 opacity-75">
+                  {Array.from({ length: 14 }).map((_, i) => (
+                    <span
+                      key={`bulb-bot-${i + 1}`}
+                      className={`h-1.5 w-1.5 rounded-full sm:h-2 sm:w-2 ${
+                        i % 2 === 1
+                          ? "bg-amber-300 shadow-[0_0_8px_#fde047]"
+                          : "bg-sky-300/75 shadow-[0_0_6px_#38bdf8]"
+                      }`}
+                    />
+                  ))}
+                </div>
               </div>
             )}
 
-            {/* Live Studio Match Chat (great for team huddling during Steals!) */}
+            {/* Collapsible Mobile Studio Chat / Always-Open Desktop Team Huddle Chat */}
             {!liveFull && !activeMatch.isBotMatch && (
-              <MatchChat
-                game="feud"
-                matchId={activeMatch.id}
-                opponentUsername={
-                  activeMatch.myTeam === "team1" ? activeMatch.team2Name : activeMatch.team1Name
-                }
-                opponentOnline={true}
-                accent="amber"
-              />
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setMobileChatOpen((o) => !o)}
+                  className="flex w-full cursor-pointer items-center justify-between rounded-2xl border border-amber-400/35 bg-[#0c1533] px-4 py-2.5 text-xs font-black text-amber-200 sm:hidden"
+                >
+                  <span>💬 Team Chat &amp; Steal Huddle</span>
+                  <span>{mobileChatOpen ? "▲ Hide" : "▼ Open"}</span>
+                </button>
+                <div className={mobileChatOpen ? "block" : "hidden sm:block"}>
+                  <MatchChat
+                    game="feud"
+                    matchId={activeMatch.id}
+                    opponentUsername={
+                      activeMatch.myTeam === "team1" ? activeMatch.team2Name : activeMatch.team1Name
+                    }
+                    opponentOnline={true}
+                    accent="amber"
+                  />
+                </div>
+              </div>
             )}
           </div>
         )}
