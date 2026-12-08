@@ -13,6 +13,7 @@ import { usePwa } from "./PwaInstallPrompt";
 interface ArenaNavItem {
   readonly href: string;
   readonly slug:
+    | "feud"
     | "billiards"
     | "impostor"
     | "domino"
@@ -118,6 +119,16 @@ export function Navbar() {
   }, [arenasOpen, profileOpen]);
 
   const arenas: ArenaNavItem[] = [
+    {
+      href: "/feud",
+      slug: "feud",
+      label: t.common.feudShort,
+      sub: "1v1 • 5v5 • Fast Money",
+      pending: 0,
+      activePill:
+        "bg-gradient-to-r from-amber-500/25 to-blue-500/25 text-amber-200 ring-1 ring-amber-400/60 shadow-[0_0_18px_rgba(251,191,36,0.28)]",
+      badgeBg: "bg-amber-400 text-slate-950",
+    },
     {
       href: "/billiards",
       slug: "billiards",

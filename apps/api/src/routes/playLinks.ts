@@ -13,6 +13,8 @@ import {
   durakMatches,
   durakStats,
   eq,
+  feudMatches,
+  feudStats,
   jokerMatches,
   jokerStats,
   users,
@@ -23,6 +25,7 @@ import { resolveAuthenticatedUser } from "../security.js";
 import type { LiveBetHub } from "../ws.js";
 
 export type PlayLinkGame =
+  | "feud"
   | "billiards"
   | "domino"
   | "bura"
@@ -31,7 +34,16 @@ export type PlayLinkGame =
   | "durak"
   | "backgammon";
 
-const gameSchema = z.enum(["billiards", "domino", "bura", "chess", "joker", "durak", "backgammon"]);
+const gameSchema = z.enum([
+  "feud",
+  "billiards",
+  "domino",
+  "bura",
+  "chess",
+  "joker",
+  "durak",
+  "backgammon",
+]);
 const uuidSchema = z.string().uuid();
 
 function resolveBilliardsVariant(
@@ -58,7 +70,7 @@ function formatBilliardsMeta(variant: string): string {
 
 const createLinkSchema = z.object({
   game: gameSchema,
-  wager: z.number().int().min(100).max(1_000_000).default(5_000),
+  wager: z.number().int().min(0).max(1_000_000).default(5_000),
   variant: z.string().max(24).optional(),
   targetScore: z.number().int().optional(),
   teamMode: z.enum(["solo", "pairs"]).optional(),
@@ -100,10 +112,30 @@ export function registerPlayLinkRoutes(
       return reply.code(400).send({ error: "Invalid play link options" });
     }
 
-    const { game, wager, variant, targetScore, teamMode } = parsed.data;
+    const { game, wager: rawWager, variant, targetScore, teamMode } = parsed.data;
+    const wager = game === "feud" ? rawWager : Math.max(100, rawWager);
     let matchId: string;
 
-    if (game === "billiards") {
+    if (game === "feud") {
+      await db.insert(feudStats).values({ userId: user.id }).onConflictDoNothing();
+      const [created] = await db
+        .insert(feudMatches)
+        .values({
+          hostUserId: user.id,
+          p2UserId: null,
+          isBotMatch: false,
+          status: "lobby",
+          mode: variant === "tv_300" ? "tv_300" : "classic_4",
+          team1Name: "Team Blue",
+          team2Name: "Team Gold",
+          team1UserIds: [user.id],
+          team2UserIds: [],
+          wager,
+          proposedByUserId: user.id,
+        })
+        .returning({ id: feudMatches.id });
+      matchId = created!.id;
+    } else if (game === "billiards") {
       await db.insert(billiardsStats).values({ userId: user.id }).onConflictDoNothing();
       const [created] = await db
         .insert(billiardsMatches)
@@ -251,7 +283,35 @@ export function registerPlayLinkRoutes(
 
     let info: PlayLinkInfo | null = null;
 
-    if (game === "billiards") {
+    if (game === "feud") {
+      const [m] = await db.select().from(feudMatches).where(eq(feudMatches.id, matchId)).limit(1);
+      if (m && !m.isBotMatch) {
+        const host = await loadHost(m.hostUserId);
+        const t1 = m.team1UserIds ?? [m.hostUserId];
+        const t2 = m.team2UserIds ?? [];
+        const allIds = new Set([...t1, ...t2]);
+        const isHost = viewer?.id === m.hostUserId;
+        const alreadyJoined = Boolean(viewer && allIds.has(viewer.id));
+        const openSeats =
+          m.status === "lobby" || m.status === "negotiating" ? Math.max(0, 10 - allIds.size) : 0;
+        info = {
+          game,
+          matchId,
+          status: m.status,
+          hostUsername: host.username,
+          hostOnline: host.online,
+          wager: m.wager,
+          openSeats,
+          maxPlayers: 10,
+          canJoin: openSeats > 0 && !alreadyJoined,
+          alreadyJoined,
+          isHost,
+          roomPath: `/feud?match=${matchId}`,
+          sharePath: `/join/feud/${matchId}`,
+          meta: `${m.mode === "tv_300" ? "300-Pt TV Show" : "4-Round + Fast Money"} • 2–10P`,
+        };
+      }
+    } else if (game === "billiards") {
       const [m] = await db
         .select()
         .from(billiardsMatches)
@@ -463,6 +523,44 @@ export function registerPlayLinkRoutes(
     const matchId = idParsed.data;
 
     const result = await db.transaction(async (tx) => {
+      if (game === "feud") {
+        const [m] = await tx
+          .select()
+          .from(feudMatches)
+          .where(eq(feudMatches.id, matchId))
+          .for("update");
+        if (!m || m.isBotMatch) return { error: "Play link not found", status: 404 as const };
+        const t1 = [...(m.team1UserIds?.length ? m.team1UserIds : [m.hostUserId])];
+        const t2 = [...(m.team2UserIds ?? [])];
+        const seated = Array.from(new Set([...t1, ...t2]));
+        if (seated.includes(user.id)) {
+          return { ok: true, notifyUserIds: [] as string[] };
+        }
+        if (m.status !== "lobby" && m.status !== "negotiating") {
+          return { error: "This Family Feud show has already started", status: 409 as const };
+        }
+        if (seated.length >= 10) {
+          return { error: "All 10 studio seats (5v5) are full", status: 409 as const };
+        }
+        if (t2.length <= t1.length && t2.length < 5) {
+          t2.push(user.id);
+        } else {
+          t1.push(user.id);
+        }
+        await tx.insert(feudStats).values({ userId: user.id }).onConflictDoNothing();
+        await tx
+          .update(feudMatches)
+          .set({
+            team1UserIds: t1,
+            team2UserIds: t2,
+            p2UserId: t2[0] ?? m.p2UserId,
+            status: "negotiating",
+            updatedAt: new Date(),
+          })
+          .where(eq(feudMatches.id, matchId));
+        return { ok: true, notifyUserIds: seated };
+      }
+
       if (game === "billiards") {
         const [m] = await tx
           .select()

@@ -8,6 +8,7 @@ import { useCasino } from "./CasinoProvider";
 import { GameIcon } from "./GameIcon";
 
 export type NavPvpSlug =
+  | "feud"
   | "billiards"
   | "impostor"
   | "domino"
@@ -35,6 +36,14 @@ interface PvpNavMeta {
 }
 
 const PVP_ITEMS: readonly PvpNavMeta[] = [
+  {
+    slug: "feud",
+    href: "/feud",
+    badge: "TV Show • 2–10P",
+    accentBorder: "border-amber-400/55",
+    activeClass:
+      "border-amber-400/75 bg-gradient-to-r from-amber-500/25 to-blue-500/25 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.28)]",
+  },
   {
     slug: "billiards",
     href: "/billiards",
@@ -118,6 +127,7 @@ export function GameNavigatorBar({ mode, currentSlug, categoryLabel }: GameNavig
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const pendingBySlug: Record<NavPvpSlug, number> = {
+    feud: 0,
     billiards: 0,
     impostor: 0,
     domino: pendingDominoCount,
@@ -131,6 +141,8 @@ export function GameNavigatorBar({ mode, currentSlug, categoryLabel }: GameNavig
   const pvpLabel = useCallback(
     (slug: NavPvpSlug): string => {
       switch (slug) {
+        case "feud":
+          return t.common.feudShort;
         case "billiards":
           return t.common.billiardsShort;
         case "impostor":

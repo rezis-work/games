@@ -2130,4 +2130,103 @@ describe("@casino/api integration (PostgreSQL + Fastify)", () => {
     expect(joinedMatch.json().match.variant).toBe("snooker");
     expect(joinedMatch.json().match.mySeat).toBe("p2");
   });
+
+  it("runs Family Feud TV Studio: Solo vs AI Bot, Instant Play Link 2–10P team join, buzz/answer, forfeit & ELO leaderboard", async () => {
+    const u1 = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    const u2 = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    expect(u1.statusCode).toBe(201);
+    expect(u2.statusCode).toBe(201);
+    const auth1 = { authorization: `Bearer ${u1.json().token}` };
+    const auth2 = { authorization: `Bearer ${u2.json().token}` };
+
+    // 1. Instant $0 Solo vs AI Bot show
+    const botRes = await app.inject({
+      method: "POST",
+      url: "/api/feud/matches/bot",
+      headers: auth1,
+      payload: { botProfile: "professional", mode: "classic_4", team1Name: "The Smiths" },
+    });
+    expect(botRes.statusCode).toBe(201);
+    const botMatch = botRes.json().match;
+    expect(botMatch.status).toBe("playing");
+    expect(botMatch.isBotMatch).toBe(true);
+    expect(botMatch.view.phase).toBe("face_off_buzz");
+    // Unrevealed answers must NEVER leak to client!
+    expect(botMatch.view.round.slots.every((s: { label: string | null }) => s.label === null)).toBe(
+      true,
+    );
+
+    // Human buzzes in first
+    const buzzRes = await app.inject({
+      method: "POST",
+      url: `/api/feud/matches/${botMatch.id}/action`,
+      headers: auth1,
+      payload: { type: "buzz" },
+    });
+    expect(buzzRes.statusCode).toBe(200);
+    expect(buzzRes.json().match.view.phase).toBe("face_off_answer");
+
+    // 2. Instant Play Link for 2–10P Family Feud show -> Player 2 joins with 1 click!
+    const linkRes = await app.inject({
+      method: "POST",
+      url: "/api/play-links",
+      headers: auth1,
+      payload: { game: "feud", variant: "classic_4", wager: 2500 },
+    });
+    expect(linkRes.statusCode).toBe(201);
+    const linkId = linkRes.json().matchId as string;
+    expect(linkRes.json().sharePath).toBe(`/join/feud/${linkId}`);
+
+    const joinRes = await app.inject({
+      method: "POST",
+      url: `/api/play-links/feud/${linkId}/join`,
+      headers: auth2,
+    });
+    expect(joinRes.statusCode).toBe(200);
+
+    // Both teams ready/start -> atomic $25 escrow ($50 pot) & live Round 1 Face-Off!
+    const st1 = await app.inject({
+      method: "POST",
+      url: `/api/feud/matches/${linkId}/start`,
+      headers: auth1,
+    });
+    expect(st1.statusCode).toBe(200);
+    const st2 = await app.inject({
+      method: "POST",
+      url: `/api/feud/matches/${linkId}/start`,
+      headers: auth2,
+    });
+    expect(st2.statusCode).toBe(200);
+    expect(st2.json().match.status).toBe("playing");
+    expect(st2.json().match.view.phase).toBe("face_off_buzz");
+
+    // Live Match Chat works inside Family Feud rooms
+    const chatRes = await app.inject({
+      method: "POST",
+      url: `/api/matches/feud/${linkId}/chat`,
+      headers: auth2,
+      payload: { body: "Good luck on the buzzer!" },
+    });
+    expect(chatRes.statusCode).toBe(201);
+
+    // Team 2 forfeits -> Team 1 wins full $50 pot (+$25 net profit) & ELO leaderboard updates!
+    const forfeitRes = await app.inject({
+      method: "POST",
+      url: `/api/feud/matches/${linkId}/forfeit`,
+      headers: auth2,
+    });
+    expect(forfeitRes.statusCode).toBe(200);
+    expect(forfeitRes.json().match.status).toBe("game_over");
+    expect(forfeitRes.json().match.winnerTeam).toBe("team1");
+
+    const lbRes = await app.inject({ method: "GET", url: "/api/feud/leaderboard" });
+    expect(lbRes.statusCode).toBe(200);
+    const p1Lb = lbRes
+      .json()
+      .leaderboard.find((r: { userId: string }) => r.userId === u1.json().user.id);
+    expect(p1Lb).toBeDefined();
+    expect(p1Lb.wins).toBe(1);
+    expect(p1Lb.elo).toBeGreaterThan(1200);
+    expect(p1Lb.netProfit).toBe(2500);
+  });
 });

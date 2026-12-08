@@ -523,7 +523,12 @@ export function registerDurakRoutes(
       .from(durakStats)
       .innerJoin(users, eq(durakStats.userId, users.id))
       .where(sql`(${durakStats.wins} + ${durakStats.losses} + ${durakStats.draws}) > 0`)
-      .orderBy(desc(durakStats.elo), desc(durakStats.wins), desc(durakStats.netProfit))
+      .orderBy(
+        desc(durakStats.elo),
+        desc(durakStats.wins),
+        desc(durakStats.netProfit),
+        desc(durakStats.updatedAt),
+      )
       .limit(50);
 
     return reply.send({

@@ -937,6 +937,67 @@ export function GameIcon({ slug, className = "h-12 w-12" }: GameIconProps) {
         </svg>
       );
 
+    case "feud":
+      return (
+        <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>
+          <rect
+            x="6"
+            y="6"
+            width="52"
+            height="52"
+            rx="14"
+            fill="#0b1638"
+            stroke="#fbbf24"
+            strokeWidth="2.4"
+          />
+          <rect
+            x="11"
+            y="12"
+            width="42"
+            height="27"
+            rx="7"
+            fill="#172b6b"
+            stroke="#f59e0b"
+            strokeWidth="2"
+          />
+          <rect x="15" y="16" width="16" height="5" rx="2" fill="#38bdf8" />
+          <rect x="33" y="16" width="16" height="5" rx="2" fill="#fbbf24" />
+          <rect
+            x="15"
+            y="23"
+            width="16"
+            height="5"
+            rx="2"
+            fill="#1e3a8a"
+            stroke="#60a5fa"
+            strokeWidth="1"
+          />
+          <rect
+            x="33"
+            y="23"
+            width="16"
+            height="5"
+            rx="2"
+            fill="#1e3a8a"
+            stroke="#60a5fa"
+            strokeWidth="1"
+          />
+          <rect x="15" y="30" width="16" height="5" rx="2" fill="#38bdf8" />
+          <rect
+            x="33"
+            y="30"
+            width="16"
+            height="5"
+            rx="2"
+            fill="#1e3a8a"
+            stroke="#60a5fa"
+            strokeWidth="1"
+          />
+          <circle cx="32" cy="48" r="7" fill="#ef4444" stroke="#fde047" strokeWidth="2.2" />
+          <circle cx="30" cy="46" r="2.2" fill="#fecaca" />
+        </svg>
+      );
+
     case "billiards":
       return (
         <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>

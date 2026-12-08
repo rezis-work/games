@@ -6,7 +6,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useCasino } from "./CasinoProvider";
 
 interface MatchChatProps {
-  readonly game: "backgammon" | "billiards" | "bura" | "chess" | "domino" | "durak" | "joker";
+  readonly game:
+    | "backgammon"
+    | "billiards"
+    | "bura"
+    | "chess"
+    | "domino"
+    | "durak"
+    | "feud"
+    | "joker";
   readonly matchId: string;
   readonly opponentUsername: string;
   readonly opponentOnline: boolean;

@@ -38,6 +38,13 @@ import type {
   DurakVariant,
 } from "@casino/game-durak/logic";
 import type {
+  FeudAction,
+  FeudBotProfile,
+  FeudMode,
+  FeudPublicState,
+  FeudTeam,
+} from "@casino/game-family-feud/logic";
+import type {
   BeanColorId,
   BeanHatId,
   ImpostorSettings,
@@ -654,11 +661,11 @@ export interface MatchChatMessage {
 
 export const matchChatApi = {
   list: (
-    game: "backgammon" | "billiards" | "bura" | "chess" | "domino" | "durak" | "joker",
+    game: "backgammon" | "billiards" | "bura" | "chess" | "domino" | "durak" | "feud" | "joker",
     matchId: string,
   ) => apiFetch<{ messages: MatchChatMessage[] }>(`/api/matches/${game}/${matchId}/chat`),
   send: (
-    game: "backgammon" | "billiards" | "bura" | "chess" | "domino" | "durak" | "joker",
+    game: "backgammon" | "billiards" | "bura" | "chess" | "domino" | "durak" | "feud" | "joker",
     matchId: string,
     body: string,
   ) =>
@@ -1168,6 +1175,7 @@ export const dominoApi = {
 };
 
 export type PlayLinkGame =
+  | "feud"
   | "billiards"
   | "domino"
   | "bura"
@@ -1771,4 +1779,122 @@ export const billiardsApi = {
     }),
   leaderboard: () =>
     apiFetch<{ leaderboard: BilliardsLeaderboardEntry[] }>("/api/billiards/leaderboard"),
+};
+
+export interface FeudMemberView {
+  readonly userId: string;
+  readonly username: string;
+  readonly elo: number;
+  readonly online: boolean;
+  readonly isBot: boolean;
+}
+
+export interface FeudMatchView {
+  readonly id: string;
+  readonly hostUserId: string;
+  readonly status: "lobby" | "negotiating" | "playing" | "game_over" | "finished" | "declined";
+  readonly mode: FeudMode;
+  readonly isBotMatch: boolean;
+  readonly botProfile: FeudBotProfile | null;
+  readonly wager: MinorUnits;
+  readonly team1Name: string;
+  readonly team2Name: string;
+  readonly team1Members: readonly FeudMemberView[];
+  readonly team2Members: readonly FeudMemberView[];
+  readonly p1Ready: boolean;
+  readonly p2Ready: boolean;
+  readonly team1SeriesScore: number;
+  readonly team2SeriesScore: number;
+  readonly gamesPlayed: number;
+  readonly myTeam: FeudTeam | null;
+  readonly isHost: boolean;
+  readonly view: FeudPublicState | null;
+  readonly winnerTeam: FeudTeam | null;
+  readonly winnerUserId: string | null;
+  readonly winReason: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly finishedAt: string | null;
+}
+
+export interface FeudLeaderboardEntry {
+  readonly rank: number;
+  readonly userId: string;
+  readonly username: string;
+  readonly elo: number;
+  readonly wins: number;
+  readonly losses: number;
+  readonly gamesPlayed: number;
+  readonly fastMoneyWins: number;
+  readonly totalPoints: number;
+  readonly winRate: number;
+  readonly winStreak: number;
+  readonly bestStreak: number;
+  readonly netProfit: MinorUnits;
+  readonly online: boolean;
+}
+
+export const feudApi = {
+  listMatches: () => apiFetch<{ matches: FeudMatchView[] }>("/api/feud/matches"),
+  getMatch: (id: string) => apiFetch<{ match: FeudMatchView }>(`/api/feud/matches/${id}`),
+  createBotMatch: (
+    botProfile: FeudBotProfile | "random" = "random",
+    mode: FeudMode = "classic_4",
+    team1Name?: string,
+    team2Name?: string,
+  ) =>
+    apiFetch<{ match: FeudMatchView }>("/api/feud/matches/bot", {
+      method: "POST",
+      body: JSON.stringify({ botProfile, mode, team1Name, team2Name }),
+    }),
+  createRoom: (payload: {
+    friendUserId?: string;
+    wager?: MinorUnits;
+    mode?: FeudMode;
+    team1Name?: string;
+    team2Name?: string;
+  }) =>
+    apiFetch<{ match: FeudMatchView }>("/api/feud/matches", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  switchTeam: (id: string, team: FeudTeam) =>
+    apiFetch<{ match: FeudMatchView }>(`/api/feud/matches/${id}/switch-team`, {
+      method: "POST",
+      body: JSON.stringify({ team }),
+    }),
+  setConfig: (
+    id: string,
+    payload: { wager?: MinorUnits; mode?: FeudMode; team1Name?: string; team2Name?: string },
+  ) =>
+    apiFetch<{ match: FeudMatchView }>(`/api/feud/matches/${id}/config`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  start: (id: string) =>
+    apiFetch<{ match: FeudMatchView }>(`/api/feud/matches/${id}/start`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  action: (id: string, action: FeudAction) =>
+    apiFetch<{ match: FeudMatchView }>(`/api/feud/matches/${id}/action`, {
+      method: "POST",
+      body: JSON.stringify(action),
+    }),
+  botTurn: (id: string) =>
+    apiFetch<{ match: FeudMatchView }>(`/api/feud/matches/${id}/bot-turn`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  forfeit: (id: string) =>
+    apiFetch<{ match: FeudMatchView }>(`/api/feud/matches/${id}/forfeit`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  rematch: (id: string) =>
+    apiFetch<{ match: FeudMatchView }>(`/api/feud/matches/${id}/rematch`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  leaderboard: () => apiFetch<{ leaderboard: FeudLeaderboardEntry[] }>("/api/feud/leaderboard"),
 };

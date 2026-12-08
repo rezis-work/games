@@ -10,6 +10,7 @@ import {
   type ChessMatchView,
   type DominoMatchView,
   type DurakMatchView,
+  type FeudMatchView,
   type JokerMatchView,
   type MatchChatMessage,
   type PlayLinkGame,
@@ -61,6 +62,7 @@ export type RealtimeEvent =
   | { readonly type: "domino:update"; readonly match: DominoMatchView }
   | { readonly type: "durak:invite"; readonly match: DurakMatchView }
   | { readonly type: "durak:update"; readonly match: DurakMatchView }
+  | { readonly type: "feud:update"; readonly match: FeudMatchView }
   | { readonly type: "joker:invite"; readonly match: JokerMatchView }
   | { readonly type: "joker:update"; readonly match: JokerMatchView }
   | {

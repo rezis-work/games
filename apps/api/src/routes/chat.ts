@@ -9,6 +9,7 @@ import {
   dominoMatches,
   durakMatches,
   eq,
+  feudMatches,
   jokerMatches,
   matchMessages,
   users,
@@ -25,6 +26,7 @@ const gameParamSchema = z.enum([
   "chess",
   "domino",
   "durak",
+  "feud",
   "joker",
 ]);
 const uuidSchema = z.string().uuid();
@@ -38,9 +40,28 @@ const sendChatSchema = z.object({
 
 async function resolveMatchParticipants(
   db: CasinoDatabase,
-  gameSlug: "backgammon" | "billiards" | "bura" | "chess" | "domino" | "durak" | "joker",
+  gameSlug: "backgammon" | "billiards" | "bura" | "chess" | "domino" | "durak" | "feud" | "joker",
   matchId: string,
 ): Promise<string[] | null> {
+  if (gameSlug === "feud") {
+    const [row] = await db
+      .select({
+        host: feudMatches.hostUserId,
+        p2: feudMatches.p2UserId,
+        t1: feudMatches.team1UserIds,
+        t2: feudMatches.team2UserIds,
+      })
+      .from(feudMatches)
+      .where(eq(feudMatches.id, matchId))
+      .limit(1);
+    if (!row) return null;
+    const ids = new Set<string>([row.host]);
+    if (row.p2) ids.add(row.p2);
+    for (const u of row.t1 ?? []) ids.add(u);
+    for (const u of row.t2 ?? []) ids.add(u);
+    return Array.from(ids);
+  }
+
   if (gameSlug === "billiards") {
     const [row] = await db
       .select({ p1: billiardsMatches.p1UserId, p2: billiardsMatches.p2UserId })
