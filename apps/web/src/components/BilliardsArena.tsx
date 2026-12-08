@@ -24,6 +24,7 @@ import { useCasino } from "./CasinoProvider";
 import { GameIcon } from "./GameIcon";
 import { GameNavigatorBar } from "./GameNavigatorBar";
 import { MatchChat } from "./MatchChat";
+import { QuickPlayLinkCard, WaitingShareLinkBar } from "./QuickPlayLinkCard";
 import { FullscreenButton, useFullscreenMode } from "./useFullscreenMode";
 
 const BilliardsCanvas = dynamic(() => import("./BilliardsCanvas").then((m) => m.BilliardsCanvas), {
@@ -304,7 +305,7 @@ export function BilliardsArena() {
       .catch(() => {});
   }, [urlMatchId, user, activeMatch?.id]);
 
-  // Live WebSocket updates for PvP friend matches!
+  // Live WebSocket updates for PvP friend matches & instant Play Link joins!
   useEffect(() => {
     return subscribeRealtime((ev) => {
       if (ev.type === "billiards:update") {
@@ -319,16 +320,47 @@ export function BilliardsArena() {
         if (ev.match.status === "game_over" || ev.match.status === "playing") {
           void refreshUser();
         }
+      } else if (ev.type === "playlink:joined" && ev.game === "billiards") {
+        void billiardsApi
+          .getMatch(ev.matchId)
+          .then((res) => {
+            setMatches((prev) => {
+              const idx = prev.findIndex((m) => m.id === res.match.id);
+              if (idx === -1) return [res.match, ...prev];
+              const copy = [...prev];
+              copy[idx] = res.match;
+              return copy;
+            });
+            setActiveMatch((cur) => (cur?.id === res.match.id ? res.match : cur));
+          })
+          .catch(() => {});
       }
     });
   }, [subscribeRealtime, refreshUser]);
 
-  // Live AI Bot turn sequencer: waits for current shot animation to complete, pauses briefly, then animates Bot's shot!
+  // Live AI Bot turn sequencer & waiting-room fallback polling
   const activeMatchId = activeMatch?.id ?? null;
   const activeIsBot = activeMatch?.isBotMatch ?? false;
   const activeStatus = activeMatch?.status ?? null;
   const activeTurn = activeMatch?.state?.turn ?? null;
   const activePhase = activeMatch?.state?.phase ?? null;
+
+  useEffect(() => {
+    if (
+      !activeMatchId ||
+      activeIsBot ||
+      (activeStatus !== "pending_invite" && activeStatus !== "negotiating")
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void billiardsApi
+        .getMatch(activeMatchId)
+        .then((res) => setActiveMatch(res.match))
+        .catch(() => {});
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [activeMatchId, activeIsBot, activeStatus]);
 
   useEffect(() => {
     if (botTimerRef.current) {
@@ -1030,8 +1062,15 @@ export function BilliardsArena() {
                 </button>
               </div>
             ) : (
-              <div className="text-center text-xs font-bold text-slate-400">
-                Waiting for {activeMatch.p2.username} to accept your challenge...
+              <div className="space-y-3 text-center">
+                <div className="text-xs font-bold text-slate-400">
+                  {activeMatch.p2.userId === "open-seat"
+                    ? "Open table ready! Share the instant play link below so anyone can join with 1 click:"
+                    : `Waiting for ${activeMatch.p2.username} to accept your challenge...`}
+                </div>
+                {activeMatch.p2.userId === "open-seat" && (
+                  <WaitingShareLinkBar game="billiards" matchId={activeMatch.id} />
+                )}
               </div>
             )}
           </div>
@@ -1557,7 +1596,23 @@ export function BilliardsArena() {
             </div>
           </div>
 
-          {/* 3. Challenge Friends (1v1 PvP Stakes) + Active Matches */}
+          {/* 3. Instant 1-Click Shareable Play Link (No Friend Required!) */}
+          <QuickPlayLinkCard
+            fixedGame="billiards"
+            variant={selectedVariant}
+            wager={challengeWager}
+            compact
+            onCreated={(created) => {
+              void billiardsApi
+                .getMatch(created.matchId)
+                .then((r) => {
+                  setMatches((prev) => [r.match, ...prev.filter((x) => x.id !== r.match.id)]);
+                })
+                .catch(() => {});
+            }}
+          />
+
+          {/* 4. Challenge Friends (1v1 PvP Stakes) + Active Matches */}
           {user && (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               <div className="space-y-3 rounded-2xl border border-white/10 bg-[#0b1426] p-5">

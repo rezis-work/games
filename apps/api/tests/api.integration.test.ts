@@ -2086,5 +2086,48 @@ describe("@casino/api integration (PostgreSQL + Fastify)", () => {
     expect(p1Entry.wins).toBe(1);
     expect(p1Entry.netProfit).toBe(5000);
     expect(p1Entry.elo).toBeGreaterThan(1200);
+
+    // 3. Instant Play Link for Billiards (Snooker) — stranger joins with 1 click, no friendship required!
+    const guest3 = await app.inject({ method: "POST", url: "/api/auth/guest" });
+    expect(guest3.statusCode).toBe(201);
+    const auth3 = { authorization: `Bearer ${guest3.json().token}` };
+
+    const linkCreate = await app.inject({
+      method: "POST",
+      url: "/api/play-links",
+      headers: auth1,
+      payload: { game: "billiards", variant: "snooker", wager: 2500 },
+    });
+    expect(linkCreate.statusCode).toBe(201);
+    const linkData = linkCreate.json();
+    expect(linkData.game).toBe("billiards");
+    expect(linkData.sharePath).toBe(`/join/billiards/${linkData.matchId}`);
+    expect(linkData.roomPath).toBe(`/billiards?match=${linkData.matchId}`);
+
+    const linkPreview = await app.inject({
+      method: "GET",
+      url: `/api/play-links/billiards/${linkData.matchId}`,
+    });
+    expect(linkPreview.statusCode).toBe(200);
+    expect(linkPreview.json().link.canJoin).toBe(true);
+    expect(linkPreview.json().link.meta).toBe("WPBSA 15-Red Snooker");
+
+    const linkJoin = await app.inject({
+      method: "POST",
+      url: `/api/play-links/billiards/${linkData.matchId}/join`,
+      headers: auth3,
+    });
+    expect(linkJoin.statusCode).toBe(200);
+    expect(linkJoin.json().ok).toBe(true);
+
+    const joinedMatch = await app.inject({
+      method: "GET",
+      url: `/api/billiards/matches/${linkData.matchId}`,
+      headers: auth3,
+    });
+    expect(joinedMatch.statusCode).toBe(200);
+    expect(joinedMatch.json().match.status).toBe("negotiating");
+    expect(joinedMatch.json().match.variant).toBe("snooker");
+    expect(joinedMatch.json().match.mySeat).toBe("p2");
   });
 });

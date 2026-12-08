@@ -2,6 +2,8 @@ import {
   type CasinoDatabase,
   backgammonMatches,
   backgammonStats,
+  billiardsMatches,
+  billiardsStats,
   buraMatches,
   buraStats,
   chessMatches,
@@ -20,10 +22,39 @@ import { z } from "zod";
 import { resolveAuthenticatedUser } from "../security.js";
 import type { LiveBetHub } from "../ws.js";
 
-export type PlayLinkGame = "domino" | "bura" | "chess" | "joker" | "durak" | "backgammon";
+export type PlayLinkGame =
+  | "billiards"
+  | "domino"
+  | "bura"
+  | "chess"
+  | "joker"
+  | "durak"
+  | "backgammon";
 
-const gameSchema = z.enum(["domino", "bura", "chess", "joker", "durak", "backgammon"]);
+const gameSchema = z.enum(["billiards", "domino", "bura", "chess", "joker", "durak", "backgammon"]);
 const uuidSchema = z.string().uuid();
+
+function resolveBilliardsVariant(
+  variant?: string,
+): "eight_ball" | "nine_ball" | "pyramid" | "snooker" {
+  if (variant === "nine_ball" || variant === "pyramid" || variant === "snooker") {
+    return variant;
+  }
+  return "eight_ball";
+}
+
+function formatBilliardsMeta(variant: string): string {
+  switch (variant) {
+    case "nine_ball":
+      return "9-Ball Rotation Pool";
+    case "pyramid":
+      return "Russian Free Pyramid";
+    case "snooker":
+      return "WPBSA 15-Red Snooker";
+    default:
+      return "8-Ball Pool";
+  }
+}
 
 const createLinkSchema = z.object({
   game: gameSchema,
@@ -72,7 +103,22 @@ export function registerPlayLinkRoutes(
     const { game, wager, variant, targetScore, teamMode } = parsed.data;
     let matchId: string;
 
-    if (game === "domino") {
+    if (game === "billiards") {
+      await db.insert(billiardsStats).values({ userId: user.id }).onConflictDoNothing();
+      const [created] = await db
+        .insert(billiardsMatches)
+        .values({
+          p1UserId: user.id,
+          p2UserId: null,
+          isBotMatch: false,
+          status: "pending_invite",
+          variant: resolveBilliardsVariant(variant),
+          wager,
+          proposedByUserId: user.id,
+        })
+        .returning({ id: billiardsMatches.id });
+      matchId = created!.id;
+    } else if (game === "domino") {
       await db.insert(dominoStats).values({ userId: user.id }).onConflictDoNothing();
       const [created] = await db
         .insert(dominoMatches)
@@ -205,7 +251,35 @@ export function registerPlayLinkRoutes(
 
     let info: PlayLinkInfo | null = null;
 
-    if (game === "domino") {
+    if (game === "billiards") {
+      const [m] = await db
+        .select()
+        .from(billiardsMatches)
+        .where(eq(billiardsMatches.id, matchId))
+        .limit(1);
+      if (m && !m.isBotMatch) {
+        const host = await loadHost(m.p1UserId);
+        const isHost = viewer?.id === m.p1UserId;
+        const alreadyJoined = isHost || viewer?.id === m.p2UserId;
+        const openSeats = m.p2UserId === null && m.status === "pending_invite" ? 1 : 0;
+        info = {
+          game,
+          matchId,
+          status: m.status,
+          hostUsername: host.username,
+          hostOnline: host.online,
+          wager: m.wager,
+          openSeats,
+          maxPlayers: 2,
+          canJoin: openSeats > 0 && !isHost,
+          alreadyJoined,
+          isHost,
+          roomPath: `/billiards?match=${matchId}`,
+          sharePath: `/join/billiards/${matchId}`,
+          meta: formatBilliardsMeta(m.variant),
+        };
+      }
+    } else if (game === "domino") {
       const [m] = await db
         .select()
         .from(dominoMatches)
@@ -389,6 +463,27 @@ export function registerPlayLinkRoutes(
     const matchId = idParsed.data;
 
     const result = await db.transaction(async (tx) => {
+      if (game === "billiards") {
+        const [m] = await tx
+          .select()
+          .from(billiardsMatches)
+          .where(eq(billiardsMatches.id, matchId))
+          .for("update");
+        if (!m || m.isBotMatch) return { error: "Play link not found", status: 404 as const };
+        if (m.p1UserId === user.id || m.p2UserId === user.id) {
+          return { ok: true, notifyUserIds: [] as string[] };
+        }
+        if (m.p2UserId !== null || m.status !== "pending_invite") {
+          return { error: "This match room is already full", status: 409 as const };
+        }
+        await tx.insert(billiardsStats).values({ userId: user.id }).onConflictDoNothing();
+        await tx
+          .update(billiardsMatches)
+          .set({ p2UserId: user.id, status: "negotiating", updatedAt: new Date() })
+          .where(eq(billiardsMatches.id, matchId));
+        return { ok: true, notifyUserIds: [m.p1UserId] };
+      }
+
       if (game === "domino") {
         const [m] = await tx
           .select()

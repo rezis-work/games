@@ -9,6 +9,7 @@ import { useCasino } from "./CasinoProvider";
 import { GameIcon } from "./GameIcon";
 
 const ALL_LINK_GAMES: readonly PlayLinkGame[] = [
+  "billiards",
   "domino",
   "bura",
   "chess",
@@ -54,6 +55,8 @@ export function QuickPlayLinkCard({
 
   const gameLabel = (g: PlayLinkGame): string => {
     switch (g) {
+      case "billiards":
+        return t.common.billiardsShort;
       case "domino":
         return t.common.dominoShort;
       case "bura":
@@ -176,7 +179,7 @@ export function QuickPlayLinkCard({
             <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
               {t.playLink.pickGame}
             </div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
               {ALL_LINK_GAMES.map((g) => {
                 const isSel = selectedGame === g;
                 return (

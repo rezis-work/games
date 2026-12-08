@@ -1167,7 +1167,14 @@ export const dominoApi = {
   leaderboard: () => apiFetch<{ leaderboard: DominoLeaderboardEntry[] }>("/api/domino/leaderboard"),
 };
 
-export type PlayLinkGame = "domino" | "bura" | "chess" | "joker" | "durak" | "backgammon";
+export type PlayLinkGame =
+  | "billiards"
+  | "domino"
+  | "bura"
+  | "chess"
+  | "joker"
+  | "durak"
+  | "backgammon";
 
 export interface PlayLinkInfo {
   readonly game: PlayLinkGame;

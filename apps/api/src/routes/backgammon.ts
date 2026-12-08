@@ -1321,6 +1321,7 @@ export function registerBackgammonRoutes(
         desc(backgammonStats.elo),
         desc(backgammonStats.wins),
         desc(backgammonStats.netProfit),
+        desc(backgammonStats.updatedAt),
       )
       .limit(50);
 
