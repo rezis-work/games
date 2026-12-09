@@ -360,14 +360,14 @@ export function SportsAiPredictionModal({
     isKa && ka?.riskWarnings.length ? ka.riskWarnings : (analysis?.riskWarnings ?? []);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5">
+    <div className="fixed inset-0 z-50 flex items-center justify-center px-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] sm:p-5">
       <button
         type="button"
         aria-label={isKa ? "დახურვა" : "Close AI prediction dossier"}
         onClick={onClose}
         className="fixed inset-0 bg-black/80 backdrop-blur-md"
       />
-      <div className="relative z-10 flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-violet-400/30 bg-[#070d1a] shadow-[0_24px_80px_rgba(0,0,0,0.75)]">
+      <div className="relative z-10 flex max-h-[calc(92dvh-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-violet-400/30 bg-[#070d1a] shadow-[0_24px_80px_rgba(0,0,0,0.75)]">
         {/* Top Ambient Glow */}
         <div className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-violet-600/20 via-cyan-500/10 to-transparent" />
 

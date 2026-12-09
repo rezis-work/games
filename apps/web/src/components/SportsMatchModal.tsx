@@ -409,7 +409,7 @@ export function SportsMatchModal({
     <dialog
       open
       aria-label={`${event.homeShortName} vs ${event.awayShortName} Match Center`}
-      className="fixed inset-0 z-[70] m-0 flex h-screen w-screen max-h-none max-w-none items-center justify-center border-0 bg-transparent p-2 text-inherit sm:p-4"
+      className="fixed inset-0 z-[70] m-0 flex h-[100dvh] w-screen max-h-none max-w-none items-center justify-center border-0 bg-transparent px-2 pt-[max(0.5rem,env(safe-area-inset-top,0px))] pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] text-inherit sm:p-4"
     >
       <button
         type="button"

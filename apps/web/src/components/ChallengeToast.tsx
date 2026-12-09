@@ -225,7 +225,7 @@ export function ChallengeToast() {
   };
 
   return (
-    <div className="fixed bottom-20 right-4 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3 sm:bottom-5 sm:right-5">
+    <div className="fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3 sm:bottom-5 sm:right-5">
       {incomingDominoInvite && (
         <div className="rounded-2xl border border-emerald-400/60 bg-[#091c17]/95 p-4 shadow-2xl shadow-emerald-500/25 backdrop-blur-md">
           <div className="flex items-start gap-3">

@@ -244,7 +244,7 @@ export function Navbar() {
   const userInitial = (user?.username?.[0] ?? "P").toUpperCase();
 
   return (
-    <header className="sticky top-0 z-40 border-b border-white/[0.07] bg-[#070c18]/85 shadow-[0_8px_30px_rgba(0,0,0,0.45)] backdrop-blur-xl">
+    <header className="pt-safe px-safe sticky top-0 z-40 border-b border-white/[0.07] bg-[#070c18]/92 shadow-[0_8px_30px_rgba(0,0,0,0.45)] backdrop-blur-xl">
       {/* Subtle luminous top edge */}
       <div className="pointer-events-none h-[1.5px] w-full bg-gradient-to-r from-transparent via-emerald-400/60 to-transparent" />
 
@@ -400,7 +400,7 @@ export function Navbar() {
             </button>
 
             {arenasOpen && (
-              <div className="absolute left-1/2 top-full z-50 mt-2.5 w-[340px] -translate-x-1/2 rounded-2xl border border-white/10 bg-[#0b1222]/95 p-2 shadow-2xl shadow-black/70 backdrop-blur-xl">
+              <div className="absolute left-1/2 top-full z-50 mt-2.5 w-[340px] max-w-[calc(100vw-1.5rem)] -translate-x-1/2 rounded-2xl border border-white/10 bg-[#0b1222]/95 p-2 shadow-2xl shadow-black/70 backdrop-blur-xl">
                 <div className="grid grid-cols-2 gap-1.5">
                   {arenas.map((arena) => {
                     const active = pathname === arena.href;
@@ -677,7 +677,7 @@ export function Navbar() {
         <Link
           href="/sports"
           className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
-            pathname === "/sports"
+            pathname.startsWith("/sports")
               ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/50"
               : "bg-white/[0.03] text-slate-300 hover:text-white"
           }`}

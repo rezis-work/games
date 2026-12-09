@@ -1852,7 +1852,7 @@ export function SportsbookClient() {
 
       {/* MOBILE FLOATING BET SLIP BAR */}
       {slip.length > 0 && (
-        <div className="fixed inset-x-3 bottom-3 z-40 lg:hidden">
+        <div className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] z-40 lg:hidden">
           <button
             type="button"
             onClick={() => setMobileSlipOpen(true)}
@@ -1873,8 +1873,8 @@ export function SportsbookClient() {
 
       {/* MOBILE BET SLIP DRAWER */}
       {mobileSlipOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/75 p-3 backdrop-blur-sm lg:hidden">
-          <div className="w-full max-w-md rounded-3xl border border-emerald-500/40 bg-[#0c1324] p-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/75 px-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] backdrop-blur-sm lg:hidden">
+          <div className="max-h-[calc(90dvh-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] w-full max-w-md overflow-y-auto rounded-3xl border border-emerald-500/40 bg-[#0c1324] p-4 shadow-2xl">
             <div className="mb-2 flex justify-end">
               <button
                 type="button"

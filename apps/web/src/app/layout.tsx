@@ -75,14 +75,14 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`dark ${notoGeorgian.variable}`}>
       <body
-        className="flex min-h-screen flex-col bg-[#070b14] text-slate-100 antialiased selection:bg-emerald-500/30"
+        className="flex min-h-[100dvh] flex-col bg-[#070b14] text-slate-100 antialiased selection:bg-emerald-500/30"
         style={{ fontFamily: "var(--font-georgian), Inter, ui-sans-serif, system-ui, sans-serif" }}
       >
         <I18nProvider>
           <PwaProvider>
             <CasinoProvider>
               <Navbar />
-              <main className="flex-1">{children}</main>
+              <main className="px-safe flex-1">{children}</main>
               <SiteFooter />
               <AuthModal />
               <ChallengeToast />

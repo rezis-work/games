@@ -10,7 +10,7 @@ export function SiteFooter() {
   const { isStandalone, openInstallPrompt } = usePwa();
 
   return (
-    <footer className="border-t border-slate-800/80 bg-[#0b1120] py-8">
+    <footer className="px-safe border-t border-slate-800/80 bg-[#0b1120] pt-8 pb-[calc(2rem+env(safe-area-inset-bottom,0px))]">
       <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 sm:flex-row sm:px-6">
         <Link href="/" className="transition hover:opacity-90">
           <NeonVaultLogo size="sm" />

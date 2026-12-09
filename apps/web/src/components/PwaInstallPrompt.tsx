@@ -198,7 +198,7 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       {!isStandalone && visible && (
         <aside
           aria-label={t.pwa.title}
-          className="fixed inset-x-3 bottom-3 z-50 mx-auto max-w-md rounded-3xl border border-emerald-400/40 bg-[#0d1424]/98 p-4 shadow-2xl shadow-emerald-950/70 backdrop-blur-xl sm:bottom-5 sm:p-5"
+          className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] z-50 mx-auto max-w-md rounded-3xl border border-emerald-400/40 bg-[#0d1424]/98 p-4 shadow-2xl shadow-emerald-950/70 backdrop-blur-xl sm:bottom-5 sm:p-5"
         >
           <div className="flex items-start gap-3">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-emerald-400/35 bg-slate-950 p-1.5 shadow-lg">
