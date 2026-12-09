@@ -33,6 +33,7 @@ type BoardTab =
 
 interface SlipPick {
   readonly eventId: string;
+  readonly aiPredictionId?: string;
   readonly leagueFlag: string;
   readonly leagueName: string;
   readonly homeTeam: string;
@@ -340,6 +341,7 @@ export function SportsbookClient() {
 
   const addAiPickToSlip = (pick: {
     eventId: string;
+    aiPredictionId?: string;
     leagueCode?: string;
     homeTeam: string;
     awayTeam: string;
@@ -355,6 +357,7 @@ export function SportsbookClient() {
       const idx = prev.findIndex((p) => p.eventId === pick.eventId);
       const nextPick: SlipPick = {
         eventId: pick.eventId,
+        aiPredictionId: pick.aiPredictionId,
         leagueFlag: isUcl ? "🇪🇺" : "🏴󠁧󠁢󠁥󠁮󠁧󠁿",
         leagueName: isUcl ? "UEFA Champions League" : "Premier League",
         homeTeam: pick.homeTeam,
@@ -503,6 +506,7 @@ export function SportsbookClient() {
           eventId: p.eventId,
           market: p.market,
           selection: p.selection,
+          ...(p.aiPredictionId ? { aiPredictionId: p.aiPredictionId } : {}),
         })),
       });
       setBalance(res.balance);
@@ -604,10 +608,17 @@ export function SportsbookClient() {
                     ✕
                   </button>
                 </div>
-                <div className="mt-1.5 flex items-center justify-between">
-                  <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-300">
-                    {pick.selectionLabel}
-                  </span>
+                <div className="mt-1.5 flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-300">
+                      {pick.selectionLabel}
+                    </span>
+                    {pick.aiPredictionId && (
+                      <span className="rounded-md border border-violet-400/35 bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-black text-violet-200">
+                        ✨ AI
+                      </span>
+                    )}
+                  </div>
                   <span className="font-mono text-sm font-black text-amber-300">
                     {pick.odds.toFixed(2)}
                   </span>

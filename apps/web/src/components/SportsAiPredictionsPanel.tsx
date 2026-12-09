@@ -15,6 +15,7 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { useCallback, useEffect, useState } from "react";
 import { useCasino } from "./CasinoProvider";
+import { SportsAiLearningPanel } from "./SportsAiLearningPanel";
 import { SportsAiPredictionModal } from "./SportsAiPredictionModal";
 
 const STAGE_LABEL_EN: Record<PredictionStage, string> = {
@@ -95,6 +96,7 @@ function ClubAvatar({ src, name }: { src: string | null; name: string }) {
 export interface SportsAiPredictionsPanelProps {
   readonly onAddPickToSlip?: (pick: {
     eventId: string;
+    aiPredictionId?: string;
     leagueCode?: string;
     homeTeam: string;
     awayTeam: string;
@@ -117,7 +119,7 @@ export function SportsAiPredictionsPanel({
 
   const { subscribeRealtime } = useCasino();
 
-  const [subTab, setSubTab] = useState<"predictions" | "news">("predictions");
+  const [subTab, setSubTab] = useState<"predictions" | "learning" | "news">("predictions");
   const [leagueScope, setLeagueScope] = useState<"ALL" | "PL" | "CL">("ALL");
 
   // Predictions table state
@@ -589,13 +591,13 @@ export function SportsAiPredictionsPanel({
         </div>
       )}
 
-      {/* Sub-navigation: Predictions Table vs Premier League News Radar */}
+      {/* Sub-navigation: Predictions Table vs Self-Learning Audit vs News Radar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-2xl border border-white/10 bg-slate-900/80 p-1">
+        <div className="inline-flex flex-wrap rounded-2xl border border-white/10 bg-slate-900/80 p-1">
           <button
             type="button"
             onClick={() => setSubTab("predictions")}
-            className={`rounded-xl px-4 py-2 text-xs font-black transition ${
+            className={`rounded-xl px-3.5 py-2 text-xs font-black transition ${
               subTab === "predictions"
                 ? "bg-gradient-to-r from-violet-500/30 to-cyan-500/30 text-white shadow"
                 : "text-slate-400 hover:text-white"
@@ -606,14 +608,25 @@ export function SportsAiPredictionsPanel({
           </button>
           <button
             type="button"
+            onClick={() => setSubTab("learning")}
+            className={`rounded-xl px-3.5 py-2 text-xs font-black transition ${
+              subTab === "learning"
+                ? "bg-gradient-to-r from-emerald-500/30 to-violet-500/30 text-white shadow"
+                : "text-slate-400 hover:text-white"
+            }`}
+          >
+            🧠 {isKa ? "თვითსწავლება და აუდიტი" : "Self-Learning & Audit"}
+          </button>
+          <button
+            type="button"
             onClick={() => setSubTab("news")}
-            className={`rounded-xl px-4 py-2 text-xs font-black transition ${
+            className={`rounded-xl px-3.5 py-2 text-xs font-black transition ${
               subTab === "news"
                 ? "bg-gradient-to-r from-cyan-500/30 to-emerald-500/30 text-white shadow"
                 : "text-slate-400 hover:text-white"
             }`}
           >
-            📰 {isKa ? "პრემიერ ლიგის სიახლეები და ტრავმები" : "PL News & Injury Radar"}
+            📰 {isKa ? "სიახლეები და ტრავმები" : "News & Injury Radar"}
           </button>
         </div>
 
@@ -674,7 +687,7 @@ export function SportsAiPredictionsPanel({
               className="w-40 rounded-xl border border-white/10 bg-slate-900/80 px-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-violet-400/50 sm:w-48"
             />
           </div>
-        ) : (
+        ) : subTab === "news" ? (
           <div className="flex flex-wrap items-center gap-2">
             {(["all", "injury", "form", "preview", "tactics", "transfer"] as const).map((cat) => (
               <button
@@ -704,8 +717,11 @@ export function SportsAiPredictionsPanel({
               className="w-40 rounded-xl border border-white/10 bg-slate-900/80 px-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-cyan-400/50 sm:w-48"
             />
           </div>
-        )}
+        ) : null}
       </div>
+
+      {/* TAB 2: CLOSED-LOOP SELF-LEARNING & POST-MORTEM AUDIT */}
+      {subTab === "learning" && <SportsAiLearningPanel leagueScope={leagueScope} />}
 
       {/* TAB 1: PREDICTIONS TABLE + UNPREDICTED PL FIXTURES */}
       {subTab === "predictions" && (
@@ -964,6 +980,7 @@ export function SportsAiPredictionsPanel({
                                       onClick={() =>
                                         onAddPickToSlip({
                                           eventId: p.eventId,
+                                          aiPredictionId: p.id,
                                           leagueCode: p.leagueCode,
                                           homeTeam: p.homeShortName,
                                           awayTeam: p.awayShortName,
@@ -1066,6 +1083,7 @@ export function SportsAiPredictionsPanel({
                                       onClick={() =>
                                         onAddPickToSlip({
                                           eventId: p.eventId,
+                                          aiPredictionId: p.id,
                                           leagueCode: p.leagueCode,
                                           homeTeam: p.homeShortName,
                                           awayTeam: p.awayShortName,

@@ -116,6 +116,12 @@ export type RealtimeEvent =
       readonly progress: number;
       readonly errorMessage?: string | null;
     }
+  | {
+      readonly type: "sports:ai_improved";
+      readonly reviewedCount: number;
+      readonly playbookVersion: number;
+      readonly matchesReviewed: number;
+    }
   | { readonly type: "au:state"; readonly state: PublicImpostorState }
   | { readonly type: "auth:ok"; readonly userId: string; readonly onlineUserIds: string[] };
 

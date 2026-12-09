@@ -638,6 +638,9 @@ export const sportsBetLegs = pgTable(
     eventId: uuid("event_id")
       .notNull()
       .references(() => sportsEvents.id, { onDelete: "cascade" }),
+    aiPredictionId: uuid("ai_prediction_id").references(() => sportsAiPredictions.id, {
+      onDelete: "set null",
+    }),
     market: varchar("market", { length: 24 }).notNull(),
     selection: varchar("selection", { length: 32 }).notNull(),
     line: doublePrecision("line"),
@@ -648,6 +651,7 @@ export const sportsBetLegs = pgTable(
   (table) => [
     index("sports_bet_legs_bet_idx").on(table.betId),
     index("sports_bet_legs_event_status_idx").on(table.eventId, table.status),
+    index("sports_bet_legs_ai_pred_idx").on(table.aiPredictionId),
   ],
 );
 
@@ -721,6 +725,72 @@ export const sportsAiPredictions = pgTable(
     index("sports_ai_pred_status_created_idx").on(table.status, table.createdAt),
   ],
 );
+
+export const sportsAiPostmortems = pgTable(
+  "sports_ai_postmortems",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    predictionId: uuid("prediction_id")
+      .notNull()
+      .unique()
+      .references(() => sportsAiPredictions.id, { onDelete: "cascade" }),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => sportsEvents.id, { onDelete: "cascade" }),
+    leagueCode: varchar("league_code", { length: 32 }).notNull().default("PL"),
+    status: varchar("status", { length: 24 }).notNull().default("completed"),
+    predictedOutcome: varchar("predicted_outcome", { length: 16 }),
+    actualOutcome: varchar("actual_outcome", { length: 16 }).notNull(),
+    outcomeCorrect: boolean("outcome_correct").notNull(),
+    predictedScore: varchar("predicted_score", { length: 16 }),
+    actualScore: varchar("actual_score", { length: 16 }).notNull(),
+    exactScoreCorrect: boolean("exact_score_correct").notNull().default(false),
+    recommendedMarket: varchar("recommended_market", { length: 24 }),
+    recommendedSelection: varchar("recommended_selection", { length: 32 }),
+    recommendedLabel: varchar("recommended_label", { length: 120 }),
+    recommendedOdds: doublePrecision("recommended_odds"),
+    pickResult: varchar("pick_result", { length: 16 }).notNull(),
+    userBetsCount: integer("user_bets_count").notNull().default(0),
+    userBetsWon: integer("user_bets_won").notNull().default(0),
+    userBetsLost: integer("user_bets_lost").notNull().default(0),
+    userStakeTotal: bigint("user_stake_total", { mode: "number" }).notNull().default(0),
+    userPayoutTotal: bigint("user_payout_total", { mode: "number" }).notNull().default(0),
+    confidenceAtPrediction: integer("confidence_at_prediction"),
+    brierScore: doublePrecision("brier_score"),
+    mistakeCategory: varchar("mistake_category", { length: 48 }).notNull().default("none"),
+    verdictSummary: text("verdict_summary").notNull(),
+    verdictSummaryKa: text("verdict_summary_ka").notNull(),
+    whatWentRightJson: jsonb("what_went_right_json").$type<string[]>().notNull().default([]),
+    whatWentRightKaJson: jsonb("what_went_right_ka_json").$type<string[]>().notNull().default([]),
+    whatWentWrongJson: jsonb("what_went_wrong_json").$type<string[]>().notNull().default([]),
+    whatWentWrongKaJson: jsonb("what_went_wrong_ka_json").$type<string[]>().notNull().default([]),
+    lessonsLearnedJson: jsonb("lessons_learned_json").notNull().default([]),
+    calibrationAdjustmentJson: jsonb("calibration_adjustment_json"),
+    qdrantIndexedAt: timestamp("qdrant_indexed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("sports_ai_pm_league_result_idx").on(table.leagueCode, table.pickResult, table.createdAt),
+    index("sports_ai_pm_mistake_idx").on(table.mistakeCategory, table.createdAt),
+  ],
+);
+
+export const sportsAiPlaybook = pgTable("sports_ai_playbook", {
+  key: varchar("key", { length: 32 }).primaryKey(),
+  version: integer("version").notNull().default(1),
+  matchesReviewed: integer("matches_reviewed").notNull().default(0),
+  greenPicks: integer("green_picks").notNull().default(0),
+  redPicks: integer("red_picks").notNull().default(0),
+  avgBrierScore: doublePrecision("avg_brier_score"),
+  marketAccuracyJson: jsonb("market_accuracy_json").notNull().default({}),
+  mistakeBreakdownJson: jsonb("mistake_breakdown_json").notNull().default({}),
+  activeRulesJson: jsonb("active_rules_json").notNull().default([]),
+  promptDirective: text("prompt_directive").notNull().default(""),
+  promptDirectiveKa: text("prompt_directive_ka").notNull().default(""),
+  lastImprovedAt: timestamp("last_improved_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
 
 // ============================================================================
 // AMONG US: SIDEMEN CHAOS (4–12 Player Social Deduction Stats & Leaderboard)
@@ -1031,6 +1101,8 @@ export type SportsBetRow = typeof sportsBets.$inferSelect;
 export type SportsBetLegRow = typeof sportsBetLegs.$inferSelect;
 export type SportsNewsArticleRow = typeof sportsNewsArticles.$inferSelect;
 export type SportsAiPredictionRow = typeof sportsAiPredictions.$inferSelect;
+export type SportsAiPostmortemRow = typeof sportsAiPostmortems.$inferSelect;
+export type SportsAiPlaybookRow = typeof sportsAiPlaybook.$inferSelect;
 export type ImpostorStatsRow = typeof impostorStats.$inferSelect;
 export type BilliardsMatchRow = typeof billiardsMatches.$inferSelect;
 export type BilliardsStatsRow = typeof billiardsStats.$inferSelect;

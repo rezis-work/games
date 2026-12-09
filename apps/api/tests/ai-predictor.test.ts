@@ -2,7 +2,10 @@ import {
   createDbConnection,
   eq,
   runMigrations,
+  sportsAiPostmortems,
   sportsAiPredictions,
+  sportsBetLegs,
+  sportsBets,
   sportsEvents,
   sportsNewsArticles,
 } from "@casino/db";
@@ -23,6 +26,7 @@ import {
   parseRssFeed,
 } from "../src/sports/ai/news.js";
 import { evaluateFinishedPredictions } from "../src/sports/ai/queue.js";
+import { computeThreeWayBrierScore } from "../src/sports/ai/selfImprove.js";
 import { buildCalibratedFallbackOdds, enrichEventOdds } from "../src/sports/engine.js";
 
 const DB_URL =
@@ -260,6 +264,13 @@ describe("Premier League AI Predictor — News Parsing, Tagging & Calibration", 
     expect(computeQualificationZone("CL", 14).en).toContain("Play-off");
     expect(computeQualificationZone("CL", 28).en).toContain("Elimination");
   });
+
+  it("computes accurate three-way Brier calibration scores", () => {
+    expect(computeThreeWayBrierScore(100, 0, 0, "home")).toBe(0);
+    expect(computeThreeWayBrierScore(100, 0, 0, "away")).toBe(2);
+    expect(computeThreeWayBrierScore(60, 25, 15, "home")).toBeCloseTo(0.245, 3);
+    expect(computeThreeWayBrierScore(34, 33, 33, "draw")).toBeCloseTo(0.673, 2);
+  });
 });
 
 describe("Premier League AI Predictor — Background Queue & API Integration", () => {
@@ -343,6 +354,7 @@ describe("Premier League AI Predictor — Background Queue & API Integration", (
 
   afterAll(async () => {
     if (plEventId) {
+      await conn.db.delete(sportsAiPostmortems).where(eq(sportsAiPostmortems.eventId, plEventId));
       await conn.db.delete(sportsAiPredictions).where(eq(sportsAiPredictions.eventId, plEventId));
       await conn.db.delete(sportsEvents).where(eq(sportsEvents.id, plEventId));
     }
@@ -498,8 +510,171 @@ describe("Premier League AI Predictor — Background Queue & API Integration", (
       expect(clList.some((p: { eventId: string }) => p.eventId === clEv!.id)).toBe(true);
       expect(clList.every((p: { leagueCode: string }) => p.leagueCode === "CL")).toBe(true);
     } finally {
+      await conn.db.delete(sportsAiPostmortems).where(eq(sportsAiPostmortems.eventId, clEv!.id));
       await conn.db.delete(sportsAiPredictions).where(eq(sportsAiPredictions.eventId, clEv!.id));
       await conn.db.delete(sportsEvents).where(eq(sportsEvents.id, clEv!.id));
     }
   }, 20_000);
+
+  it("tracks user-followed AI bets, runs self-improvement post-mortem cron, updates playbook, and feeds lessons into next prediction", async () => {
+    const [ev1] = await conn.db
+      .insert(sportsEvents)
+      .values({
+        leagueCode: "PL",
+        leagueName: "Premier League",
+        homeTeam: "Liverpool FC",
+        awayTeam: "Everton FC",
+        homeShortName: "Liverpool",
+        awayShortName: "Everton",
+        commenceTime: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        status: "upcoming",
+        oddsJson: buildCalibratedFallbackOdds("PL:Liverpool:Everton:self-improve-test"),
+      })
+      .returning();
+
+    const [ev2] = await conn.db
+      .insert(sportsEvents)
+      .values({
+        leagueCode: "PL",
+        leagueName: "Premier League",
+        homeTeam: "Liverpool FC",
+        awayTeam: "Tottenham Hotspur FC",
+        homeShortName: "Liverpool",
+        awayShortName: "Tottenham",
+        commenceTime: new Date(Date.now() + 72 * 60 * 60 * 1000),
+        status: "upcoming",
+        oddsJson: buildCalibratedFallbackOdds("PL:Liverpool:Spurs:self-improve-next"),
+      })
+      .returning();
+
+    let createdBetId: string | null = null;
+
+    try {
+      // 1. Generate AI prediction for ev1
+      const gen1 = await app.inject({
+        method: "POST",
+        url: "/api/sports/football/predictions/generate",
+        payload: { eventId: ev1!.id },
+      });
+      expect(gen1.statusCode).toBe(202);
+
+      let pred1 = gen1.json().prediction;
+      for (let i = 0; i < 40; i++) {
+        const chk = await app.inject({
+          method: "GET",
+          url: `/api/sports/football/predictions/${ev1!.id}`,
+        });
+        pred1 = chk.json().prediction;
+        if (pred1?.status === "completed" || pred1?.status === "failed") break;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      expect(pred1.status).toBe("completed");
+
+      // 2. Authenticate as a guest and place a real bet following the AI suggestion
+      const guestRes = await app.inject({ method: "POST", url: "/api/auth/guest", payload: {} });
+      expect([200, 201]).toContain(guestRes.statusCode);
+      const setCookie = guestRes.headers["set-cookie"];
+      const cookieHeader = Array.isArray(setCookie)
+        ? setCookie.map((c) => c.split(";")[0]).join("; ")
+        : (setCookie?.split(";")[0] ?? "");
+
+      const betRes = await app.inject({
+        method: "POST",
+        url: "/api/sports/football/bets",
+        headers: { cookie: cookieHeader },
+        payload: {
+          stake: 500,
+          legs: [
+            {
+              eventId: ev1!.id,
+              market: pred1.recommendedMarket,
+              selection: pred1.recommendedSelection,
+              aiPredictionId: pred1.id,
+            },
+          ],
+        },
+      });
+      expect([200, 201]).toContain(betRes.statusCode);
+      createdBetId = betRes.json().bet.id as string;
+
+      // Verify aiPredictionId persisted on sports_bet_legs
+      const savedLegs = await conn.db
+        .select()
+        .from(sportsBetLegs)
+        .where(eq(sportsBetLegs.betId, createdBetId));
+      expect(savedLegs).toHaveLength(1);
+      expect(savedLegs[0]!.aiPredictionId).toBe(pred1.id);
+
+      // 3. Finish ev1 with an upset scoreline so the AI pick is evaluated as RED or GREEN
+      const upsetHome = pred1.predictedOutcome === "away" ? 3 : 0;
+      const upsetAway = pred1.predictedOutcome === "away" ? 0 : 2;
+      await conn.db
+        .update(sportsEvents)
+        .set({ status: "finished", homeScore: upsetHome, awayScore: upsetAway })
+        .where(eq(sportsEvents.id, ev1!.id));
+
+      // 4. Trigger Self-Improvement Cron Audit via API
+      const runRes = await app.inject({
+        method: "POST",
+        url: "/api/sports/football/predictions/learning/run",
+        payload: {},
+      });
+      expect(runRes.statusCode).toBe(200);
+      const runBody = runRes.json();
+      expect(runBody.ok).toBe(true);
+      expect(runBody.reviewedCount).toBeGreaterThanOrEqual(1);
+      expect(runBody.playbookVersion).toBeGreaterThanOrEqual(1);
+
+      // 5. Inspect GET /api/sports/football/predictions/learning
+      const learnRes = await app.inject({
+        method: "GET",
+        url: "/api/sports/football/predictions/learning?league=PL",
+      });
+      expect(learnRes.statusCode).toBe(200);
+      const learnBody = learnRes.json();
+      expect(learnBody.playbook.matchesReviewed).toBeGreaterThanOrEqual(1);
+      expect(learnBody.playbook.activeRules.length).toBeGreaterThan(0);
+      expect(learnBody.userFollowedStats.totalLegs).toBeGreaterThanOrEqual(1);
+
+      const ev1Pm = learnBody.postmortems.find((p: { eventId: string }) => p.eventId === ev1!.id);
+      expect(ev1Pm).toBeTruthy();
+      expect(ev1Pm.userBetsCount).toBeGreaterThanOrEqual(1);
+      expect(ev1Pm.verdictSummaryKa).toMatch(/[\u10A0-\u10FF]/);
+      expect(ev1Pm.lessonsLearned.length).toBeGreaterThan(0);
+
+      // 6. Generate prediction for ev2 and verify Playbook & past lessons were injected!
+      const gen2 = await app.inject({
+        method: "POST",
+        url: "/api/sports/football/predictions/generate",
+        payload: { eventId: ev2!.id },
+      });
+      expect(gen2.statusCode).toBe(202);
+
+      let pred2 = gen2.json().prediction;
+      for (let i = 0; i < 40; i++) {
+        const chk = await app.inject({
+          method: "GET",
+          url: `/api/sports/football/predictions/${ev2!.id}`,
+        });
+        pred2 = chk.json().prediction;
+        if (pred2?.status === "completed" || pred2?.status === "failed") break;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      expect(pred2.status).toBe("completed");
+      expect(pred2.analysis.playbookVersion).toBeGreaterThanOrEqual(1);
+      expect(pred2.analysis.lessonsAppliedCount).toBeGreaterThanOrEqual(1);
+      expect(pred2.analysis.lessonsApplied.length).toBeGreaterThanOrEqual(1);
+    } finally {
+      if (createdBetId) {
+        await conn.db.delete(sportsBetLegs).where(eq(sportsBetLegs.betId, createdBetId));
+        await conn.db.delete(sportsBets).where(eq(sportsBets.id, createdBetId));
+      }
+      await conn.db.delete(sportsAiPostmortems).where(eq(sportsAiPostmortems.eventId, ev1!.id));
+      await conn.db.delete(sportsAiPostmortems).where(eq(sportsAiPostmortems.eventId, ev2!.id));
+      await conn.db.delete(sportsAiPredictions).where(eq(sportsAiPredictions.eventId, ev1!.id));
+      await conn.db.delete(sportsAiPredictions).where(eq(sportsAiPredictions.eventId, ev2!.id));
+      await conn.db.delete(sportsEvents).where(eq(sportsEvents.id, ev1!.id));
+      await conn.db.delete(sportsEvents).where(eq(sportsEvents.id, ev2!.id));
+    }
+  }, 30_000);
 });

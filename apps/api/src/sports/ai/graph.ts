@@ -4,7 +4,9 @@ import {
   and,
   desc,
   eq,
+  inArray,
   or,
+  sportsAiPlaybook,
   sportsEvents,
 } from "@casino/db";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
@@ -31,13 +33,18 @@ import {
   findTeamStanding,
   syncFootballNews,
 } from "./news.js";
-import { indexPendingNewsInQdrant, retrieveMatchRagContext } from "./qdrant.js";
+import {
+  indexPendingNewsInQdrant,
+  retrieveMatchRagContext,
+  retrievePastAiLessons,
+} from "./qdrant.js";
 import type {
   AiPredictorConfig,
   AiSupportedLeague,
   GeorgianLocalizedPrediction,
   InjuryReportItem,
   KeyFactorItem,
+  PastLessonMemoryItem,
   PredictionAnalysisDossier,
   PredictionStage,
   RagNewsCitation,
@@ -576,6 +583,8 @@ export function calibratePredictionOutput(params: {
   readonly h2hSummary: string | null;
   readonly ragCitations: readonly RagNewsCitation[];
   readonly retrievalMode: "qdrant" | "postgres_fallback" | "none";
+  readonly playbookVersion?: number;
+  readonly lessonsApplied?: readonly PastLessonMemoryItem[];
   readonly latencyMs: number;
   readonly langsmithProject: string | null;
 }): CalibratedPredictionResult {
@@ -725,6 +734,9 @@ export function calibratePredictionOutput(params: {
     referee: details?.referee ?? null,
     ragDocsUsed: ragCitations.length,
     retrievalMode: params.retrievalMode,
+    playbookVersion: params.playbookVersion,
+    lessonsAppliedCount: params.lessonsApplied?.length ?? 0,
+    lessonsApplied: params.lessonsApplied,
     latencyMs: params.latencyMs,
     langsmithProject: params.langsmithProject,
     generatedAt: new Date().toISOString(),
@@ -904,6 +916,9 @@ const PredictorGraphState = Annotation.Root({
   h2hSummary: Annotation<string | null>,
   ragCitations: Annotation<RagNewsCitation[]>,
   retrievalMode: Annotation<"qdrant" | "postgres_fallback" | "none">,
+  playbookVersion: Annotation<number>,
+  playbookDirective: Annotation<string>,
+  pastLessons: Annotation<PastLessonMemoryItem[]>,
   tactical: Annotation<TacticalAnalysisOutput | null>,
   verdict: Annotation<VerdictOutput | null>,
   calibrated: Annotation<CalibratedPredictionResult | null>,
@@ -1023,6 +1038,24 @@ function buildMatchContextPrompt(state: GraphStateType): string {
     }
   } else {
     lines.push("", "=== NEWS INTELLIGENCE ===", "No recent team-specific articles indexed yet.");
+  }
+
+  if (state.playbookDirective || state.pastLessons.length > 0) {
+    lines.push(
+      "",
+      `=== AI SELF-IMPROVEMENT MEMORY & PAST MISTAKES TO AVOID (PLAYBOOK v${state.playbookVersion}) ===`,
+    );
+    if (state.playbookDirective) {
+      lines.push(state.playbookDirective);
+    }
+    if (state.pastLessons.length > 0) {
+      lines.push("Relevant Past Match Post-Mortem Lessons:");
+      for (const [idx, lesson] of state.pastLessons.entries()) {
+        lines.push(
+          `  (${idx + 1}) [${lesson.pickResult.toUpperCase()} | ${lesson.leagueCode} | ${lesson.matchLabel} | mistake=${lesson.mistakeCategory}] Rule: ${lesson.rule}`,
+        );
+      }
+    }
   }
 
   return lines.filter((l) => l !== undefined).join("\n");
@@ -1164,17 +1197,42 @@ export async function runPremierLeaguePredictionGraph(
     return {};
   };
 
-  // Node 3: Retrieve match-specific news, injuries & tactical previews via Qdrant RAG
+  // Node 3: Retrieve match-specific news, injuries & past AI self-improvement lessons via Qdrant RAG
   const ragRetrieve = async (state: GraphStateType): Promise<Partial<GraphStateType>> => {
     await report("rag_retrieval", 56);
-    const { citations, retrievalMode } = await retrieveMatchRagContext(db, config, {
-      homeTeam: state.event.homeTeam,
-      awayTeam: state.event.awayTeam,
-      leagueCode,
-      topK: 8,
-      logger,
-    });
-    return { ragCitations: citations, retrievalMode };
+    const [newsRag, pastLessons, playbookRows] = await Promise.all([
+      retrieveMatchRagContext(db, config, {
+        homeTeam: state.event.homeTeam,
+        awayTeam: state.event.awayTeam,
+        leagueCode,
+        topK: 8,
+        logger,
+      }),
+      retrievePastAiLessons(db, config, {
+        homeTeam: state.event.homeTeam,
+        awayTeam: state.event.awayTeam,
+        leagueCode,
+        topK: 5,
+        logger,
+      }).catch(() => []),
+      db
+        .select()
+        .from(sportsAiPlaybook)
+        .where(inArray(sportsAiPlaybook.key, [leagueCode, "global"]))
+        .catch(() => []),
+    ]);
+
+    const leaguePb = playbookRows.find((r) => r.key === leagueCode && r.matchesReviewed > 0);
+    const globalPb = playbookRows.find((r) => r.key === "global");
+    const activePb = leaguePb ?? globalPb;
+
+    return {
+      ragCitations: newsRag.citations,
+      retrievalMode: newsRag.retrievalMode,
+      playbookVersion: activePb?.version ?? 1,
+      playbookDirective: activePb?.promptDirective ?? "",
+      pastLessons,
+    };
   };
 
   // Node 4: GPT-6 Luna Tactical, Form & Injury Modeling pass
@@ -1308,6 +1366,8 @@ Strict rules:
       h2hSummary: state.h2hSummary,
       ragCitations: state.ragCitations,
       retrievalMode: state.retrievalMode,
+      playbookVersion: state.playbookVersion,
+      lessonsApplied: state.pastLessons,
       latencyMs: Date.now() - startedAt,
       langsmithProject:
         config.langsmithTracing && config.langsmithApiKey ? config.langsmithProject : null,
@@ -1487,6 +1547,9 @@ Strict rules:
       h2hSummary: null,
       ragCitations: [],
       retrievalMode: "none",
+      playbookVersion: 1,
+      playbookDirective: "",
+      pastLessons: [],
       tactical: null,
       verdict: null,
       calibrated: null,

@@ -284,6 +284,7 @@ export interface SportsAiPredictionModalProps {
   readonly refreshing?: boolean;
   readonly onAddPickToSlip?: (pick: {
     eventId: string;
+    aiPredictionId?: string;
     leagueCode?: string;
     homeTeam: string;
     awayTeam: string;
@@ -386,6 +387,17 @@ export function SportsAiPredictionModal({
                 <span>●</span>
                 <span>
                   Qdrant RAG ({analysis.ragDocsUsed} {isKa ? "წყარო" : "docs"})
+                </span>
+              </span>
+            )}
+            {analysis?.playbookVersion && analysis.playbookVersion > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-200">
+                <span>🧠</span>
+                <span>
+                  {isKa
+                    ? `მეხსიერება v${analysis.playbookVersion}`
+                    : `Playbook v${analysis.playbookVersion}`}
+                  {analysis.lessonsAppliedCount ? ` • ${analysis.lessonsAppliedCount}` : ""}
                 </span>
               </span>
             )}
@@ -711,6 +723,7 @@ export function SportsAiPredictionModal({
                             onClick={() => {
                               onAddPickToSlip({
                                 eventId: prediction.eventId,
+                                aiPredictionId: prediction.id,
                                 leagueCode: prediction.leagueCode,
                                 homeTeam: prediction.homeShortName,
                                 awayTeam: prediction.awayShortName,
@@ -850,6 +863,7 @@ export function SportsAiPredictionModal({
                                   onClick={() => {
                                     onAddPickToSlip({
                                       eventId: prediction.eventId,
+                                      aiPredictionId: prediction.id,
                                       leagueCode: prediction.leagueCode,
                                       homeTeam: prediction.homeShortName,
                                       awayTeam: prediction.awayShortName,
@@ -1079,6 +1093,55 @@ export function SportsAiPredictionModal({
                   )}
                 </div>
               </div>
+
+              {/* Self-Learning Memory Applied to This Prediction */}
+              {analysis.lessonsApplied && analysis.lessonsApplied.length > 0 && (
+                <div className="rounded-2xl border border-amber-400/25 bg-amber-950/15 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-xs font-black uppercase tracking-wider text-amber-200">
+                      🧠{" "}
+                      {isKa
+                        ? `გამოყენებული თვითსწავლების გაკვეთილები (${analysis.lessonsApplied.length})`
+                        : `Self-Learning Past Lessons Applied (${analysis.lessonsApplied.length})`}
+                    </h4>
+                    {analysis.playbookVersion && (
+                      <span className="rounded-full border border-amber-400/35 bg-amber-500/15 px-2.5 py-0.5 font-mono text-[10px] font-bold text-amber-200">
+                        Playbook v{analysis.playbookVersion}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    {analysis.lessonsApplied.map((lesson) => (
+                      <div
+                        key={lesson.postmortemId}
+                        className="rounded-xl border border-white/10 bg-slate-950/70 p-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[10px]">
+                          <span className="font-bold text-slate-200">{lesson.matchLabel}</span>
+                          <span
+                            className={`rounded px-1.5 py-0.5 font-black uppercase ${
+                              lesson.pickResult === "won"
+                                ? "bg-emerald-500/20 text-emerald-300"
+                                : "bg-rose-500/20 text-rose-300"
+                            }`}
+                          >
+                            {lesson.pickResult === "won"
+                              ? isKa
+                                ? "მწვანე"
+                                : "GREEN"
+                              : isKa
+                                ? "წითელი"
+                                : "RED"}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[11px] leading-relaxed text-amber-100/90">
+                          {isKa ? lesson.ruleKa || lesson.rule : lesson.rule}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Cited Qdrant RAG Sources */}
               {analysis.ragSources.length > 0 && (

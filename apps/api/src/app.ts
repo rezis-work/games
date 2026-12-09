@@ -28,6 +28,7 @@ import { registerSportsAiRoutes } from "./routes/sportsAi.js";
 import { registerWalletRoutes } from "./routes/wallet.js";
 import { registerWordBattleRoutes } from "./routes/wordBattle.js";
 import { PredictionJobQueue } from "./sports/ai/queue.js";
+import { SelfImprovementCronWorker } from "./sports/ai/selfImprove.js";
 import type { AiPredictorConfig } from "./sports/ai/types.js";
 import { startSportsSyncWorker } from "./sports/sync.js";
 import { LiveBetHub, registerWebSocketRoutes } from "./ws.js";
@@ -113,8 +114,15 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     langsmithProject: "neon-vault-pl-predictor",
   };
   const predictionQueue = new PredictionJobQueue(options.db, aiPredictorConfig, hub, app.log);
+  const selfImprovementWorker = new SelfImprovementCronWorker(
+    options.db,
+    aiPredictorConfig,
+    hub,
+    app.log,
+  );
   if (options.sportsSyncEnabled) {
     predictionQueue.startWatchdog();
+    selfImprovementWorker.start();
     void predictionQueue.recoverOrphanedJobs().catch((err) => {
       app.log.warn({ err }, "Could not recover orphaned AI prediction jobs");
     });
@@ -123,6 +131,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   app.addHook("onClose", async () => {
     impostorManager.destroy();
+    selfImprovementWorker.stop();
     await predictionQueue.stop();
     sportsWorker.stop();
     hub.closeAll();
@@ -192,7 +201,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerPlayLinkRoutes(app, options.db, hub);
   registerMatchChatRoutes(app, options.db, hub);
   registerSportsRoutes(app, options.db, hub, sportsSyncConfig);
-  registerSportsAiRoutes(app, options.db, predictionQueue);
+  registerSportsAiRoutes(app, options.db, predictionQueue, selfImprovementWorker);
   registerImpostorRoutes(app, options.db, impostorManager);
   registerWebSocketRoutes(app, hub, options.db);
 

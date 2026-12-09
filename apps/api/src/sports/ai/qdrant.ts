@@ -3,8 +3,11 @@ import {
   type SportsNewsArticleRow,
   and,
   desc,
+  eq,
   inArray,
   isNull,
+  sportsAiPostmortems,
+  sportsEvents,
   sportsNewsArticles,
 } from "@casino/db";
 import { OpenAIEmbeddings } from "@langchain/openai";
@@ -13,9 +16,12 @@ import type { FastifyBaseLogger } from "fastify";
 import { canonicalizeClubName } from "./news.js";
 import {
   AI_SUPPORTED_LEAGUES,
+  type AiLearnedLesson,
   type AiPredictorConfig,
   type AiSupportedLeague,
+  type MistakeCategory,
   type NewsCategory,
+  type PastLessonMemoryItem,
   type RagNewsCitation,
 } from "./types.js";
 
@@ -80,6 +86,10 @@ export async function ensureQdrantCollection(
         client.createPayloadIndex(collectionName, {
           field_name: "publishedAtTs",
           field_schema: "integer",
+        }),
+        client.createPayloadIndex(collectionName, {
+          field_name: "docType",
+          field_schema: "keyword",
         }),
       ]);
     }
@@ -272,6 +282,7 @@ export async function retrieveMatchRagContext(
             with_payload: true,
             filter: {
               must: [{ key: "leagueCode", match: { any: searchLeagues } }],
+              must_not: [{ key: "docType", match: { value: "ai_lesson" } }],
             },
           });
 
@@ -375,4 +386,228 @@ export async function retrieveMatchRagContext(
     citations: scored.slice(0, topK),
     retrievalMode: "postgres_fallback",
   };
+}
+
+// ============================================================================
+// AI SELF-IMPROVEMENT LESSON MEMORY IN QDRANT (CLOSED-LOOP FEEDBACK RAG)
+// ============================================================================
+
+interface QdrantAiLessonPayload {
+  docType: "ai_lesson";
+  postmortemId: string;
+  leagueCode: string;
+  matchLabel: string;
+  teams: string[];
+  pickResult: "won" | "lost" | "void";
+  mistakeCategory: MistakeCategory;
+  rule: string;
+  ruleKa: string;
+  verdictSummary: string;
+  verdictSummaryKa: string;
+  createdAtTs: number;
+}
+
+/** Stores a completed AI self-review lesson inside Qdrant so future predictions recall club/market mistakes */
+export async function indexAiPostmortemLessonInQdrant(
+  db: CasinoDatabase,
+  config: AiPredictorConfig,
+  params: {
+    readonly postmortemId: string;
+    readonly leagueCode: string;
+    readonly homeTeam: string;
+    readonly awayTeam: string;
+    readonly pickResult: "won" | "lost" | "void";
+    readonly mistakeCategory: MistakeCategory;
+    readonly verdictSummary: string;
+    readonly verdictSummaryKa: string;
+    readonly lessons: readonly AiLearnedLesson[];
+    readonly logger?: FastifyBaseLogger;
+  },
+): Promise<boolean> {
+  if (!config.openaiApiKey) return false;
+  const primaryLesson = params.lessons[0];
+  const rule = primaryLesson?.rule ?? params.verdictSummary;
+  const ruleKa = primaryLesson?.ruleKa ?? params.verdictSummaryKa;
+  const teams = [canonicalizeClubName(params.homeTeam), canonicalizeClubName(params.awayTeam)];
+  const matchLabel = `${teams[0]} vs ${teams[1]}`;
+
+  try {
+    const client = createQdrantClient(config);
+    const ready = await ensureQdrantCollection(client, config.qdrantCollection);
+    if (!ready) return false;
+
+    // Ensure docType keyword index exists on already-created collections
+    await client
+      .createPayloadIndex(config.qdrantCollection, {
+        field_name: "docType",
+        field_schema: "keyword",
+      })
+      .catch(() => {});
+
+    const embeddings = createEmbeddings(config);
+    const text = [
+      `[AI SELF-REVIEW LESSON | ${params.leagueCode} | ${params.pickResult.toUpperCase()} | mistake=${params.mistakeCategory}]`,
+      `Match: ${matchLabel}`,
+      `Verdict: ${params.verdictSummary}`,
+      `Rules: ${params.lessons.map((l) => l.rule).join(" | ") || rule}`,
+    ].join("\n");
+
+    const vec = await embeddings.embedQuery(text);
+    if (!vec || vec.length !== EMBEDDING_DIM) return false;
+
+    const payload: QdrantAiLessonPayload = {
+      docType: "ai_lesson",
+      postmortemId: params.postmortemId,
+      leagueCode: params.leagueCode,
+      matchLabel,
+      teams,
+      pickResult: params.pickResult,
+      mistakeCategory: params.mistakeCategory,
+      rule,
+      ruleKa,
+      verdictSummary: params.verdictSummary.slice(0, 360),
+      verdictSummaryKa: params.verdictSummaryKa.slice(0, 360),
+      createdAtTs: Math.floor(Date.now() / 1000),
+    };
+
+    await client.upsert(config.qdrantCollection, {
+      wait: true,
+      points: [
+        {
+          id: params.postmortemId,
+          vector: vec,
+          payload: payload as unknown as Record<string, unknown>,
+        },
+      ],
+    });
+
+    await db
+      .update(sportsAiPostmortems)
+      .set({ qdrantIndexedAt: new Date() })
+      .where(eq(sportsAiPostmortems.id, params.postmortemId));
+
+    return true;
+  } catch (err) {
+    params.logger?.warn({ err }, "Failed to index AI lesson in Qdrant (non-fatal)");
+    return false;
+  }
+}
+
+/** Retrieves past AI self-review lessons & mistakes relevant to an upcoming match */
+export async function retrievePastAiLessons(
+  db: CasinoDatabase,
+  config: AiPredictorConfig,
+  params: {
+    readonly homeTeam: string;
+    readonly awayTeam: string;
+    readonly leagueCode: AiSupportedLeague;
+    readonly topK?: number;
+    readonly logger?: FastifyBaseLogger;
+  },
+): Promise<PastLessonMemoryItem[]> {
+  const homeCanon = canonicalizeClubName(params.homeTeam);
+  const awayCanon = canonicalizeClubName(params.awayTeam);
+  const topK = params.topK ?? 5;
+
+  // Try Qdrant vector recall of past AI mistakes/wins first
+  if (config.openaiApiKey) {
+    try {
+      const client = createQdrantClient(config);
+      const ready = await ensureQdrantCollection(client, config.qdrantCollection);
+      if (ready) {
+        const embeddings = createEmbeddings(config);
+        const query = `${homeCanon} vs ${awayCanon} ${params.leagueCode === "CL" ? "Champions League" : "Premier League"} past prediction mistakes lessons fatigue overconfidence`;
+        const vec = await embeddings.embedQuery(query);
+        if (vec && vec.length === EMBEDDING_DIM) {
+          const res = await client.query(config.qdrantCollection, {
+            query: vec,
+            limit: topK * 2,
+            with_payload: true,
+            filter: {
+              must: [{ key: "docType", match: { value: "ai_lesson" } }],
+            },
+          });
+
+          const out: Array<{ score: number; item: PastLessonMemoryItem }> = [];
+          for (const pt of res.points) {
+            const p = pt.payload as unknown as QdrantAiLessonPayload | undefined;
+            if (!p?.postmortemId || !p.rule) continue;
+            const teams = Array.isArray(p.teams) ? p.teams : [];
+            const teamMatch = teams.includes(homeCanon) || teams.includes(awayCanon);
+            // Prioritize losses (mistakes to avoid!) and direct club matches
+            const boost =
+              (teamMatch ? 0.25 : 0) +
+              (p.pickResult === "lost" ? 0.12 : 0) +
+              (p.leagueCode === params.leagueCode ? 0.08 : 0);
+            out.push({
+              score: pt.score + boost,
+              item: {
+                postmortemId: p.postmortemId,
+                matchLabel: p.matchLabel,
+                leagueCode: p.leagueCode,
+                pickResult: p.pickResult,
+                mistakeCategory: p.mistakeCategory,
+                rule: p.rule,
+                ruleKa: p.ruleKa,
+                verdictSummary: p.verdictSummary,
+                verdictSummaryKa: p.verdictSummaryKa,
+              },
+            });
+          }
+
+          if (out.length > 0) {
+            out.sort((a, b) => b.score - a.score);
+            return out.slice(0, topK).map((x) => x.item);
+          }
+        }
+      }
+    } catch (err) {
+      params.logger?.warn({ err }, "Qdrant AI lesson retrieval failed — falling back to Postgres");
+    }
+  }
+
+  // PostgreSQL fallback: pull recent post-mortems prioritizing matching clubs & losses
+  const rows = await db
+    .select({
+      pm: sportsAiPostmortems,
+      ev: sportsEvents,
+    })
+    .from(sportsAiPostmortems)
+    .innerJoin(sportsEvents, eq(sportsAiPostmortems.eventId, sportsEvents.id))
+    .orderBy(desc(sportsAiPostmortems.createdAt))
+    .limit(40);
+
+  if (rows.length === 0) return [];
+
+  const scored = rows.map(({ pm, ev }) => {
+    const hC = canonicalizeClubName(ev.homeTeam);
+    const aC = canonicalizeClubName(ev.awayTeam);
+    const clubHit = hC === homeCanon || aC === homeCanon || hC === awayCanon || aC === awayCanon;
+    let rankScore = pm.pickResult === "lost" ? 3 : 1;
+    if (clubHit) rankScore += 5;
+    if (pm.leagueCode === params.leagueCode) rankScore += 2;
+
+    const lessons = Array.isArray(pm.lessonsLearnedJson)
+      ? (pm.lessonsLearnedJson as AiLearnedLesson[])
+      : [];
+    const first = lessons[0];
+
+    return {
+      rankScore,
+      item: {
+        postmortemId: pm.id,
+        matchLabel: `${ev.homeShortName ?? hC} vs ${ev.awayShortName ?? aC}`,
+        leagueCode: pm.leagueCode,
+        pickResult: (pm.pickResult as "won" | "lost" | "void") ?? "lost",
+        mistakeCategory: (pm.mistakeCategory as MistakeCategory) ?? "none",
+        rule: first?.rule ?? pm.verdictSummary,
+        ruleKa: first?.ruleKa ?? pm.verdictSummaryKa,
+        verdictSummary: pm.verdictSummary,
+        verdictSummaryKa: pm.verdictSummaryKa,
+      } satisfies PastLessonMemoryItem,
+    };
+  });
+
+  scored.sort((a, b) => b.rankScore - a.rankScore);
+  return scored.slice(0, topK).map((x) => x.item);
 }

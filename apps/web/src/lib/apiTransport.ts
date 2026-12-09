@@ -1726,6 +1726,154 @@ export interface GeorgianLocalizedPrediction {
   readonly riskWarnings: readonly string[];
 }
 
+export type MistakeCategory =
+  | "none"
+  | "overconfident_favorite"
+  | "underestimated_fatigue"
+  | "missed_injury_impact"
+  | "draw_underestimated"
+  | "goals_overestimated"
+  | "goals_underestimated"
+  | "home_bias"
+  | "away_upset"
+  | "market_selection_error"
+  | "tactical_misread";
+
+export interface AiLearnedLesson {
+  readonly rule: string;
+  readonly ruleKa: string;
+  readonly appliesTo: string;
+  readonly weight: "high" | "medium" | "low";
+  readonly market?: string;
+}
+
+export interface AiCalibrationAdjustment {
+  readonly confidenceBiasDelta: number;
+  readonly goalsBiasDelta: number;
+  readonly drawBiasDelta: number;
+  readonly fatigueWeightDelta: number;
+  readonly note: string;
+  readonly noteKa: string;
+}
+
+export interface AiMarketStat {
+  readonly market: string;
+  readonly total: number;
+  readonly won: number;
+  readonly lost: number;
+  readonly hitRate: number;
+  readonly avgOdds: number;
+  readonly simulatedRoiPct: number;
+}
+
+export interface PastLessonMemoryItem {
+  readonly postmortemId: string;
+  readonly matchLabel: string;
+  readonly leagueCode: string;
+  readonly pickResult: "won" | "lost" | "void";
+  readonly mistakeCategory: MistakeCategory;
+  readonly rule: string;
+  readonly ruleKa: string;
+  readonly verdictSummary: string;
+  readonly verdictSummaryKa: string;
+}
+
+export interface SportsAiPostmortemView {
+  readonly id: string;
+  readonly predictionId: string;
+  readonly eventId: string;
+  readonly leagueCode: string;
+  readonly leagueName: string;
+  readonly homeTeam: string;
+  readonly awayTeam: string;
+  readonly homeShortName: string;
+  readonly awayShortName: string;
+  readonly homeCrest: string | null;
+  readonly awayCrest: string | null;
+  readonly commenceTime: string;
+  readonly predictedOutcome: string | null;
+  readonly actualOutcome: string;
+  readonly outcomeCorrect: boolean;
+  readonly predictedScore: string | null;
+  readonly actualScore: string;
+  readonly exactScoreCorrect: boolean;
+  readonly recommendedMarket: string | null;
+  readonly recommendedSelection: string | null;
+  readonly recommendedLabel: string | null;
+  readonly recommendedLabelKa: string | null;
+  readonly recommendedOdds: number | null;
+  readonly pickResult: "won" | "lost" | "void";
+  readonly userBetsCount: number;
+  readonly userBetsWon: number;
+  readonly userBetsLost: number;
+  readonly userStakeTotal: number;
+  readonly userPayoutTotal: number;
+  readonly confidenceAtPrediction: number | null;
+  readonly brierScore: number | null;
+  readonly mistakeCategory: MistakeCategory;
+  readonly verdictSummary: string;
+  readonly verdictSummaryKa: string;
+  readonly whatWentRight: readonly string[];
+  readonly whatWentRightKa: readonly string[];
+  readonly whatWentWrong: readonly string[];
+  readonly whatWentWrongKa: readonly string[];
+  readonly lessonsLearned: readonly AiLearnedLesson[];
+  readonly calibrationAdjustment: AiCalibrationAdjustment | null;
+  readonly qdrantIndexed: boolean;
+  readonly createdAt: string;
+}
+
+export interface SportsAiPlaybookView {
+  readonly key: string;
+  readonly version: number;
+  readonly matchesReviewed: number;
+  readonly greenPicks: number;
+  readonly redPicks: number;
+  readonly hitRate: number;
+  readonly avgBrierScore: number | null;
+  readonly marketAccuracy: readonly AiMarketStat[];
+  readonly mistakeBreakdown: ReadonlyArray<{
+    readonly category: MistakeCategory;
+    readonly count: number;
+  }>;
+  readonly activeRules: readonly AiLearnedLesson[];
+  readonly promptDirective: string;
+  readonly promptDirectiveKa: string;
+  readonly lastImprovedAt: string;
+}
+
+export interface SportsAiLearningResponse {
+  readonly playbook: SportsAiPlaybookView;
+  readonly userFollowedStats: {
+    readonly totalLegs: number;
+    readonly totalTickets: number;
+    readonly settledLegs: number;
+    readonly pendingLegs: number;
+    readonly wonLegs: number;
+    readonly lostLegs: number;
+    readonly voidLegs: number;
+    readonly hitRate: number | null;
+    readonly totalStaked: number;
+    readonly totalPayout: number;
+    readonly netProfit: number;
+  };
+  readonly postmortems: SportsAiPostmortemView[];
+  readonly pagination: {
+    readonly page: number;
+    readonly pageSize: number;
+    readonly totalItems: number;
+    readonly totalPages: number;
+  };
+  readonly cronStatus: {
+    readonly enabled: boolean;
+    readonly running: boolean;
+    readonly intervalMinutes: number;
+    readonly lastRunAt: string | null;
+    readonly nextRunAt: string | null;
+    readonly pendingReviews: number;
+  };
+}
+
 export interface PredictionAnalysisDossier {
   readonly executiveSummary: string;
   readonly tacticalBreakdown: string;
@@ -1749,6 +1897,9 @@ export interface PredictionAnalysisDossier {
   readonly referee: string | null;
   readonly ragDocsUsed: number;
   readonly retrievalMode: "qdrant" | "postgres_fallback" | "none";
+  readonly playbookVersion?: number;
+  readonly lessonsAppliedCount?: number;
+  readonly lessonsApplied?: readonly PastLessonMemoryItem[];
   readonly latencyMs: number;
   readonly langsmithProject: string | null;
   readonly generatedAt: string;
@@ -1908,7 +2059,12 @@ export const sportsApi = {
     }>(`/api/sports/football/events/${eventId}/videos`),
   placeBet: (payload: {
     stake: MinorUnits;
-    legs: ReadonlyArray<{ eventId: string; market: FootballMarket; selection: FootballSelection }>;
+    legs: ReadonlyArray<{
+      eventId: string;
+      market: FootballMarket;
+      selection: FootballSelection;
+      aiPredictionId?: string;
+    }>;
   }) =>
     apiFetch<{ bet: SportsBetView; balance: MinorUnits }>("/api/sports/football/bets", {
       method: "POST",
@@ -2034,6 +2190,34 @@ export const sportsApi = {
       indexed: number;
       qdrantAvailable: boolean;
     }>("/api/sports/football/news/sync", {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  getLearning: (params?: {
+    league?: "ALL" | "PL" | "CL";
+    result?: "all" | "won" | "lost";
+    mistake?: string;
+    page?: number;
+    pageSize?: number;
+  }) => {
+    const sp = new URLSearchParams();
+    if (params?.league && params.league !== "ALL") sp.set("league", params.league);
+    if (params?.result && params.result !== "all") sp.set("result", params.result);
+    if (params?.mistake && params.mistake !== "all") sp.set("mistake", params.mistake);
+    if (params?.page) sp.set("page", String(params.page));
+    if (params?.pageSize) sp.set("pageSize", String(params.pageSize));
+    const qs = sp.toString();
+    return apiFetch<SportsAiLearningResponse>(
+      `/api/sports/football/predictions/learning${qs ? `?${qs}` : ""}`,
+    );
+  },
+  runSelfImprovement: () =>
+    apiFetch<{
+      ok: boolean;
+      reviewedCount: number;
+      skippedAlreadyRunning: boolean;
+      playbookVersion: number;
+    }>("/api/sports/football/predictions/learning/run", {
       method: "POST",
       body: JSON.stringify({}),
     }),

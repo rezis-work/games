@@ -5,7 +5,12 @@ import {
   desc,
   eq,
   inArray,
+  isNotNull,
+  sportsAiPlaybook,
+  sportsAiPostmortems,
   sportsAiPredictions,
+  sportsBetLegs,
+  sportsBets,
   sportsEvents,
   sportsNewsArticles,
 } from "@casino/db";
@@ -19,6 +24,11 @@ import {
   evaluateFinishedPredictions,
   toPredictionView,
 } from "../sports/ai/queue.js";
+import {
+  type SelfImprovementCronWorker,
+  toPlaybookView,
+  toPostmortemView,
+} from "../sports/ai/selfImprove.js";
 import {
   AI_SUPPORTED_LEAGUES,
   type AiSupportedLeague,
@@ -49,6 +59,7 @@ export function registerSportsAiRoutes(
   app: FastifyInstance,
   db: CasinoDatabase,
   predictionQueue: PredictionJobQueue,
+  selfImprovementWorker: SelfImprovementCronWorker,
 ): void {
   // PUBLIC: List PL + UCL AI Predictions table + unpredicted fixtures + accuracy KPIs
   app.get("/api/sports/football/predictions", async (request, reply) => {
@@ -227,6 +238,131 @@ export function registerSportsAiRoutes(
         qdrant: qdrantHealth,
         langsmithEnabled: Boolean(cfg.langsmithTracing && cfg.langsmithApiKey),
       },
+    });
+  });
+
+  // PUBLIC: Self-Improvement Playbook, Post-Mortem Audit Log & User-Followed AI Bets stats
+  // Registered BEFORE /:eventId so "learning" is never matched as a UUID param.
+  app.get("/api/sports/football/predictions/learning", async (request, reply) => {
+    const q = request.query as {
+      league?: string;
+      result?: string;
+      mistake?: string;
+      page?: string;
+      pageSize?: string;
+    };
+
+    const upperLeague = (q.league ?? "ALL").toUpperCase();
+    const targetLeagues = resolveTargetLeagues(upperLeague);
+    const playbookKey = upperLeague === "PL" ? "PL" : upperLeague === "CL" ? "CL" : "global";
+    const resultFilter = (q.result ?? "all").toLowerCase();
+    const mistakeFilter = (q.mistake ?? "all").toLowerCase();
+    const pageSize = Math.max(1, Math.min(30, Number(q.pageSize) || 10));
+
+    const [playbookRows, pmRows, followedLegRows, pendingReviews] = await Promise.all([
+      db.select().from(sportsAiPlaybook).where(eq(sportsAiPlaybook.key, playbookKey)).limit(1),
+      db
+        .select({
+          pm: sportsAiPostmortems,
+          event: sportsEvents,
+        })
+        .from(sportsAiPostmortems)
+        .innerJoin(sportsEvents, eq(sportsAiPostmortems.eventId, sportsEvents.id))
+        .where(inArray(sportsEvents.leagueCode, targetLeagues))
+        .orderBy(desc(sportsAiPostmortems.createdAt))
+        .limit(200),
+      db
+        .select({
+          legStatus: sportsBetLegs.status,
+          betId: sportsBetLegs.betId,
+          betStatus: sportsBets.status,
+          betStake: sportsBets.stake,
+          betPayout: sportsBets.payout,
+        })
+        .from(sportsBetLegs)
+        .innerJoin(sportsBets, eq(sportsBetLegs.betId, sportsBets.id))
+        .innerJoin(sportsEvents, eq(sportsBetLegs.eventId, sportsEvents.id))
+        .where(
+          and(
+            isNotNull(sportsBetLegs.aiPredictionId),
+            inArray(sportsEvents.leagueCode, targetLeagues),
+          ),
+        ),
+      selfImprovementWorker.countPendingReviews(),
+    ]);
+
+    let totalLegs = 0;
+    let wonLegs = 0;
+    let lostLegs = 0;
+    let pendingLegs = 0;
+    let voidLegs = 0;
+    const seenBetIds = new Set<string>();
+    let totalStaked = 0;
+    let totalPayout = 0;
+
+    for (const row of followedLegRows) {
+      totalLegs++;
+      if (row.legStatus === "won") wonLegs++;
+      else if (row.legStatus === "lost") lostLegs++;
+      else if (row.legStatus === "void") voidLegs++;
+      else pendingLegs++;
+
+      if (!seenBetIds.has(row.betId)) {
+        seenBetIds.add(row.betId);
+        totalStaked += row.betStake;
+        if (row.betStatus === "won" || row.betStatus === "void") {
+          totalPayout += row.betPayout;
+        }
+      }
+    }
+
+    const settledLegs = wonLegs + lostLegs;
+    const allPostmortems = pmRows.map((r) => toPostmortemView(r.pm, r.event));
+
+    let filtered = allPostmortems;
+    if (resultFilter === "won" || resultFilter === "lost") {
+      filtered = filtered.filter((pm) => pm.pickResult === resultFilter);
+    }
+    if (mistakeFilter && mistakeFilter !== "all") {
+      filtered = filtered.filter((pm) => pm.mistakeCategory === mistakeFilter);
+    }
+
+    const totalItems = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+    const page = Math.max(1, Math.min(totalPages, Number(q.page) || 1));
+    const postmortems = filtered.slice((page - 1) * pageSize, page * pageSize);
+
+    return reply.send({
+      playbook: toPlaybookView(playbookRows[0] ?? null, playbookKey),
+      userFollowedStats: {
+        totalLegs,
+        totalTickets: seenBetIds.size,
+        settledLegs,
+        pendingLegs,
+        wonLegs,
+        lostLegs,
+        voidLegs,
+        hitRate: settledLegs > 0 ? Math.round((wonLegs / settledLegs) * 100) : null,
+        totalStaked,
+        totalPayout,
+        netProfit: totalPayout - totalStaked,
+      },
+      postmortems,
+      pagination: { page, pageSize, totalItems, totalPages },
+      cronStatus: {
+        ...selfImprovementWorker.getStatus(),
+        pendingReviews,
+      },
+    });
+  });
+
+  // Trigger manual Self-Improvement Post-Mortem Cron Audit right now
+  app.post("/api/sports/football/predictions/learning/run", async (_request, reply) => {
+    await evaluateFinishedPredictions(db).catch(() => {});
+    const res = await selfImprovementWorker.runCycle({ maxMatches: 8 });
+    return reply.send({
+      ok: true,
+      ...res,
     });
   });
 

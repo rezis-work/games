@@ -9,6 +9,7 @@ import {
   inArray,
   ledgerEntries,
   lte,
+  sportsAiPredictions,
   sportsBetLegs,
   sportsBets,
   sportsEvents,
@@ -66,6 +67,7 @@ const placeBetSchema = z.object({
           "dnb_home",
           "dnb_away",
         ]),
+        aiPredictionId: z.string().uuid().optional(),
       }),
     )
     .min(1)
@@ -700,8 +702,22 @@ export function registerSportsRoutes(
     const eventById = new Map(eventRows.map((e) => [e.id, e]));
     const nowMs = Date.now();
 
+    // Resolve any AI predictions for these events so user-followed AI picks are tracked cleanly
+    const aiPredRows = await db
+      .select({
+        id: sportsAiPredictions.id,
+        eventId: sportsAiPredictions.eventId,
+        recommendedMarket: sportsAiPredictions.recommendedMarket,
+        recommendedSelection: sportsAiPredictions.recommendedSelection,
+        status: sportsAiPredictions.status,
+      })
+      .from(sportsAiPredictions)
+      .where(inArray(sportsAiPredictions.eventId, Array.from(uniqueEventIds)));
+    const aiPredByEvent = new Map(aiPredRows.map((p) => [p.eventId, p]));
+
     const pricedLegs: Array<{
       eventId: string;
+      aiPredictionId: string | null;
       market: FootballMarket;
       selection: FootballSelection;
       line: number | null;
@@ -722,8 +738,21 @@ export function registerSportsRoutes(
       if (!resolved || !Number.isFinite(resolved.odds) || resolved.odds < 1.01) {
         return reply.code(400).send({ error: "Selected market is not available for this match" });
       }
+      const matchingPred = aiPredByEvent.get(leg.eventId);
+      let linkedAiPredictionId: string | null = null;
+      if (matchingPred && matchingPred.status === "completed") {
+        if (leg.aiPredictionId && leg.aiPredictionId === matchingPred.id) {
+          linkedAiPredictionId = matchingPred.id;
+        } else if (
+          matchingPred.recommendedMarket === leg.market &&
+          matchingPred.recommendedSelection === leg.selection
+        ) {
+          linkedAiPredictionId = matchingPred.id;
+        }
+      }
       pricedLegs.push({
         eventId: leg.eventId,
+        aiPredictionId: linkedAiPredictionId,
         market: leg.market,
         selection: leg.selection,
         line: resolved.line,
@@ -769,6 +798,7 @@ export function registerSportsRoutes(
           pricedLegs.map((l) => ({
             betId: createdBet!.id,
             eventId: l.eventId,
+            aiPredictionId: l.aiPredictionId,
             market: l.market,
             selection: l.selection,
             line: l.line,
