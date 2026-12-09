@@ -14,7 +14,7 @@ import {
 import type { FastifyBaseLogger } from "fastify";
 import type { LiveBetHub } from "../../ws.js";
 import { type FootballMarket, type FootballSelection, evaluateLegOutcome } from "../engine.js";
-import { runPremierLeaguePredictionGraph } from "./graph.js";
+import { formatPickLabelKa, runPremierLeaguePredictionGraph } from "./graph.js";
 import type {
   AiPredictorConfig,
   PredictionAnalysisDossier,
@@ -31,6 +31,17 @@ export function toPredictionView(
   ev: SportsEventRow,
   nowMs = Date.now(),
 ): SportsAiPredictionView {
+  const analysis = (pred.analysisJson as PredictionAnalysisDossier | null) ?? null;
+  const homeShort = ev.homeShortName ?? ev.homeTeam;
+  const awayShort = ev.awayShortName ?? ev.awayTeam;
+  const recommendedMarket = (pred.recommendedMarket as FootballMarket | null) ?? null;
+  const recommendedSelection = (pred.recommendedSelection as FootballSelection | null) ?? null;
+  const recommendedLabelKa =
+    analysis?.ka?.recommendedLabel ??
+    (recommendedMarket && recommendedSelection
+      ? formatPickLabelKa(recommendedMarket, recommendedSelection, homeShort, awayShort)
+      : null);
+
   return {
     id: pred.id,
     eventId: pred.eventId,
@@ -38,8 +49,8 @@ export function toPredictionView(
     leagueName: ev.leagueName,
     homeTeam: ev.homeTeam,
     awayTeam: ev.awayTeam,
-    homeShortName: ev.homeShortName ?? ev.homeTeam,
-    awayShortName: ev.awayShortName ?? ev.awayTeam,
+    homeShortName: homeShort,
+    awayShortName: awayShort,
     homeCrest: ev.homeCrest,
     awayCrest: ev.awayCrest,
     commenceTime: ev.commenceTime.toISOString(),
@@ -51,9 +62,10 @@ export function toPredictionView(
     stage: (pred.stage as PredictionStage) ?? "queued",
     progress: pred.progress,
     model: pred.model,
-    recommendedMarket: (pred.recommendedMarket as FootballMarket | null) ?? null,
-    recommendedSelection: (pred.recommendedSelection as FootballSelection | null) ?? null,
+    recommendedMarket,
+    recommendedSelection,
     recommendedLabel: pred.recommendedLabel ?? null,
+    recommendedLabelKa,
     recommendedOdds: pred.recommendedOdds ?? null,
     predictedOutcome: (pred.predictedOutcome as "home" | "draw" | "away" | null) ?? null,
     predictedHomeGoals: pred.predictedHomeGoals ?? null,
@@ -65,7 +77,8 @@ export function toPredictionView(
     valueEdgePct: pred.valueEdgePct ?? null,
     riskLevel: (pred.riskLevel as "low" | "medium" | "high" | null) ?? null,
     headline: pred.headline ?? null,
-    analysis: (pred.analysisJson as PredictionAnalysisDossier | null) ?? null,
+    headlineKa: analysis?.ka?.headline ?? null,
+    analysis,
     actualOutcome: (pred.actualOutcome as "home" | "draw" | "away" | null) ?? null,
     outcomeCorrect: pred.outcomeCorrect ?? null,
     exactScoreCorrect: pred.exactScoreCorrect ?? null,

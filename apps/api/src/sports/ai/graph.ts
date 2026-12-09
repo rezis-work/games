@@ -30,6 +30,7 @@ import {
 import { indexPendingNewsInQdrant, retrieveMatchRagContext } from "./qdrant.js";
 import type {
   AiPredictorConfig,
+  GeorgianLocalizedPrediction,
   InjuryReportItem,
   KeyFactorItem,
   PredictionAnalysisDossier,
@@ -222,6 +223,115 @@ export function formatPickLabel(
     return selection === "dnb_home" ? `${homeShort} Draw No Bet` : `${awayShort} Draw No Bet`;
   }
   return selection;
+}
+
+export function formatPickLabelKa(
+  market: FootballMarket,
+  selection: FootballSelection,
+  homeShort: string,
+  awayShort: string,
+): string {
+  if (market === "h2h") {
+    if (selection === "home") return `${homeShort} — მოგება (1)`;
+    if (selection === "draw") return "ფრე (X)";
+    return `${awayShort} — მოგება (2)`;
+  }
+  if (market === "double_chance") {
+    if (selection === "1x") return `${homeShort} ან ფრე (1X)`;
+    if (selection === "x2") return `ფრე ან ${awayShort} (X2)`;
+    return `${homeShort} ან ${awayShort} (12)`;
+  }
+  if (market === "totals") {
+    const labelMap: Record<string, string> = {
+      "over_1.5": "1.5-ზე მეტი გოლი",
+      "under_1.5": "1.5-ზე ნაკლები გოლი",
+      "over_2.5": "2.5-ზე მეტი გოლი",
+      "under_2.5": "2.5-ზე ნაკლები გოლი",
+      "over_3.5": "3.5-ზე მეტი გოლი",
+      "under_3.5": "3.5-ზე ნაკლები გოლი",
+    };
+    return labelMap[selection] ?? selection;
+  }
+  if (market === "btts") {
+    return selection === "yes" ? "ორივე გუნდი გაიტანს — კი" : "ორივე გუნდი გაიტანს — არა";
+  }
+  if (market === "dnb") {
+    return selection === "dnb_home"
+      ? `${homeShort} — ფრეზე დაბრუნება (DNB)`
+      : `${awayShort} — ფრეზე დაბრუნება (DNB)`;
+  }
+  return selection;
+}
+
+const georgianTranslationSchema = z.object({
+  headline: z.string().min(4).max(260),
+  executiveSummary: z.string().min(10).max(1200),
+  tacticalBreakdown: z.string().min(10).max(1500),
+  formSummary: z.string().min(10).max(1000),
+  injuryImpactSummary: z.string().min(10).max(1000),
+  homeStrengths: z.array(z.string().min(2).max(240)),
+  awayStrengths: z.array(z.string().min(2).max(240)),
+  keyFactors: z.array(
+    z.object({
+      title: z.string().min(2).max(140),
+      detail: z.string().min(4).max(360),
+    }),
+  ),
+  injuries: z.array(
+    z.object({
+      status: z.string().min(1).max(80),
+      note: z.string().min(2).max(280),
+    }),
+  ),
+  secondaryPickReasonings: z.array(z.string().min(4).max(360)),
+  riskWarnings: z.array(z.string().min(4).max(280)),
+});
+
+function buildDeterministicGeorgianFallback(
+  calibrated: CalibratedPredictionResult,
+  homeShort: string,
+  awayShort: string,
+): GeorgianLocalizedPrediction {
+  const recommendedLabelKa = formatPickLabelKa(
+    calibrated.recommendedMarket,
+    calibrated.recommendedSelection,
+    homeShort,
+    awayShort,
+  );
+  return {
+    headline: `${homeShort} — ${awayShort}: პროგნოზირებული ანგარიში ${calibrated.predictedHomeGoals}-${calibrated.predictedAwayGoals} • ${recommendedLabelKa}`,
+    recommendedLabel: recommendedLabelKa,
+    executiveSummary: `პრემიერ ლიგის AI მოდელის შეფასებით მატჩის სავარაუდო ანგარიშია ${calibrated.predictedHomeGoals}-${calibrated.predictedAwayGoals} (${homeShort} ${calibrated.homeWinProb}% • ფრე ${calibrated.drawProb}% • ${awayShort} ${calibrated.awayWinProb}%). მთავარი რეკომენდაცია: ${recommendedLabelKa} (${calibrated.recommendedOdds.toFixed(2)} კოეფიციენტი).`,
+    tacticalBreakdown: `მოსალოდნელი გოლების ბალანსი (${calibrated.analysis.homeRating.expectedGoals} vs ${calibrated.analysis.awayRating.expectedGoals} xG) და მიმდინარე ფორმა მიუთითებს დაძაბულ პრემიერ ლიგის დაპირისპირებაზე.`,
+    formSummary: `${homeShort}-ის ფორმის ინდექსია ${calibrated.analysis.homeRating.formRating}/100, ხოლო ${awayShort}-ის — ${calibrated.analysis.awayRating.formRating}/100.`,
+    injuryImpactSummary:
+      calibrated.analysis.injuries.length > 0
+        ? `მატჩის წინ დაფიქსირებულია ${calibrated.analysis.injuries.length} ტრავმის/ფიტნესის შეტყობინება.`
+        : "მატჩის წინ გადამწყვეტი ახალი ტრავმები არ ფიქსირდება.",
+    homeStrengths: [
+      `${homeShort}-ის საშინაო უპირატესობა და ტემპი`,
+      `შეტევის მოსალოდნელი ეფექტურობა: ${calibrated.analysis.homeRating.expectedGoals} xG`,
+    ],
+    awayStrengths: [
+      `${awayShort}-ის კონტრშეტევების საფრთხე`,
+      `გუნდის კონკურენტუნარიანი ფორმა (${calibrated.awayWinProb}% მოგების შანსი)`,
+    ],
+    keyFactors: calibrated.analysis.keyFactors.map((kf) => ({
+      title: kf.title,
+      detail: kf.detail,
+    })),
+    injuries: calibrated.analysis.injuries.map((inj) => ({
+      status: inj.status,
+      note: inj.note,
+    })),
+    secondaryPicks: calibrated.analysis.secondaryPicks.map((sp) => ({
+      label: formatPickLabelKa(sp.market, sp.selection, homeShort, awayShort),
+      reasoning: `AI ალბათობა: ${sp.probability}% • კოეფიციენტი: ${sp.marketOdds.toFixed(2)}`,
+    })),
+    riskWarnings: [
+      "სასტარტო შემადგენლობის გვიანმა ცვლილებებმა შესაძლოა გავლენა იქონიოს მატჩის დინამიკაზე.",
+    ],
+  };
 }
 
 export function computeValueEdgePct(aiProbPct: number, marketOdds: number): number {
@@ -867,7 +977,7 @@ Strict rules:
 
   // Node 6: Deterministic Validation, Calibration & Value-Edge Guardrails
   const validateAndCalibrate = async (state: GraphStateType): Promise<Partial<GraphStateType>> => {
-    await report("synthesizing", 97);
+    await report("synthesizing", 91);
     if (!state.tactical || !state.verdict) {
       throw new Error("Prediction graph did not produce tactical & verdict outputs");
     }
@@ -887,6 +997,135 @@ Strict rules:
     return { calibrated };
   };
 
+  // Node 7: Full Georgian (ქართული) Localization of all AI-generated analysis via GPT-6 Luna
+  const translateToGeorgian = async (state: GraphStateType): Promise<Partial<GraphStateType>> => {
+    await report("translating_ka", 96);
+    const calibrated = state.calibrated;
+    if (!calibrated) return {};
+
+    const homeShort = state.event.homeShortName ?? canonicalizeClubName(state.event.homeTeam);
+    const awayShort = state.event.awayShortName ?? canonicalizeClubName(state.event.awayTeam);
+    const recommendedLabelKa = formatPickLabelKa(
+      calibrated.recommendedMarket,
+      calibrated.recommendedSelection,
+      homeShort,
+      awayShort,
+    );
+
+    const fallbackKa = buildDeterministicGeorgianFallback(calibrated, homeShort, awayShort);
+
+    if (!config.openaiApiKey) {
+      return {
+        calibrated: {
+          ...calibrated,
+          analysis: {
+            ...calibrated.analysis,
+            latencyMs: Date.now() - startedAt,
+            ka: fallbackKa,
+          },
+        },
+      };
+    }
+
+    try {
+      const llm = new ChatOpenAI({
+        apiKey: config.openaiApiKey,
+        model: config.model || "gpt-6-luna",
+      });
+      const structured = llm.withStructuredOutput(georgianTranslationSchema, {
+        name: "premier_league_georgian_localization",
+      });
+
+      const sourcePayload = {
+        headline: calibrated.headline,
+        executiveSummary: calibrated.analysis.executiveSummary,
+        tacticalBreakdown: calibrated.analysis.tacticalBreakdown,
+        formSummary: calibrated.analysis.formSummary,
+        injuryImpactSummary: calibrated.analysis.injuryImpactSummary,
+        homeStrengths: calibrated.analysis.homeStrengths,
+        awayStrengths: calibrated.analysis.awayStrengths,
+        keyFactors: calibrated.analysis.keyFactors.map((k) => ({
+          title: k.title,
+          detail: k.detail,
+        })),
+        injuries: calibrated.analysis.injuries.map((inj) => ({
+          status: inj.status,
+          note: inj.note,
+        })),
+        secondaryPickReasonings: calibrated.analysis.secondaryPicks.map((sp) => sp.reasoning),
+        riskWarnings: calibrated.analysis.riskWarnings,
+      };
+
+      const kaRaw = await structured.invoke(
+        [
+          new SystemMessage(
+            `You are a native Georgian (ქართული) football journalist and sportsbook analyst.
+Translate EVERY field of the provided Premier League match prediction JSON into natural, crisp, idiomatic Georgian (ქართული ენა).
+Strict rules:
+- Use authentic Georgian football and betting terminology (e.g., პრემიერ ლიგა, ფორმა, ტრავმები, კონტრშეტევა, მოსალოდნელი გოლები xG, ორმაგი შანსი, ორივე გუნდი გაიტანს).
+- Keep all numbers, scorelines, percentages, odds, and xG values exact.
+- Preserve exact array lengths for homeStrengths, awayStrengths, keyFactors, injuries, secondaryPickReasonings, and riskWarnings.
+- Write all text strictly in Georgian script (except standard abbreviations like xG, 1X, X2, BTTS, DNB, or player/club names if commonly written in Latin/Georgian).`,
+          ),
+          new HumanMessage(JSON.stringify(sourcePayload, null, 2)),
+        ],
+        {
+          runName: "pl_georgian_localization",
+          tags: ["premier-league", "georgian", "ka", config.model],
+        },
+      );
+
+      const ka: GeorgianLocalizedPrediction = {
+        headline: kaRaw.headline || fallbackKa.headline,
+        recommendedLabel: recommendedLabelKa,
+        executiveSummary: kaRaw.executiveSummary || fallbackKa.executiveSummary,
+        tacticalBreakdown: kaRaw.tacticalBreakdown || fallbackKa.tacticalBreakdown,
+        formSummary: kaRaw.formSummary || fallbackKa.formSummary,
+        injuryImpactSummary: kaRaw.injuryImpactSummary || fallbackKa.injuryImpactSummary,
+        homeStrengths:
+          kaRaw.homeStrengths.length > 0 ? kaRaw.homeStrengths : fallbackKa.homeStrengths,
+        awayStrengths:
+          kaRaw.awayStrengths.length > 0 ? kaRaw.awayStrengths : fallbackKa.awayStrengths,
+        keyFactors: calibrated.analysis.keyFactors.map((orig, i) => ({
+          title: kaRaw.keyFactors[i]?.title ?? orig.title,
+          detail: kaRaw.keyFactors[i]?.detail ?? orig.detail,
+        })),
+        injuries: calibrated.analysis.injuries.map((orig, i) => ({
+          status: kaRaw.injuries[i]?.status ?? orig.status,
+          note: kaRaw.injuries[i]?.note ?? orig.note,
+        })),
+        secondaryPicks: calibrated.analysis.secondaryPicks.map((sp, i) => ({
+          label: formatPickLabelKa(sp.market, sp.selection, homeShort, awayShort),
+          reasoning: kaRaw.secondaryPickReasonings[i] ?? sp.reasoning,
+        })),
+        riskWarnings: kaRaw.riskWarnings.length > 0 ? kaRaw.riskWarnings : fallbackKa.riskWarnings,
+      };
+
+      return {
+        calibrated: {
+          ...calibrated,
+          analysis: {
+            ...calibrated.analysis,
+            latencyMs: Date.now() - startedAt,
+            ka,
+          },
+        },
+      };
+    } catch (err) {
+      logger?.warn({ err }, "Georgian AI localization fell back to deterministic template");
+      return {
+        calibrated: {
+          ...calibrated,
+          analysis: {
+            ...calibrated.analysis,
+            latencyMs: Date.now() - startedAt,
+            ka: fallbackKa,
+          },
+        },
+      };
+    }
+  };
+
   const graph = new StateGraph(PredictorGraphState)
     .addNode("gatherMatchData", gatherMatchData)
     .addNode("syncAndIndexNews", syncAndIndexNews)
@@ -894,13 +1133,15 @@ Strict rules:
     .addNode("analyzeTactics", analyzeTactics)
     .addNode("synthesizeVerdict", synthesizeVerdict)
     .addNode("validateAndCalibrate", validateAndCalibrate)
+    .addNode("translateToGeorgian", translateToGeorgian)
     .addEdge(START, "gatherMatchData")
     .addEdge("gatherMatchData", "syncAndIndexNews")
     .addEdge("syncAndIndexNews", "ragRetrieve")
     .addEdge("ragRetrieve", "analyzeTactics")
     .addEdge("analyzeTactics", "synthesizeVerdict")
     .addEdge("synthesizeVerdict", "validateAndCalibrate")
-    .addEdge("validateAndCalibrate", END)
+    .addEdge("validateAndCalibrate", "translateToGeorgian")
+    .addEdge("translateToGeorgian", END)
     .compile();
 
   const finalState = await graph.invoke(

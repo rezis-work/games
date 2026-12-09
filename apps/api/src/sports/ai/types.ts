@@ -9,6 +9,7 @@ export type PredictionStage =
   | "rag_retrieval"
   | "analyzing_form"
   | "synthesizing"
+  | "translating_ka"
   | "completed"
   | "failed";
 
@@ -77,6 +78,30 @@ export interface TeamRatingSnapshot {
   readonly recentForm: string | null;
 }
 
+export interface GeorgianLocalizedPrediction {
+  readonly headline: string;
+  readonly recommendedLabel: string;
+  readonly executiveSummary: string;
+  readonly tacticalBreakdown: string;
+  readonly formSummary: string;
+  readonly injuryImpactSummary: string;
+  readonly homeStrengths: readonly string[];
+  readonly awayStrengths: readonly string[];
+  readonly keyFactors: ReadonlyArray<{
+    readonly title: string;
+    readonly detail: string;
+  }>;
+  readonly injuries: ReadonlyArray<{
+    readonly status: string;
+    readonly note: string;
+  }>;
+  readonly secondaryPicks: ReadonlyArray<{
+    readonly label: string;
+    readonly reasoning: string;
+  }>;
+  readonly riskWarnings: readonly string[];
+}
+
 export interface PredictionAnalysisDossier {
   readonly executiveSummary: string;
   readonly tacticalBreakdown: string;
@@ -99,6 +124,7 @@ export interface PredictionAnalysisDossier {
   readonly latencyMs: number;
   readonly langsmithProject: string | null;
   readonly generatedAt: string;
+  readonly ka?: GeorgianLocalizedPrediction;
 }
 
 export interface SportsAiPredictionView {
@@ -124,6 +150,7 @@ export interface SportsAiPredictionView {
   readonly recommendedMarket: FootballMarket | null;
   readonly recommendedSelection: FootballSelection | null;
   readonly recommendedLabel: string | null;
+  readonly recommendedLabelKa: string | null;
   readonly recommendedOdds: number | null;
   readonly predictedOutcome: "home" | "draw" | "away" | null;
   readonly predictedHomeGoals: number | null;
@@ -135,6 +162,7 @@ export interface SportsAiPredictionView {
   readonly valueEdgePct: number | null;
   readonly riskLevel: "low" | "medium" | "high" | null;
   readonly headline: string | null;
+  readonly headlineKa: string | null;
   readonly analysis: PredictionAnalysisDossier | null;
   readonly actualOutcome: "home" | "draw" | "away" | null;
   readonly outcomeCorrect: boolean | null;

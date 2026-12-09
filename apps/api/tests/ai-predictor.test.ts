@@ -329,6 +329,10 @@ describe("Premier League AI Predictor — Background Queue & API Integration", (
     expect(finalPred.recommendedMarket).toBeTruthy();
     expect(finalPred.recommendedOdds).toBeGreaterThan(1);
     expect(finalPred.analysis.ragDocsUsed).toBeGreaterThan(0);
+    expect(finalPred.headlineKa).toMatch(/[\u10A0-\u10FF]/);
+    expect(finalPred.recommendedLabelKa).toMatch(/[\u10A0-\u10FF]/);
+    expect(finalPred.analysis.ka.executiveSummary).toMatch(/[\u10A0-\u10FF]/);
+    expect(finalPred.analysis.ka.tacticalBreakdown).toMatch(/[\u10A0-\u10FF]/);
 
     // Predictions table endpoint returns the persisted prediction & summary KPIs
     const listRes = await app.inject({

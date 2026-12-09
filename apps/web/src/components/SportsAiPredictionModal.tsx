@@ -6,18 +6,20 @@ import type {
   PredictionStage,
   SportsAiPredictionView,
 } from "@/lib/apiTransport";
+import { useI18n } from "@/lib/i18n";
 import { useEffect } from "react";
 
 const STAGE_STEPS: ReadonlyArray<{
   readonly key: PredictionStage;
-  readonly label: string;
-  readonly short: string;
+  readonly shortEn: string;
+  readonly shortKa: string;
 }> = [
-  { key: "gathering_data", label: "Match Stats, Form & Standings", short: "Stats" },
-  { key: "ingesting_news", label: "Scraping PL News & Injuries", short: "News" },
-  { key: "rag_retrieval", label: "Qdrant Vector RAG Retrieval", short: "Qdrant RAG" },
-  { key: "analyzing_form", label: "GPT-6 Luna Tactical & xG Model", short: "Tactics" },
-  { key: "synthesizing", label: "Calibrating Odds & Value Edge", short: "Verdict" },
+  { key: "gathering_data", shortEn: "Stats", shortKa: "სტატისტიკა" },
+  { key: "ingesting_news", shortEn: "News", shortKa: "სიახლეები" },
+  { key: "rag_retrieval", shortEn: "Qdrant RAG", shortKa: "Qdrant RAG" },
+  { key: "analyzing_form", shortEn: "Tactics", shortKa: "ტაქტიკა" },
+  { key: "synthesizing", shortEn: "Verdict", shortKa: "პროგნოზი" },
+  { key: "translating_ka", shortEn: "KA / EN", shortKa: "ქართული" },
 ];
 
 function stageIndex(stage: PredictionStage): number {
@@ -26,10 +28,10 @@ function stageIndex(stage: PredictionStage): number {
   return idx >= 0 ? idx : 0;
 }
 
-function formatDateTime(iso: string): string {
+function formatDateTime(iso: string, locale: "en" | "ka"): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString("en-US", {
+  return d.toLocaleString(locale === "ka" ? "ka-GE" : "en-US", {
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -38,11 +40,29 @@ function formatDateTime(iso: string): string {
   });
 }
 
+function riskLabel(risk: "low" | "medium" | "high", isKa: boolean): string {
+  if (!isKa) return `${risk} Risk`;
+  if (risk === "low") return "დაბალი რისკი";
+  if (risk === "medium") return "საშუალო რისკი";
+  return "მაღალი რისკი";
+}
+
+function severityLabel(sev: "low" | "moderate" | "severe", isKa: boolean): string {
+  if (!isKa) return sev;
+  if (sev === "low") return "დაბალი";
+  if (sev === "moderate") return "საშუალო";
+  return "მაღალი";
+}
+
 function Crest({
   src,
   name,
   size = "md",
-}: { src: string | null; name: string; size?: "sm" | "md" | "lg" }) {
+}: {
+  src: string | null;
+  name: string;
+  size?: "sm" | "md" | "lg";
+}) {
   const dim =
     size === "lg"
       ? "h-12 w-12 text-xs"
@@ -92,13 +112,13 @@ function RatingBar({
         </span>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <div className="flex justify-end overflow-hidden rounded-full bg-slate-800/90 h-2">
+        <div className="flex h-2 justify-end overflow-hidden rounded-full bg-slate-800/90">
           <div
             className="h-full rounded-full bg-gradient-to-l from-emerald-400 to-emerald-600 transition-all duration-500"
             style={{ width: `${hPct}%` }}
           />
         </div>
-        <div className="overflow-hidden rounded-full bg-slate-800/90 h-2">
+        <div className="h-2 overflow-hidden rounded-full bg-slate-800/90">
           <div
             className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-violet-500 transition-all duration-500"
             style={{ width: `${aPct}%` }}
@@ -125,10 +145,10 @@ function FormPills({ form }: { form: string | null }) {
           key={slot.slotKey}
           className={`inline-flex h-5 w-5 items-center justify-center rounded text-[10px] font-black ${
             slot.c === "W"
-              ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/40"
+              ? "border border-emerald-400/40 bg-emerald-500/20 text-emerald-300"
               : slot.c === "D"
-                ? "bg-amber-500/20 text-amber-300 border border-amber-400/40"
-                : "bg-rose-500/20 text-rose-300 border border-rose-400/40"
+                ? "border border-amber-400/40 bg-amber-500/20 text-amber-300"
+                : "border border-rose-400/40 bg-rose-500/20 text-rose-300"
           }`}
         >
           {slot.c}
@@ -162,6 +182,9 @@ export function SportsAiPredictionModal({
   refreshing = false,
   onAddPickToSlip,
 }: SportsAiPredictionModalProps) {
+  const { locale, setLocale } = useI18n();
+  const isKa = locale === "ka";
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -172,13 +195,37 @@ export function SportsAiPredictionModal({
 
   const isRunning = prediction.status === "queued" || prediction.status === "processing";
   const analysis = prediction.analysis;
+  const ka = analysis?.ka;
   const currentStep = stageIndex(prediction.stage);
+
+  const displayHeadline = isKa ? (ka?.headline ?? prediction.headline) : prediction.headline;
+  const displayRecommendedLabel = isKa
+    ? (prediction.recommendedLabelKa ?? ka?.recommendedLabel ?? prediction.recommendedLabel)
+    : prediction.recommendedLabel;
+  const displayExecSummary = isKa
+    ? (ka?.executiveSummary ?? analysis?.executiveSummary)
+    : analysis?.executiveSummary;
+  const displayFormSummary = isKa
+    ? (ka?.formSummary ?? analysis?.formSummary)
+    : analysis?.formSummary;
+  const displayInjurySummary = isKa
+    ? (ka?.injuryImpactSummary ?? analysis?.injuryImpactSummary)
+    : analysis?.injuryImpactSummary;
+  const displayTactical = isKa
+    ? (ka?.tacticalBreakdown ?? analysis?.tacticalBreakdown)
+    : analysis?.tacticalBreakdown;
+  const displayHomeStrengths =
+    isKa && ka?.homeStrengths.length ? ka.homeStrengths : (analysis?.homeStrengths ?? []);
+  const displayAwayStrengths =
+    isKa && ka?.awayStrengths.length ? ka.awayStrengths : (analysis?.awayStrengths ?? []);
+  const displayRiskWarnings =
+    isKa && ka?.riskWarnings.length ? ka.riskWarnings : (analysis?.riskWarnings ?? []);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5">
       <button
         type="button"
-        aria-label="Close AI prediction dossier"
+        aria-label={isKa ? "დახურვა" : "Close AI prediction dossier"}
         onClick={onClose}
         className="fixed inset-0 bg-black/80 backdrop-blur-md"
       />
@@ -194,22 +241,41 @@ export function SportsAiPredictionModal({
               <span>{prediction.model}</span>
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-semibold text-cyan-200">
-              <span>🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League</span>
+              <span>🏴󠁧󠁢󠁥󠁮󠁧󠁿 {isKa ? "პრემიერ ლიგა" : "Premier League"}</span>
             </span>
             {analysis?.retrievalMode === "qdrant" && (
               <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
                 <span>●</span>
-                <span>Qdrant RAG ({analysis.ragDocsUsed} docs)</span>
-              </span>
-            )}
-            {analysis?.langsmithProject && (
-              <span className="hidden sm:inline-flex items-center rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[10px] font-medium text-slate-300">
-                LangSmith Traced
+                <span>
+                  Qdrant RAG ({analysis.ragDocsUsed} {isKa ? "წყარო" : "docs"})
+                </span>
               </span>
             )}
           </div>
 
           <div className="flex items-center gap-2">
+            {/* Quick Georgian / English switcher */}
+            <div className="inline-flex rounded-xl border border-white/15 bg-slate-900/90 p-0.5 text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => setLocale("ka")}
+                className={`rounded-lg px-2 py-1 transition ${
+                  isKa ? "bg-emerald-500 text-slate-950" : "text-slate-300 hover:text-white"
+                }`}
+              >
+                🇬🇪 ქარ
+              </button>
+              <button
+                type="button"
+                onClick={() => setLocale("en")}
+                className={`rounded-lg px-2 py-1 transition ${
+                  !isKa ? "bg-emerald-500 text-slate-950" : "text-slate-300 hover:text-white"
+                }`}
+              >
+                🇬🇧 EN
+              </button>
+            </div>
+
             {onRefresh && !isRunning && (
               <button
                 type="button"
@@ -217,14 +283,20 @@ export function SportsAiPredictionModal({
                 onClick={() => onRefresh(prediction.eventId)}
                 className="rounded-xl border border-violet-400/35 bg-violet-500/15 px-3 py-1.5 text-xs font-semibold text-violet-200 transition hover:bg-violet-500/25 disabled:opacity-50"
               >
-                {refreshing ? "Queueing…" : "↻ Re-Analyze"}
+                {refreshing
+                  ? isKa
+                    ? "რიგშია…"
+                    : "Queueing…"
+                  : isKa
+                    ? "↻ ხელახალი ანალიზი"
+                    : "↻ Re-Analyze"}
               </button>
             )}
             <button
               type="button"
               onClick={onClose}
               className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-300 transition hover:bg-white/10 hover:text-white"
-              aria-label="Close dossier"
+              aria-label={isKa ? "დახურვა" : "Close dossier"}
             >
               ✕
             </button>
@@ -233,6 +305,24 @@ export function SportsAiPredictionModal({
 
         {/* Scrollable Body */}
         <div className="relative flex-1 space-y-5 overflow-y-auto px-5 py-5">
+          {/* Prompt if older prediction lacks Georgian AI translation */}
+          {isKa && prediction.status === "completed" && analysis && !ka && onRefresh && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+              <span>
+                ეს პროგნოზი ქართული თარგმანის დამატებამდეა შექმნილი — განაახლე სრული ქართული AI
+                ანალიზისთვის.
+              </span>
+              <button
+                type="button"
+                disabled={refreshing}
+                onClick={() => onRefresh(prediction.eventId)}
+                className="rounded-lg bg-amber-400 px-3 py-1 text-[11px] font-black text-slate-950 hover:brightness-110"
+              >
+                ↻ ქართულად განახლება
+              </button>
+            </div>
+          )}
+
           {/* Matchup Hero */}
           <div className="rounded-2xl border border-white/10 bg-gradient-to-br from-slate-900/90 via-[#0d1629] to-slate-900/90 p-5">
             <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
@@ -244,8 +334,10 @@ export function SportsAiPredictionModal({
                   </p>
                   <p className="text-[11px] text-slate-400">
                     {analysis?.homeRating.standingsRank
-                      ? `#${analysis.homeRating.standingsRank} PL • ${analysis.homeRating.standingsPoints ?? 0} pts`
-                      : "Home"}
+                      ? `#${analysis.homeRating.standingsRank} PL • ${analysis.homeRating.standingsPoints ?? 0} ${isKa ? "ქულა" : "pts"}`
+                      : isKa
+                        ? "მასპინძელი"
+                        : "Home"}
                   </p>
                   <div className="mt-1 flex justify-center sm:justify-start">
                     <FormPills form={analysis?.homeRating.recentForm ?? null} />
@@ -259,7 +351,7 @@ export function SportsAiPredictionModal({
                 prediction.predictedAwayGoals !== null ? (
                   <>
                     <span className="text-[10px] font-bold uppercase tracking-widest text-violet-300">
-                      AI Projected Score
+                      {isKa ? "AI პროგნოზირებული ანგარიში" : "AI Projected Score"}
                     </span>
                     <div className="mt-1 rounded-2xl border border-violet-400/40 bg-violet-500/15 px-4 py-1.5 font-mono text-2xl font-black tracking-wider text-white sm:text-3xl">
                       {prediction.predictedHomeGoals} — {prediction.predictedAwayGoals}
@@ -269,13 +361,13 @@ export function SportsAiPredictionModal({
                   <span className="font-mono text-lg font-black text-slate-500">VS</span>
                 )}
                 <span className="mt-1.5 text-[11px] text-slate-400">
-                  {formatDateTime(prediction.commenceTime)}
+                  {formatDateTime(prediction.commenceTime, locale)}
                 </span>
                 {prediction.eventStatus === "finished" &&
                   prediction.homeScore !== null &&
                   prediction.awayScore !== null && (
                     <span className="mt-1 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 font-mono text-[11px] font-bold text-slate-200">
-                      FT: {prediction.homeScore}-{prediction.awayScore}
+                      {isKa ? "საბოლოო" : "FT"}: {prediction.homeScore}-{prediction.awayScore}
                     </span>
                   )}
               </div>
@@ -288,8 +380,10 @@ export function SportsAiPredictionModal({
                   </p>
                   <p className="text-[11px] text-slate-400">
                     {analysis?.awayRating.standingsRank
-                      ? `#${analysis.awayRating.standingsRank} PL • ${analysis.awayRating.standingsPoints ?? 0} pts`
-                      : "Away"}
+                      ? `#${analysis.awayRating.standingsRank} PL • ${analysis.awayRating.standingsPoints ?? 0} ${isKa ? "ქულა" : "pts"}`
+                      : isKa
+                        ? "სტუმარი"
+                        : "Away"}
                   </p>
                   <div className="mt-1 flex justify-center sm:justify-end">
                     <FormPills form={analysis?.awayRating.recentForm ?? null} />
@@ -308,7 +402,9 @@ export function SportsAiPredictionModal({
                     <span className="text-emerald-300">
                       1 • {prediction.homeShortName} {prediction.homeWinProb}%
                     </span>
-                    <span className="text-amber-300">X • Draw {prediction.drawProb}%</span>
+                    <span className="text-amber-300">
+                      X • {isKa ? "ფრე" : "Draw"} {prediction.drawProb}%
+                    </span>
                     <span className="text-cyan-300">
                       2 • {prediction.awayShortName} {prediction.awayWinProb}%
                     </span>
@@ -335,7 +431,9 @@ export function SportsAiPredictionModal({
                 <div className="flex items-center gap-2.5">
                   <span className="inline-block h-3 w-3 animate-ping rounded-full bg-violet-400" />
                   <p className="text-sm font-bold text-white">
-                    LangGraph AI Agent Running in Background…
+                    {isKa
+                      ? "LangGraph AI აგენტი ფონურ რეჟიმში მუშაობს…"
+                      : "LangGraph AI Agent Running in Background…"}
                   </p>
                 </div>
                 <span className="font-mono text-sm font-black text-violet-300">
@@ -348,14 +446,14 @@ export function SportsAiPredictionModal({
                   style={{ width: `${Math.max(8, prediction.progress)}%` }}
                 />
               </div>
-              <div className="mt-4 grid gap-2 sm:grid-cols-5">
+              <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-6">
                 {STAGE_STEPS.map((step, i) => {
                   const done = i < currentStep;
                   const active = i === currentStep;
                   return (
                     <div
                       key={step.key}
-                      className={`rounded-xl border px-2.5 py-2 text-center text-[11px] font-semibold transition ${
+                      className={`rounded-xl border px-2 py-2 text-center text-[11px] font-semibold transition ${
                         done
                           ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-200"
                           : active
@@ -364,7 +462,7 @@ export function SportsAiPredictionModal({
                       }`}
                     >
                       <div>{done ? "✓" : active ? "◌" : `${i + 1}.`}</div>
-                      <div className="mt-0.5">{step.short}</div>
+                      <div className="mt-0.5">{isKa ? step.shortKa : step.shortEn}</div>
                     </div>
                   );
                 })}
@@ -375,10 +473,14 @@ export function SportsAiPredictionModal({
           {/* Failed State */}
           {prediction.status === "failed" && (
             <div className="rounded-2xl border border-rose-500/40 bg-rose-950/30 p-4 text-sm text-rose-200">
-              <p className="font-bold">Prediction job failed</p>
+              <p className="font-bold">
+                {isKa ? "პროგნოზის გენერაცია ვერ დასრულდა" : "Prediction job failed"}
+              </p>
               <p className="mt-1 text-xs text-rose-300/90">
                 {prediction.errorMessage ??
-                  "Unexpected error while running the LangGraph pipeline."}
+                  (isKa
+                    ? "მოხდა მოულოდნელი შეცდომა LangGraph პროცესში."
+                    : "Unexpected error while running the LangGraph pipeline.")}
               </p>
             </div>
           )}
@@ -392,7 +494,7 @@ export function SportsAiPredictionModal({
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="rounded-md bg-emerald-500/20 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-300">
-                        Top AI Value Pick
+                        {isKa ? "მთავარი AI რეკომენდაცია" : "Top AI Value Pick"}
                       </span>
                       {prediction.valueEdgePct !== null && (
                         <span
@@ -403,12 +505,12 @@ export function SportsAiPredictionModal({
                           }`}
                         >
                           {prediction.valueEdgePct > 0 ? "+" : ""}
-                          {prediction.valueEdgePct}% Edge vs Bookie
+                          {prediction.valueEdgePct}% {isKa ? "უპირატესობა" : "Edge vs Bookie"}
                         </span>
                       )}
                       {prediction.confidence !== null && (
                         <span className="rounded-md bg-violet-500/20 px-2 py-0.5 font-mono text-[11px] font-bold text-violet-200">
-                          {prediction.confidence}% Confidence
+                          {prediction.confidence}% {isKa ? "სანდოობა" : "Confidence"}
                         </span>
                       )}
                       {prediction.riskLevel && (
@@ -421,26 +523,24 @@ export function SportsAiPredictionModal({
                                 : "bg-rose-500/15 text-rose-300"
                           }`}
                         >
-                          {prediction.riskLevel} Risk
+                          {riskLabel(prediction.riskLevel, isKa)}
                         </span>
                       )}
                     </div>
                     <h3 className="text-base font-black text-white sm:text-lg">
-                      {prediction.headline}
+                      {displayHeadline}
                     </h3>
-                    <p className="text-xs leading-relaxed text-slate-300">
-                      {analysis.executiveSummary}
-                    </p>
+                    <p className="text-xs leading-relaxed text-slate-300">{displayExecSummary}</p>
                   </div>
 
                   {prediction.recommendedMarket &&
                     prediction.recommendedSelection &&
-                    prediction.recommendedLabel &&
+                    displayRecommendedLabel &&
                     prediction.recommendedOdds && (
                       <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">
                         <div className="rounded-xl border border-emerald-400/35 bg-slate-950/70 px-4 py-2.5 text-center">
                           <div className="text-[11px] font-semibold text-slate-400">
-                            {prediction.recommendedLabel}
+                            {displayRecommendedLabel}
                           </div>
                           <div className="font-mono text-xl font-black text-emerald-300">
                             {prediction.recommendedOdds.toFixed(2)}
@@ -457,14 +557,14 @@ export function SportsAiPredictionModal({
                                 commenceTime: prediction.commenceTime,
                                 market: prediction.recommendedMarket!,
                                 selection: prediction.recommendedSelection!,
-                                selectionLabel: prediction.recommendedLabel!,
+                                selectionLabel: displayRecommendedLabel,
                                 odds: prediction.recommendedOdds!,
                               });
                               onClose();
                             }}
                             className="rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 px-4 py-2 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/25 transition hover:brightness-110"
                           >
-                            + Add AI Pick to Betslip
+                            {isKa ? "+ დამატება ბილეთში" : "+ Add AI Pick to Betslip"}
                           </button>
                         )}
                       </div>
@@ -481,7 +581,13 @@ export function SportsAiPredictionModal({
                           : "bg-rose-500/20 text-rose-300"
                       }`}
                     >
-                      {prediction.outcomeCorrect ? "✓ 1X2 Outcome Correct" : "✕ 1X2 Outcome Missed"}
+                      {prediction.outcomeCorrect
+                        ? isKa
+                          ? "✓ 1X2 შედეგი გამოცნობილია"
+                          : "✓ 1X2 Outcome Correct"
+                        : isKa
+                          ? "✕ 1X2 შედეგი აცდა"
+                          : "✕ 1X2 Outcome Missed"}
                     </span>
                     {prediction.pickWon !== null && (
                       <span
@@ -491,12 +597,18 @@ export function SportsAiPredictionModal({
                             : "bg-rose-500/20 text-rose-300"
                         }`}
                       >
-                        {prediction.pickWon ? "✓ Top AI Pick WON" : "✕ Top AI Pick Lost"}
+                        {prediction.pickWon
+                          ? isKa
+                            ? "✓ მთავარი AI არჩევანი მოიგო"
+                            : "✓ Top AI Pick WON"
+                          : isKa
+                            ? "✕ მთავარი AI არჩევანი წააგო"
+                            : "✕ Top AI Pick Lost"}
                       </span>
                     )}
                     {prediction.exactScoreCorrect && (
                       <span className="rounded-full bg-amber-500/25 px-2.5 py-0.5 text-amber-200">
-                        🎯 Exact Score Nailed!
+                        {isKa ? "🎯 ზუსტი ანგარიში გამოცნობილია!" : "🎯 Exact Score Nailed!"}
                       </span>
                     )}
                   </div>
@@ -508,89 +620,96 @@ export function SportsAiPredictionModal({
                 <div className="space-y-4 rounded-2xl border border-white/10 bg-slate-900/60 p-4">
                   <div className="flex items-center justify-between">
                     <h4 className="text-xs font-black uppercase tracking-wider text-slate-300">
-                      Team Power & Expected Goals (xG)
+                      {isKa
+                        ? "გუნდების ძალა და მოსალოდნელი გოლები (xG)"
+                        : "Team Power & Expected Goals (xG)"}
                     </h4>
-                    <span className="text-[10px] font-mono text-slate-500">
-                      {(analysis.latencyMs / 1000).toFixed(1)}s compute
+                    <span className="font-mono text-[10px] text-slate-500">
+                      {(analysis.latencyMs / 1000).toFixed(1)}s
                     </span>
                   </div>
                   <RatingBar
-                    label="Expected Goals (xG)"
+                    label={isKa ? "მოსალოდნელი გოლები (xG)" : "Expected Goals (xG)"}
                     homeVal={analysis.homeRating.expectedGoals}
                     awayVal={analysis.awayRating.expectedGoals}
                     max={3.5}
                   />
                   <RatingBar
-                    label="Form Index"
+                    label={isKa ? "ფორმის ინდექსი" : "Form Index"}
                     homeVal={analysis.homeRating.formRating}
                     awayVal={analysis.awayRating.formRating}
                   />
                   <RatingBar
-                    label="Attack Power"
+                    label={isKa ? "შეტევის ძალა" : "Attack Power"}
                     homeVal={analysis.homeRating.attackRating}
                     awayVal={analysis.awayRating.attackRating}
                   />
                   <RatingBar
-                    label="Defensive Solidity"
+                    label={isKa ? "დაცვის სიმყარე" : "Defensive Solidity"}
                     homeVal={analysis.homeRating.defenseRating}
                     awayVal={analysis.awayRating.defenseRating}
                   />
                   <p className="border-t border-white/10 pt-3 text-xs leading-relaxed text-slate-300">
-                    {analysis.formSummary}
+                    {displayFormSummary}
                   </p>
                 </div>
 
                 {/* Secondary Betting Angles */}
                 <div className="space-y-3 rounded-2xl border border-white/10 bg-slate-900/60 p-4">
                   <h4 className="text-xs font-black uppercase tracking-wider text-slate-300">
-                    Secondary Market Angles
+                    {isKa ? "დამატებითი ფსონების ვარიანტები" : "Secondary Market Angles"}
                   </h4>
                   <div className="space-y-2.5">
-                    {analysis.secondaryPicks.map((sp) => (
-                      <div
-                        key={`${sp.market}-${sp.selection}`}
-                        className="rounded-xl border border-white/10 bg-slate-950/60 p-3"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div>
-                            <p className="text-xs font-bold text-white">{sp.label}</p>
-                            <p className="mt-0.5 text-[11px] text-slate-400">{sp.reasoning}</p>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-2">
-                            <div className="text-right">
-                              <div className="font-mono text-xs font-black text-emerald-300">
-                                {sp.marketOdds.toFixed(2)}
-                              </div>
-                              <div className="font-mono text-[10px] text-slate-400">
-                                {sp.probability}% • {sp.valueEdgePct > 0 ? "+" : ""}
-                                {sp.valueEdgePct}%
-                              </div>
+                    {analysis.secondaryPicks.map((sp, i) => {
+                      const spKa = ka?.secondaryPicks[i];
+                      const spLabel = isKa && spKa?.label ? spKa.label : sp.label;
+                      const spReason = isKa && spKa?.reasoning ? spKa.reasoning : sp.reasoning;
+                      return (
+                        <div
+                          key={`${sp.market}-${sp.selection}`}
+                          className="rounded-xl border border-white/10 bg-slate-950/60 p-3"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <p className="text-xs font-bold text-white">{spLabel}</p>
+                              <p className="mt-0.5 text-[11px] text-slate-400">{spReason}</p>
                             </div>
-                            {onAddPickToSlip && prediction.canBet && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onAddPickToSlip({
-                                    eventId: prediction.eventId,
-                                    homeTeam: prediction.homeShortName,
-                                    awayTeam: prediction.awayShortName,
-                                    commenceTime: prediction.commenceTime,
-                                    market: sp.market,
-                                    selection: sp.selection,
-                                    selectionLabel: sp.label,
-                                    odds: sp.marketOdds,
-                                  });
-                                  onClose();
-                                }}
-                                className="rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/25"
-                              >
-                                + Slip
-                              </button>
-                            )}
+                            <div className="flex shrink-0 items-center gap-2">
+                              <div className="text-right">
+                                <div className="font-mono text-xs font-black text-emerald-300">
+                                  {sp.marketOdds.toFixed(2)}
+                                </div>
+                                <div className="font-mono text-[10px] text-slate-400">
+                                  {sp.probability}% • {sp.valueEdgePct > 0 ? "+" : ""}
+                                  {sp.valueEdgePct}%
+                                </div>
+                              </div>
+                              {onAddPickToSlip && prediction.canBet && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onAddPickToSlip({
+                                      eventId: prediction.eventId,
+                                      homeTeam: prediction.homeShortName,
+                                      awayTeam: prediction.awayShortName,
+                                      commenceTime: prediction.commenceTime,
+                                      market: sp.market,
+                                      selection: sp.selection,
+                                      selectionLabel: spLabel,
+                                      odds: sp.marketOdds,
+                                    });
+                                    onClose();
+                                  }}
+                                  className="rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/25"
+                                >
+                                  {isKa ? "+ ბილეთი" : "+ Slip"}
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               </div>
@@ -599,51 +718,56 @@ export function SportsAiPredictionModal({
               <div className="rounded-2xl border border-amber-400/25 bg-amber-950/15 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-xs font-black uppercase tracking-wider text-amber-200">
-                    🚑 Injury & Team News Impact
+                    🚑 {isKa ? "ტრავმები და შემადგენლობის გავლენა" : "Injury & Team News Impact"}
                   </h4>
                   <div className="flex items-center gap-2 text-[11px]">
                     <span className="rounded-full border border-white/10 bg-slate-900/70 px-2.5 py-0.5 text-slate-300">
                       {prediction.homeShortName}:{" "}
                       <strong className="uppercase text-amber-300">
-                        {analysis.homeRating.injurySeverity}
+                        {severityLabel(analysis.homeRating.injurySeverity, isKa)}
                       </strong>
                     </span>
                     <span className="rounded-full border border-white/10 bg-slate-900/70 px-2.5 py-0.5 text-slate-300">
                       {prediction.awayShortName}:{" "}
                       <strong className="uppercase text-amber-300">
-                        {analysis.awayRating.injurySeverity}
+                        {severityLabel(analysis.awayRating.injurySeverity, isKa)}
                       </strong>
                     </span>
                   </div>
                 </div>
                 <p className="mt-2 text-xs leading-relaxed text-slate-300">
-                  {analysis.injuryImpactSummary}
+                  {displayInjurySummary}
                 </p>
                 {analysis.injuries.length > 0 && (
                   <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                    {analysis.injuries.map((inj, i) => (
-                      <div
-                        key={`${inj.player}-${i}`}
-                        className="rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2 text-xs"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-white">
-                            {inj.player}{" "}
-                            <span className="font-normal text-slate-400">({inj.teamName})</span>
-                          </span>
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-                              inj.impact === "high"
-                                ? "bg-rose-500/20 text-rose-300"
-                                : "bg-amber-500/20 text-amber-300"
-                            }`}
-                          >
-                            {inj.status}
-                          </span>
+                    {analysis.injuries.map((inj, i) => {
+                      const injKa = ka?.injuries[i];
+                      return (
+                        <div
+                          key={`${inj.player}-${inj.team}`}
+                          className="rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-white">
+                              {inj.player}{" "}
+                              <span className="font-normal text-slate-400">({inj.teamName})</span>
+                            </span>
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                                inj.impact === "high"
+                                  ? "bg-rose-500/20 text-rose-300"
+                                  : "bg-amber-500/20 text-amber-300"
+                              }`}
+                            >
+                              {isKa && injKa?.status ? injKa.status : inj.status}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-[11px] text-slate-400">
+                            {isKa && injKa?.note ? injKa.note : inj.note}
+                          </p>
                         </div>
-                        <p className="mt-1 text-[11px] text-slate-400">{inj.note}</p>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -652,28 +776,26 @@ export function SportsAiPredictionModal({
               <div className="grid gap-4 lg:grid-cols-2">
                 <div className="space-y-3 rounded-2xl border border-white/10 bg-slate-900/60 p-4">
                   <h4 className="text-xs font-black uppercase tracking-wider text-slate-300">
-                    🎯 Tactical Breakdown
+                    🎯 {isKa ? "ტაქტიკური ანალიზი" : "Tactical Breakdown"}
                   </h4>
-                  <p className="text-xs leading-relaxed text-slate-300">
-                    {analysis.tacticalBreakdown}
-                  </p>
+                  <p className="text-xs leading-relaxed text-slate-300">{displayTactical}</p>
                   <div className="grid gap-3 pt-1 sm:grid-cols-2">
                     <div>
                       <p className="text-[11px] font-bold text-emerald-300">
-                        {prediction.homeShortName} Edges
+                        {prediction.homeShortName} {isKa ? "— ძლიერი მხარეები" : "Edges"}
                       </p>
                       <ul className="mt-1 space-y-1 text-[11px] text-slate-300">
-                        {analysis.homeStrengths.map((s) => (
+                        {displayHomeStrengths.map((s) => (
                           <li key={s}>• {s}</li>
                         ))}
                       </ul>
                     </div>
                     <div>
                       <p className="text-[11px] font-bold text-cyan-300">
-                        {prediction.awayShortName} Edges
+                        {prediction.awayShortName} {isKa ? "— ძლიერი მხარეები" : "Edges"}
                       </p>
                       <ul className="mt-1 space-y-1 text-[11px] text-slate-300">
-                        {analysis.awayStrengths.map((s) => (
+                        {displayAwayStrengths.map((s) => (
                           <li key={s}>• {s}</li>
                         ))}
                       </ul>
@@ -681,7 +803,9 @@ export function SportsAiPredictionModal({
                   </div>
                   {analysis.h2hSummary && (
                     <div className="rounded-xl border border-white/10 bg-slate-950/60 p-2.5 text-[11px] text-slate-300">
-                      <span className="font-bold text-slate-200">Recent H2H: </span>
+                      <span className="font-bold text-slate-200">
+                        {isKa ? "ურთიერთშეხვედრები (H2H): " : "Recent H2H: "}
+                      </span>
                       {analysis.h2hSummary}
                     </div>
                   )}
@@ -689,43 +813,50 @@ export function SportsAiPredictionModal({
 
                 <div className="space-y-3 rounded-2xl border border-white/10 bg-slate-900/60 p-4">
                   <h4 className="text-xs font-black uppercase tracking-wider text-slate-300">
-                    ⚡ Decisive Match Factors
+                    ⚡ {isKa ? "გადამწყვეტი ფაქტორები" : "Decisive Match Factors"}
                   </h4>
                   <div className="space-y-2">
-                    {analysis.keyFactors.map((kf) => (
-                      <div
-                        key={kf.title}
-                        className="rounded-xl border border-white/10 bg-slate-950/60 p-2.5"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-white">{kf.title}</span>
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                              kf.favors === "home"
-                                ? "bg-emerald-500/20 text-emerald-300"
+                    {analysis.keyFactors.map((kf, i) => {
+                      const kfKa = ka?.keyFactors[i];
+                      const kfTitle = isKa && kfKa?.title ? kfKa.title : kf.title;
+                      const kfDetail = isKa && kfKa?.detail ? kfKa.detail : kf.detail;
+                      return (
+                        <div
+                          key={kf.title}
+                          className="rounded-xl border border-white/10 bg-slate-950/60 p-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-white">{kfTitle}</span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                kf.favors === "home"
+                                  ? "bg-emerald-500/20 text-emerald-300"
+                                  : kf.favors === "away"
+                                    ? "bg-cyan-500/20 text-cyan-300"
+                                    : "bg-slate-700 text-slate-300"
+                              }`}
+                            >
+                              {kf.favors === "home"
+                                ? prediction.homeShortName
                                 : kf.favors === "away"
-                                  ? "bg-cyan-500/20 text-cyan-300"
-                                  : "bg-slate-700 text-slate-300"
-                            }`}
-                          >
-                            {kf.favors === "home"
-                              ? prediction.homeShortName
-                              : kf.favors === "away"
-                                ? prediction.awayShortName
-                                : "Balanced"}
-                          </span>
+                                  ? prediction.awayShortName
+                                  : isKa
+                                    ? "თანაბარი"
+                                    : "Balanced"}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-[11px] text-slate-400">{kfDetail}</p>
                         </div>
-                        <p className="mt-1 text-[11px] text-slate-400">{kf.detail}</p>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
-                  {analysis.riskWarnings.length > 0 && (
+                  {displayRiskWarnings.length > 0 && (
                     <div className="rounded-xl border border-rose-500/25 bg-rose-950/20 p-3">
                       <p className="text-[11px] font-bold uppercase tracking-wider text-rose-300">
-                        ⚠ Risk Warnings
+                        ⚠ {isKa ? "რისკის გაფრთხილებები" : "Risk Warnings"}
                       </p>
                       <ul className="mt-1 space-y-1 text-[11px] text-rose-200/90">
-                        {analysis.riskWarnings.map((w) => (
+                        {displayRiskWarnings.map((w) => (
                           <li key={w}>• {w}</li>
                         ))}
                       </ul>
@@ -739,11 +870,13 @@ export function SportsAiPredictionModal({
                 <div className="rounded-2xl border border-white/10 bg-slate-900/60 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className="text-xs font-black uppercase tracking-wider text-slate-300">
-                      📚 Retrieved Premier League Intelligence ({analysis.ragSources.length} RAG
-                      Sources)
+                      📚{" "}
+                      {isKa
+                        ? `გამოყენებული პრემიერ ლიგის სიახლეები (${analysis.ragSources.length} RAG წყარო)`
+                        : `Retrieved Premier League Intelligence (${analysis.ragSources.length} RAG Sources)`}
                     </h4>
                     <span className="font-mono text-[10px] text-cyan-300">
-                      Vector Mode: {analysis.retrievalMode.toUpperCase()}
+                      Vector RAG: {analysis.retrievalMode.toUpperCase()}
                     </span>
                   </div>
                   <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
@@ -763,7 +896,8 @@ export function SportsAiPredictionModal({
                             </span>
                           </div>
                           <span className="font-mono text-emerald-300">
-                            {Math.round(src.relevanceScore * 100)}% match
+                            {Math.round(src.relevanceScore * 100)}%{" "}
+                            {isKa ? "შესაბამისობა" : "match"}
                           </span>
                         </div>
                         <p className="mt-1.5 line-clamp-2 text-xs font-bold text-white group-hover:text-cyan-200">

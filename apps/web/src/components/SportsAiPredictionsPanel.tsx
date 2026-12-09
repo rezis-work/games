@@ -12,25 +12,49 @@ import {
   type UnpredictedPlFixture,
   sportsApi,
 } from "@/lib/apiTransport";
+import { useI18n } from "@/lib/i18n";
 import { useCallback, useEffect, useState } from "react";
 import { useCasino } from "./CasinoProvider";
 import { SportsAiPredictionModal } from "./SportsAiPredictionModal";
 
-const STAGE_LABEL: Record<PredictionStage, string> = {
+const STAGE_LABEL_EN: Record<PredictionStage, string> = {
   queued: "Queued in background",
   gathering_data: "Gathering PL stats & form",
   ingesting_news: "Syncing PL news & injuries",
   rag_retrieval: "Querying Qdrant RAG vectors",
   analyzing_form: "GPT-6 Luna tactical model",
   synthesizing: "Calibrating odds & value edge",
+  translating_ka: "Generating Georgian (ქართული) edition",
   completed: "Ready",
   failed: "Failed",
 };
 
-function formatKickoffCompact(iso: string): string {
+const STAGE_LABEL_KA: Record<PredictionStage, string> = {
+  queued: "ფონურ რიგშია",
+  gathering_data: "სტატისტიკისა და ფორმის შეგროვება",
+  ingesting_news: "პრემიერ ლიგის სიახლეებისა და ტრავმების ჩატვირთვა",
+  rag_retrieval: "Qdrant RAG ვექტორული ძებნა",
+  analyzing_form: "GPT-6 Luna ტაქტიკური მოდელი",
+  synthesizing: "კოეფიციენტებისა და უპირატესობის კალიბრაცია",
+  translating_ka: "ქართული ანალიზის გენერაცია",
+  completed: "მზადაა",
+  failed: "შეცდომა",
+};
+
+const NEWS_CAT_KA: Record<"all" | NewsCategory, string> = {
+  all: "ყველა",
+  injury: "🚑 ტრავმები",
+  form: "ფორმა",
+  preview: "პრევიუ",
+  tactics: "ტაქტიკა",
+  transfer: "ტრანსფერები",
+  general: "ზოგადი",
+};
+
+function formatKickoffCompact(iso: string, locale: "en" | "ka"): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString("en-US", {
+  return d.toLocaleString(locale === "ka" ? "ka-GE" : "en-US", {
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -39,14 +63,22 @@ function formatKickoffCompact(iso: string): string {
   });
 }
 
-function formatRelativeTime(iso: string): string {
+function formatRelativeTime(iso: string, isKa: boolean): string {
   const ms = Date.now() - new Date(iso).getTime();
-  if (!Number.isFinite(ms) || ms < 60_000) return "just now";
+  if (!Number.isFinite(ms) || ms < 60_000) return isKa ? "ახლახან" : "just now";
   const mins = Math.floor(ms / 60_000);
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 60) return isKa ? `${mins} წთ წინ` : `${mins}m ago`;
   const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${Math.floor(hrs / 24)}d ago`;
+  if (hrs < 24) return isKa ? `${hrs} სთ წინ` : `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  return isKa ? `${days} დღის წინ` : `${days}d ago`;
+}
+
+function formatRiskShort(risk: "low" | "medium" | "high", isKa: boolean): string {
+  if (!isKa) return `${risk} risk`;
+  if (risk === "low") return "დაბალი რისკი";
+  if (risk === "medium") return "საშუალო რისკი";
+  return "მაღალი რისკი";
 }
 
 function ClubAvatar({ src, name }: { src: string | null; name: string }) {
@@ -78,6 +110,10 @@ export function SportsAiPredictionsPanel({
   onAddPickToSlip,
   onPredictionsUpdated,
 }: SportsAiPredictionsPanelProps) {
+  const { locale, setLocale } = useI18n();
+  const isKa = locale === "ka";
+  const stageLabels = isKa ? STAGE_LABEL_KA : STAGE_LABEL_EN;
+
   const { subscribeRealtime } = useCasino();
 
   const [subTab, setSubTab] = useState<"predictions" | "news">("predictions");
@@ -127,11 +163,17 @@ export function SportsAiPredictionsPanel({
         return res.predictions.find((p) => p.eventId === curr.eventId) ?? curr;
       });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Could not load AI predictions");
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : isKa
+            ? "AI პროგნოზების ჩატვირთვა ვერ მოხერხდა"
+            : "Could not load AI predictions",
+      );
     } finally {
       setLoadingPreds(false);
     }
-  }, [predStatus, riskFilter, search, page]);
+  }, [predStatus, riskFilter, search, page, isKa]);
 
   const loadNews = useCallback(async () => {
     setLoadingNews(true);
@@ -144,11 +186,17 @@ export function SportsAiPredictionsPanel({
       });
       setNewsData(res);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Could not load Premier League news");
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : isKa
+            ? "პრემიერ ლიგის სიახლეების ჩატვირთვა ვერ მოხერხდა"
+            : "Could not load Premier League news",
+      );
     } finally {
       setLoadingNews(false);
     }
-  }, [newsCategory, newsSearch, newsPage]);
+  }, [newsCategory, newsSearch, newsPage, isKa]);
 
   useEffect(() => {
     void loadPredictions();
@@ -186,15 +234,27 @@ export function SportsAiPredictionsPanel({
     try {
       const res = await sportsApi.generatePrediction(eventId, force);
       if (res.reusedFresh) {
-        showBanner("Loaded fresh GPT-6 Luna prediction!");
+        showBanner(
+          isKa ? "ჩაიტვირთა უახლესი GPT-6 Luna პროგნოზი!" : "Loaded fresh GPT-6 Luna prediction!",
+        );
         setSelectedPrediction(res.prediction);
       } else {
-        showBanner("Background AI prediction queued — LangGraph + Qdrant RAG running live!");
+        showBanner(
+          isKa
+            ? "AI პროგნოზი ფონურ რიგში დაემატა — LangGraph + Qdrant RAG მუშაობს!"
+            : "Background AI prediction queued — LangGraph + Qdrant RAG running live!",
+        );
       }
       await loadPredictions();
       onPredictionsUpdated?.();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to queue AI prediction");
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : isKa
+            ? "პროგნოზის გაშვება ვერ მოხერხდა"
+            : "Failed to queue AI prediction",
+      );
     } finally {
       setBusyEventIds((prev) => ({ ...prev, [eventId]: false }));
     }
@@ -207,13 +267,23 @@ export function SportsAiPredictionsPanel({
       const res = await sportsApi.generateAllPredictions({ limit: 8 });
       showBanner(
         res.queuedCount > 0
-          ? `Queued ${res.queuedCount} Premier League matches in background AI worker!`
-          : "All upcoming Premier League fixtures already have fresh AI predictions.",
+          ? isKa
+            ? `ფონურ AI რიგში დაემატა ${res.queuedCount} პრემიერ ლიგის მატჩი!`
+            : `Queued ${res.queuedCount} Premier League matches in background AI worker!`
+          : isKa
+            ? "ყველა მოახლოებულ პრემიერ ლიგის მატჩს უკვე აქვს ახალი AI პროგნოზი."
+            : "All upcoming Premier League fixtures already have fresh AI predictions.",
       );
       await loadPredictions();
       onPredictionsUpdated?.();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to queue batch predictions");
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : isKa
+            ? "მატჩების ანალიზის დაწყება ვერ მოხერხდა"
+            : "Failed to queue batch predictions",
+      );
     } finally {
       setBatchLoading(false);
     }
@@ -225,11 +295,19 @@ export function SportsAiPredictionsPanel({
     try {
       const res = await sportsApi.syncNews();
       showBanner(
-        `Synced ${res.fetched} PL headlines (${res.inserted} new) • Indexed ${res.indexed} vectors in Qdrant`,
+        isKa
+          ? `განახლდა ${res.fetched} სიახლე (${res.inserted} ახალი) • Qdrant-ში ინდექსირდა ${res.indexed} ვექტორი`
+          : `Synced ${res.fetched} PL headlines (${res.inserted} new) • Indexed ${res.indexed} vectors in Qdrant`,
       );
       await Promise.all([loadPredictions(), subTab === "news" ? loadNews() : Promise.resolve()]);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Could not sync Premier League news");
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : isKa
+            ? "სიახლეების განახლება ვერ მოხერხდა"
+            : "Could not sync Premier League news",
+      );
     } finally {
       setSyncingNews(false);
     }
@@ -255,7 +333,7 @@ export function SportsAiPredictionsPanel({
                 <span>{summary?.model ?? "gpt-6-luna"}</span>
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/30 bg-cyan-500/15 px-3 py-1 text-[11px] font-bold text-cyan-200">
-                <span>🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League Only</span>
+                <span>🏴󠁧󠁢󠁥󠁮󠁧󠁿 {isKa ? "მხოლოდ პრემიერ ლიგა" : "Premier League Only"}</span>
               </span>
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold ${
@@ -267,25 +345,59 @@ export function SportsAiPredictionsPanel({
                 <span>●</span>
                 <span>
                   {summary?.qdrant.connected
-                    ? `Qdrant RAG (${summary.qdrant.pointsCount} vectors)`
-                    : "Qdrant Standby (DB Fallback)"}
+                    ? isKa
+                      ? `Qdrant RAG (${summary.qdrant.pointsCount} ვექტორი)`
+                      : `Qdrant RAG (${summary.qdrant.pointsCount} vectors)`
+                    : isKa
+                      ? "Qdrant რეზერვი"
+                      : "Qdrant Standby (DB Fallback)"}
                 </span>
               </span>
-              {summary?.langsmithEnabled && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-slate-300">
-                  LangGraph + LangSmith
-                </span>
-              )}
+              {/* Quick inline Georgian/English switcher */}
+              <div className="inline-flex rounded-full border border-white/15 bg-slate-950/75 p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setLocale("ka")}
+                  className={`rounded-full px-2.5 py-0.5 transition ${
+                    isKa ? "bg-emerald-500 text-slate-950" : "text-slate-300 hover:text-white"
+                  }`}
+                >
+                  🇬🇪 ქართული
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLocale("en")}
+                  className={`rounded-full px-2.5 py-0.5 transition ${
+                    !isKa ? "bg-emerald-500 text-slate-950" : "text-slate-300 hover:text-white"
+                  }`}
+                >
+                  🇬🇧 EN
+                </button>
+              </div>
             </div>
 
             <h2 className="text-xl font-black tracking-tight text-white sm:text-2xl">
-              Premier League AI Match Predictor
+              {isKa
+                ? "პრემიერ ლიგის AI მატჩების პროგნოზატორი"
+                : "Premier League AI Match Predictor"}
             </h2>
             <p className="max-w-2xl text-xs leading-relaxed text-slate-300 sm:text-sm">
-              Multi-agent LangGraph pipeline combining live Premier League team form, standings,
-              injury reports, head-to-head stats, and Qdrant RAG news retrieval — scored
-              asynchronously in background jobs by{" "}
-              <strong className="text-violet-200">OpenAI GPT-6 Luna</strong>.
+              {isKa ? (
+                <>
+                  მრავალსაფეხურიანი LangGraph AI სისტემა აანალიზებს პრემიერ ლიგის გუნდების ფორმას,
+                  სატურნირო ცხრილს, ტრავმებს, ურთიერთშეხვედრებს და Qdrant RAG სიახლეებს — პროგნოზები
+                  ფონურად იქმნება <strong className="text-violet-200">OpenAI GPT-6 Luna</strong>{" "}
+                  მოდელით ქართულ და ინგლისურ ენებზე.
+                </>
+              ) : (
+                <>
+                  Multi-agent LangGraph pipeline combining live Premier League team form, standings,
+                  injury reports, head-to-head stats, and Qdrant RAG news retrieval — scored
+                  asynchronously in background jobs by{" "}
+                  <strong className="text-violet-200">OpenAI GPT-6 Luna</strong> in English &amp;
+                  Georgian.
+                </>
+              )}
             </p>
           </div>
 
@@ -296,7 +408,13 @@ export function SportsAiPredictionsPanel({
               onClick={handleGenerateAll}
               className="rounded-2xl bg-gradient-to-r from-violet-500 via-cyan-500 to-emerald-500 px-4 py-2.5 text-xs font-black text-slate-950 shadow-lg shadow-violet-500/25 transition hover:brightness-110 disabled:opacity-50 sm:text-sm"
             >
-              {batchLoading ? "Queueing Jobs…" : "✨ Analyze All Premier League"}
+              {batchLoading
+                ? isKa
+                  ? "ემატება რიგში…"
+                  : "Queueing Jobs…"
+                : isKa
+                  ? "✨ ყველა პრემიერ ლიგის ანალიზი"
+                  : "✨ Analyze All Premier League"}
             </button>
             <button
               type="button"
@@ -304,7 +422,13 @@ export function SportsAiPredictionsPanel({
               onClick={handleSyncNews}
               className="rounded-2xl border border-cyan-400/35 bg-cyan-500/10 px-4 py-2.5 text-xs font-bold text-cyan-200 transition hover:bg-cyan-500/20 disabled:opacity-50"
             >
-              {syncingNews ? "Syncing & Indexing…" : "📰 Sync News & Qdrant"}
+              {syncingNews
+                ? isKa
+                  ? "მიმდინარეობს სინქრონიზაცია…"
+                  : "Syncing & Indexing…"
+                : isKa
+                  ? "📰 სიახლეების და Qdrant-ის განახლება"
+                  : "📰 Sync News & Qdrant"}
             </button>
           </div>
         </div>
@@ -313,7 +437,7 @@ export function SportsAiPredictionsPanel({
         <div className="relative mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
           <div className="rounded-2xl border border-white/10 bg-slate-950/55 px-3.5 py-2.5">
             <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              AI Reports Ready
+              {isKa ? "მზა AI ანალიზები" : "AI Reports Ready"}
             </p>
             <p className="mt-0.5 font-mono text-lg font-black text-white">
               {summary?.completedCount ?? 0}
@@ -321,7 +445,7 @@ export function SportsAiPredictionsPanel({
           </div>
           <div className="rounded-2xl border border-white/10 bg-slate-950/55 px-3.5 py-2.5">
             <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              +Value Edge Picks
+              {isKa ? "+უპირატესობის ფსონები" : "+Value Edge Picks"}
             </p>
             <p className="mt-0.5 font-mono text-lg font-black text-emerald-300">
               {summary?.positiveEdgeCount ?? 0}
@@ -329,7 +453,7 @@ export function SportsAiPredictionsPanel({
           </div>
           <div className="rounded-2xl border border-white/10 bg-slate-950/55 px-3.5 py-2.5">
             <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Avg Confidence
+              {isKa ? "საშ. სანდოობა" : "Avg Confidence"}
             </p>
             <p className="mt-0.5 font-mono text-lg font-black text-violet-300">
               {summary?.avgConfidence ? `${summary.avgConfidence}%` : "—"}
@@ -337,20 +461,28 @@ export function SportsAiPredictionsPanel({
           </div>
           <div className="rounded-2xl border border-white/10 bg-slate-950/55 px-3.5 py-2.5">
             <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Background Queue
+              {isKa ? "ფონური რიგი" : "Background Queue"}
             </p>
             <p className="mt-0.5 font-mono text-lg font-black text-cyan-300">
-              {activeJobsCount > 0 ? `${activeJobsCount} Running` : "Idle"}
+              {activeJobsCount > 0
+                ? isKa
+                  ? `${activeJobsCount} მუშაობს`
+                  : `${activeJobsCount} Running`
+                : isKa
+                  ? "თავისუფალია"
+                  : "Idle"}
             </p>
           </div>
           <div className="col-span-2 rounded-2xl border border-white/10 bg-slate-950/55 px-3.5 py-2.5 sm:col-span-1">
             <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Verified Accuracy
+              {isKa ? "სიზუსტე" : "Verified Accuracy"}
             </p>
             <p className="mt-0.5 font-mono text-lg font-black text-amber-300">
               {summary?.outcomeHitRate !== null && summary?.outcomeHitRate !== undefined
                 ? `${summary.outcomeHitRate}% (${summary.evaluatedCount})`
-                : "Tracking"}
+                : isKa
+                  ? "ითვლება"
+                  : "Tracking"}
             </p>
           </div>
         </div>
@@ -371,15 +503,19 @@ export function SportsAiPredictionsPanel({
       {/* Active Background Jobs Live Monitor */}
       {activeJobs.length > 0 && (
         <div className="rounded-2xl border border-violet-400/35 bg-violet-950/20 p-4">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="inline-block h-2.5 w-2.5 animate-ping rounded-full bg-violet-400" />
               <h3 className="text-xs font-black uppercase tracking-wider text-violet-200">
-                Background AI Jobs Running ({activeJobs.length})
+                {isKa
+                  ? `ფონური AI ანალიზი მიმდინარეობს (${activeJobs.length})`
+                  : `Background AI Jobs Running (${activeJobs.length})`}
               </h3>
             </div>
             <span className="text-[11px] text-slate-400">
-              Results post automatically to the Predictions Table below
+              {isKa
+                ? "შედეგები ავტომატურად გამოჩნდება პროგნოზების ცხრილში"
+                : "Results post automatically to the Predictions Table below"}
             </span>
           </div>
           <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
@@ -403,7 +539,7 @@ export function SportsAiPredictionsPanel({
                   />
                 </div>
                 <p className="mt-1.5 text-[11px] text-cyan-300">
-                  {STAGE_LABEL[job.stage] ?? job.stage}…
+                  {stageLabels[job.stage] ?? job.stage}…
                 </p>
               </button>
             ))}
@@ -423,7 +559,8 @@ export function SportsAiPredictionsPanel({
                 : "text-slate-400 hover:text-white"
             }`}
           >
-            📊 Predictions Table ({summary?.totalPredictions ?? 0})
+            📊 {isKa ? "პროგნოზების ცხრილი" : "Predictions Table"} ({summary?.totalPredictions ?? 0}
+            )
           </button>
           <button
             type="button"
@@ -434,7 +571,7 @@ export function SportsAiPredictionsPanel({
                 : "text-slate-400 hover:text-white"
             }`}
           >
-            📰 PL News & Injury Radar
+            📰 {isKa ? "პრემიერ ლიგის სიახლეები და ტრავმები" : "PL News & Injury Radar"}
           </button>
         </div>
 
@@ -455,12 +592,20 @@ export function SportsAiPredictionsPanel({
                 }`}
               >
                 {st === "all"
-                  ? "All"
+                  ? isKa
+                    ? "ყველა"
+                    : "All"
                   : st === "completed"
-                    ? "Ready"
+                    ? isKa
+                      ? "მზა"
+                      : "Ready"
                     : st === "value"
-                      ? "+Value Edge"
-                      : "Running"}
+                      ? isKa
+                        ? "+უპირატესობა"
+                        : "+Value Edge"
+                      : isKa
+                        ? "პროცესში"
+                        : "Running"}
               </button>
             ))}
             <select
@@ -471,10 +616,10 @@ export function SportsAiPredictionsPanel({
               }}
               className="rounded-xl border border-white/10 bg-slate-900/80 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 outline-none"
             >
-              <option value="all">All Risk</option>
-              <option value="low">Low Risk</option>
-              <option value="medium">Medium Risk</option>
-              <option value="high">High Risk</option>
+              <option value="all">{isKa ? "ყველა რისკი" : "All Risk"}</option>
+              <option value="low">{isKa ? "დაბალი რისკი" : "Low Risk"}</option>
+              <option value="medium">{isKa ? "საშუალო რისკი" : "Medium Risk"}</option>
+              <option value="high">{isKa ? "მაღალი რისკი" : "High Risk"}</option>
             </select>
             <input
               type="search"
@@ -483,7 +628,7 @@ export function SportsAiPredictionsPanel({
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search club or pick…"
+              placeholder={isKa ? "გუნდის ან ფსონის ძებნა…" : "Search club or pick…"}
               className="w-40 rounded-xl border border-white/10 bg-slate-900/80 px-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-violet-400/50 sm:w-48"
             />
           </div>
@@ -503,7 +648,7 @@ export function SportsAiPredictionsPanel({
                     : "border-white/10 bg-slate-900/60 text-slate-400 hover:text-white"
                 }`}
               >
-                {cat === "injury" ? "🚑 Injuries" : cat}
+                {isKa ? NEWS_CAT_KA[cat] : cat === "injury" ? "🚑 Injuries" : cat}
               </button>
             ))}
             <input
@@ -513,7 +658,7 @@ export function SportsAiPredictionsPanel({
                 setNewsSearch(e.target.value);
                 setNewsPage(1);
               }}
-              placeholder="Filter club/news…"
+              placeholder={isKa ? "კლუბის/სიახლის ძებნა…" : "Filter club/news…"}
               className="w-40 rounded-xl border border-white/10 bg-slate-900/80 px-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-cyan-400/50 sm:w-48"
             />
           </div>
@@ -526,15 +671,29 @@ export function SportsAiPredictionsPanel({
           <div className="overflow-hidden rounded-3xl border border-white/10 bg-slate-950/70">
             {loadingPreds ? (
               <div className="p-10 text-center text-sm text-slate-400">
-                Loading Premier League AI predictions table…
+                {isKa
+                  ? "იტვირთება პრემიერ ლიგის AI პროგნოზები…"
+                  : "Loading Premier League AI predictions table…"}
               </div>
             ) : !predData || predData.predictions.length === 0 ? (
               <div className="p-10 text-center">
-                <p className="text-base font-bold text-white">No AI predictions generated yet</p>
+                <p className="text-base font-bold text-white">
+                  {isKa ? "AI პროგნოზები ჯერ არ შექმნილა" : "No AI predictions generated yet"}
+                </p>
                 <p className="mt-1 text-xs text-slate-400">
-                  Click <strong className="text-violet-300">Analyze All Premier League</strong>{" "}
-                  above or pick any Premier League match below to run the GPT-6 Luna + Qdrant RAG
-                  workflow.
+                  {isKa ? (
+                    <>
+                      დააჭირე{" "}
+                      <strong className="text-violet-300">ყველა პრემიერ ლიგის ანალიზი</strong> ან
+                      აირჩიე კონკრეტული მატჩი ქვემოთ GPT-6 Luna + Qdrant RAG ანალიზისთვის.
+                    </>
+                  ) : (
+                    <>
+                      Click <strong className="text-violet-300">Analyze All Premier League</strong>{" "}
+                      above or pick any Premier League match below to run the GPT-6 Luna + Qdrant
+                      RAG workflow.
+                    </>
+                  )}
                 </p>
               </div>
             ) : (
@@ -544,25 +703,36 @@ export function SportsAiPredictionsPanel({
                   <table className="w-full text-left text-xs">
                     <thead>
                       <tr className="border-b border-white/10 bg-slate-900/80 text-[10px] font-black uppercase tracking-wider text-slate-400">
-                        <th className="px-4 py-3">Premier League Match</th>
-                        <th className="px-3 py-3">1 • X • 2 Probabilities</th>
-                        <th className="px-3 py-3 text-center">Score</th>
-                        <th className="px-3 py-3">Best AI Pick & Edge</th>
-                        <th className="px-3 py-3 text-center">Confidence</th>
-                        <th className="px-3 py-3 text-center">Status</th>
-                        <th className="px-4 py-3 text-right">Actions</th>
+                        <th className="px-4 py-3">
+                          {isKa ? "პრემიერ ლიგის მატჩი" : "Premier League Match"}
+                        </th>
+                        <th className="px-3 py-3">
+                          {isKa ? "1 • X • 2 ალბათობა" : "1 • X • 2 Probabilities"}
+                        </th>
+                        <th className="px-3 py-3 text-center">{isKa ? "ანგარიში" : "Score"}</th>
+                        <th className="px-3 py-3">
+                          {isKa ? "საუკეთესო AI არჩევანი" : "Best AI Pick & Edge"}
+                        </th>
+                        <th className="px-3 py-3 text-center">
+                          {isKa ? "სანდოობა" : "Confidence"}
+                        </th>
+                        <th className="px-3 py-3 text-center">{isKa ? "სტატუსი" : "Status"}</th>
+                        <th className="px-4 py-3 text-right">{isKa ? "მოქმედება" : "Actions"}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/5">
                       {predData.predictions.map((p) => {
                         const running = p.status === "queued" || p.status === "processing";
+                        const pickLabel = isKa
+                          ? (p.recommendedLabelKa ?? p.recommendedLabel)
+                          : p.recommendedLabel;
                         return (
                           <tr key={p.id} className="transition hover:bg-white/[0.03]">
                             <td className="px-4 py-3.5">
                               <button
                                 type="button"
                                 onClick={() => setSelectedPrediction(p)}
-                                className="flex flex-col text-left group"
+                                className="group flex flex-col text-left"
                               >
                                 <div className="flex items-center gap-2">
                                   <ClubAvatar src={p.homeCrest} name={p.homeShortName} />
@@ -576,10 +746,10 @@ export function SportsAiPredictionsPanel({
                                   </span>
                                 </div>
                                 <div className="mt-1 flex items-center gap-2 text-[10px] text-slate-400">
-                                  <span>{formatKickoffCompact(p.commenceTime)}</span>
+                                  <span>{formatKickoffCompact(p.commenceTime, locale)}</span>
                                   {p.analysis?.ragDocsUsed ? (
                                     <span className="text-cyan-400">
-                                      • {p.analysis.ragDocsUsed} RAG docs
+                                      • {p.analysis.ragDocsUsed} RAG {isKa ? "წყარო" : "docs"}
                                     </span>
                                   ) : null}
                                   {p.eventStatus === "finished" &&
@@ -622,7 +792,7 @@ export function SportsAiPredictionsPanel({
                               ) : running ? (
                                 <div className="w-44 space-y-1">
                                   <div className="flex justify-between text-[10px] text-violet-300">
-                                    <span>{STAGE_LABEL[p.stage]}</span>
+                                    <span className="truncate">{stageLabels[p.stage]}</span>
                                     <span className="font-mono font-bold">{p.progress}%</span>
                                   </div>
                                   <div className="h-1.5 overflow-hidden rounded-full bg-slate-800">
@@ -633,7 +803,7 @@ export function SportsAiPredictionsPanel({
                                   </div>
                                 </div>
                               ) : (
-                                <span className="text-rose-300">Failed</span>
+                                <span className="text-rose-300">{isKa ? "შეცდომა" : "Failed"}</span>
                               )}
                             </td>
 
@@ -648,12 +818,10 @@ export function SportsAiPredictionsPanel({
                             </td>
 
                             <td className="px-3 py-3.5">
-                              {p.recommendedLabel && p.recommendedOdds ? (
+                              {pickLabel && p.recommendedOdds ? (
                                 <div className="space-y-0.5">
                                   <div className="flex items-center gap-1.5">
-                                    <span className="font-bold text-emerald-200">
-                                      {p.recommendedLabel}
-                                    </span>
+                                    <span className="font-bold text-emerald-200">{pickLabel}</span>
                                     <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[11px] font-black text-emerald-300">
                                       {p.recommendedOdds.toFixed(2)}
                                     </span>
@@ -665,12 +833,14 @@ export function SportsAiPredictionsPanel({
                                       }`}
                                     >
                                       {p.valueEdgePct > 0 ? "+" : ""}
-                                      {p.valueEdgePct}% value edge
+                                      {p.valueEdgePct}% {isKa ? "უპირატესობა" : "value edge"}
                                     </span>
                                   )}
                                 </div>
                               ) : (
-                                <span className="text-slate-500">Computing…</span>
+                                <span className="text-slate-500">
+                                  {isKa ? "ითვლება…" : "Computing…"}
+                                </span>
                               )}
                             </td>
 
@@ -690,7 +860,7 @@ export function SportsAiPredictionsPanel({
                                             : "text-rose-400"
                                       }`}
                                     >
-                                      {p.riskLevel} risk
+                                      {formatRiskShort(p.riskLevel, isKa)}
                                     </span>
                                   )}
                                 </div>
@@ -708,19 +878,25 @@ export function SportsAiPredictionsPanel({
                                       : "bg-rose-500/20 text-rose-300"
                                   }`}
                                 >
-                                  {p.pickWon ? "✓ HIT" : "✕ MISS"}
+                                  {p.pickWon
+                                    ? isKa
+                                      ? "✓ მოიგო"
+                                      : "✓ HIT"
+                                    : isKa
+                                      ? "✕ წააგო"
+                                      : "✕ MISS"}
                                 </span>
                               ) : p.status === "completed" ? (
                                 <span className="inline-flex rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
-                                  Ready
+                                  {isKa ? "მზადაა" : "Ready"}
                                 </span>
                               ) : running ? (
                                 <span className="inline-flex rounded-full bg-violet-500/20 px-2.5 py-0.5 text-[10px] font-bold text-violet-200">
-                                  Running
+                                  {isKa ? "მუშაობს" : "Running"}
                                 </span>
                               ) : (
                                 <span className="inline-flex rounded-full bg-rose-500/20 px-2.5 py-0.5 text-[10px] font-bold text-rose-300">
-                                  Failed
+                                  {isKa ? "შეცდომა" : "Failed"}
                                 </span>
                               )}
                             </td>
@@ -732,7 +908,7 @@ export function SportsAiPredictionsPanel({
                                   onAddPickToSlip &&
                                   p.recommendedMarket &&
                                   p.recommendedSelection &&
-                                  p.recommendedLabel &&
+                                  pickLabel &&
                                   p.recommendedOdds && (
                                     <button
                                       type="button"
@@ -744,13 +920,13 @@ export function SportsAiPredictionsPanel({
                                           commenceTime: p.commenceTime,
                                           market: p.recommendedMarket!,
                                           selection: p.recommendedSelection!,
-                                          selectionLabel: p.recommendedLabel!,
+                                          selectionLabel: pickLabel,
                                           odds: p.recommendedOdds!,
                                         })
                                       }
-                                      className="rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-[11px] font-black text-emerald-300 border border-emerald-400/35 hover:bg-emerald-500/30"
+                                      className="rounded-lg border border-emerald-400/35 bg-emerald-500/20 px-2.5 py-1.5 text-[11px] font-black text-emerald-300 hover:bg-emerald-500/30"
                                     >
-                                      + Slip
+                                      {isKa ? "+ ბილეთი" : "+ Slip"}
                                     </button>
                                   )}
                                 <button
@@ -758,7 +934,7 @@ export function SportsAiPredictionsPanel({
                                   onClick={() => setSelectedPrediction(p)}
                                   className="rounded-lg border border-violet-400/35 bg-violet-500/15 px-2.5 py-1.5 text-[11px] font-bold text-violet-200 hover:bg-violet-500/25"
                                 >
-                                  Dossier
+                                  {isKa ? "სრული ანალიზი" : "Dossier"}
                                 </button>
                               </div>
                             </td>
@@ -773,6 +949,9 @@ export function SportsAiPredictionsPanel({
                 <div className="divide-y divide-white/10 lg:hidden">
                   {predData.predictions.map((p) => {
                     const running = p.status === "queued" || p.status === "processing";
+                    const pickLabel = isKa
+                      ? (p.recommendedLabelKa ?? p.recommendedLabel)
+                      : p.recommendedLabel;
                     return (
                       <div key={p.id} className="space-y-3 p-4">
                         <div className="flex items-center justify-between gap-2">
@@ -816,12 +995,12 @@ export function SportsAiPredictionsPanel({
                             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-400/25 bg-emerald-950/25 px-3 py-2">
                               <div>
                                 <p className="text-xs font-black text-emerald-200">
-                                  {p.recommendedLabel} @ {p.recommendedOdds?.toFixed(2)}
+                                  {pickLabel} @ {p.recommendedOdds?.toFixed(2)}
                                 </p>
                                 <p className="text-[10px] text-slate-300">
-                                  {p.confidence}% conf •{" "}
+                                  {p.confidence}% {isKa ? "სანდოობა" : "conf"} •{" "}
                                   {p.valueEdgePct !== null
-                                    ? `${p.valueEdgePct > 0 ? "+" : ""}${p.valueEdgePct}% edge`
+                                    ? `${p.valueEdgePct > 0 ? "+" : ""}${p.valueEdgePct}% ${isKa ? "უპირატ." : "edge"}`
                                     : ""}
                                 </p>
                               </div>
@@ -830,7 +1009,7 @@ export function SportsAiPredictionsPanel({
                                   onAddPickToSlip &&
                                   p.recommendedMarket &&
                                   p.recommendedSelection &&
-                                  p.recommendedLabel &&
+                                  pickLabel &&
                                   p.recommendedOdds && (
                                     <button
                                       type="button"
@@ -842,13 +1021,13 @@ export function SportsAiPredictionsPanel({
                                           commenceTime: p.commenceTime,
                                           market: p.recommendedMarket!,
                                           selection: p.recommendedSelection!,
-                                          selectionLabel: p.recommendedLabel!,
+                                          selectionLabel: pickLabel,
                                           odds: p.recommendedOdds!,
                                         })
                                       }
                                       className="rounded-lg bg-emerald-500 px-2.5 py-1.5 text-[11px] font-black text-slate-950"
                                     >
-                                      + Slip
+                                      {isKa ? "+ ბილეთი" : "+ Slip"}
                                     </button>
                                   )}
                                 <button
@@ -856,7 +1035,7 @@ export function SportsAiPredictionsPanel({
                                   onClick={() => setSelectedPrediction(p)}
                                   className="rounded-lg border border-violet-400/35 bg-violet-500/20 px-2.5 py-1.5 text-[11px] font-bold text-violet-100"
                                 >
-                                  Dossier
+                                  {isKa ? "ანალიზი" : "Dossier"}
                                 </button>
                               </div>
                             </div>
@@ -864,7 +1043,7 @@ export function SportsAiPredictionsPanel({
                         ) : running ? (
                           <div className="space-y-1.5">
                             <div className="flex justify-between text-[11px] text-violet-200">
-                              <span>{STAGE_LABEL[p.stage]}…</span>
+                              <span>{stageLabels[p.stage]}…</span>
                               <span className="font-mono font-bold">{p.progress}%</span>
                             </div>
                             <div className="h-1.5 overflow-hidden rounded-full bg-slate-800">
@@ -880,7 +1059,7 @@ export function SportsAiPredictionsPanel({
                             onClick={() => handleGenerateOne(p.eventId, true)}
                             className="rounded-lg border border-rose-400/35 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-rose-200"
                           >
-                            Retry AI Analysis
+                            {isKa ? "ხელახლა ცდა" : "Retry AI Analysis"}
                           </button>
                         )}
                       </div>
@@ -892,8 +1071,9 @@ export function SportsAiPredictionsPanel({
                 {predData.pagination.totalPages > 1 && (
                   <div className="flex items-center justify-between border-t border-white/10 px-4 py-3 text-xs text-slate-400">
                     <span>
-                      Page {predData.pagination.page} of {predData.pagination.totalPages} (
-                      {predData.pagination.totalItems} matches)
+                      {isKa
+                        ? `გვერდი ${predData.pagination.page} / ${predData.pagination.totalPages} (${predData.pagination.totalItems} მატჩი)`
+                        : `Page ${predData.pagination.page} of ${predData.pagination.totalPages} (${predData.pagination.totalItems} matches)`}
                     </span>
                     <div className="flex gap-2">
                       <button
@@ -902,7 +1082,7 @@ export function SportsAiPredictionsPanel({
                         onClick={() => setPage((p) => Math.max(1, p - 1))}
                         className="rounded-lg border border-white/10 bg-slate-900 px-3 py-1 font-semibold text-white disabled:opacity-40"
                       >
-                        Prev
+                        {isKa ? "წინა" : "Prev"}
                       </button>
                       <button
                         type="button"
@@ -910,7 +1090,7 @@ export function SportsAiPredictionsPanel({
                         onClick={() => setPage((p) => p + 1)}
                         className="rounded-lg border border-white/10 bg-slate-900 px-3 py-1 font-semibold text-white disabled:opacity-40"
                       >
-                        Next
+                        {isKa ? "შემდეგი" : "Next"}
                       </button>
                     </div>
                   </div>
@@ -922,13 +1102,17 @@ export function SportsAiPredictionsPanel({
           {/* Unpredicted Premier League Fixtures Grid */}
           {predData && predData.unpredictedFixtures.length > 0 && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-xs font-black uppercase tracking-wider text-slate-300">
-                  🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League Fixtures Ready for AI Analysis (
-                  {predData.unpredictedFixtures.length})
+                  🏴󠁧󠁢󠁥󠁮󠁧󠁿{" "}
+                  {isKa
+                    ? `პრემიერ ლიგის მატჩები AI ანალიზისთვის (${predData.unpredictedFixtures.length})`
+                    : `Premier League Fixtures Ready for AI Analysis (${predData.unpredictedFixtures.length})`}
                 </h3>
                 <span className="text-[11px] text-slate-400">
-                  Runs asynchronously in background queue
+                  {isKa
+                    ? "მუშაობს ასინქრონულად ფონურ რეჟიმში"
+                    : "Runs asynchronously in background queue"}
                 </span>
               </div>
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -941,8 +1125,8 @@ export function SportsAiPredictionsPanel({
                     >
                       <div>
                         <div className="flex items-center justify-between text-[10px] text-slate-400">
-                          <span>🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League</span>
-                          <span>{formatKickoffCompact(fx.commenceTime)}</span>
+                          <span>🏴󠁧󠁢󠁥󠁮󠁧󠁿 {isKa ? "პრემიერ ლიგა" : "Premier League"}</span>
+                          <span>{formatKickoffCompact(fx.commenceTime, locale)}</span>
                         </div>
                         <div className="mt-2.5 space-y-1.5">
                           <div className="flex items-center justify-between">
@@ -972,7 +1156,13 @@ export function SportsAiPredictionsPanel({
                         onClick={() => handleGenerateOne(fx.id, false)}
                         className="w-full rounded-xl border border-violet-400/40 bg-violet-500/15 py-2 text-xs font-black text-violet-100 transition hover:bg-violet-500/25 disabled:opacity-50"
                       >
-                        {busy ? "Queueing Job…" : "✨ Predict with GPT-6 Luna"}
+                        {busy
+                          ? isKa
+                            ? "ემატება რიგში…"
+                            : "Queueing Job…"
+                          : isKa
+                            ? "✨ პროგნოზი GPT-6 Luna-თი"
+                            : "✨ Predict with GPT-6 Luna"}
                       </button>
                     </div>
                   );
@@ -990,31 +1180,36 @@ export function SportsAiPredictionsPanel({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-400/25 bg-cyan-950/15 px-4 py-3 text-xs">
               <div className="flex flex-wrap items-center gap-3 text-slate-300">
                 <span>
-                  <strong className="text-white">{newsData.stats.totalArticles}</strong> PL Articles
+                  <strong className="text-white">{newsData.stats.totalArticles}</strong>{" "}
+                  {isKa ? "სტატია" : "PL Articles"}
                 </span>
                 <span>
-                  • <strong className="text-amber-300">{newsData.stats.injuryCount}</strong> Injury
-                  Alerts
+                  • <strong className="text-amber-300">{newsData.stats.injuryCount}</strong>{" "}
+                  {isKa ? "ტრავმის შეტყობინება" : "Injury Alerts"}
                 </span>
                 <span>
                   • <strong className="text-emerald-300">{newsData.stats.indexedInQdrant}</strong>{" "}
-                  Vectorized in Qdrant
+                  {isKa ? "Qdrant ვექტორი" : "Vectorized in Qdrant"}
                 </span>
               </div>
               <span className="font-mono text-[11px] text-cyan-300">
-                Sources: {newsData.stats.sources.join(" • ") || "ESPN • BBC • Guardian • Sky"}
+                {isKa ? "წყაროები" : "Sources"}:{" "}
+                {newsData.stats.sources.join(" • ") || "ESPN • BBC • Guardian • Sky"}
               </span>
             </div>
           )}
 
           {loadingNews ? (
             <div className="rounded-3xl border border-white/10 bg-slate-950/60 p-10 text-center text-sm text-slate-400">
-              Loading Premier League news & injury radar…
+              {isKa
+                ? "იტვირთება პრემიერ ლიგის სიახლეები და ტრავმები…"
+                : "Loading Premier League news & injury radar…"}
             </div>
           ) : !newsData || newsData.articles.length === 0 ? (
             <div className="rounded-3xl border border-white/10 bg-slate-950/60 p-10 text-center text-sm text-slate-400">
-              No articles match your filter. Click <strong>Sync News & Qdrant</strong> to pull fresh
-              Premier League reports.
+              {isKa
+                ? "ამ ფილტრით სტატიები ვერ მოიძებნა. დააჭირე სიახლეების განახლებას."
+                : "No articles match your filter. Click Sync News & Qdrant to pull fresh Premier League reports."}
             </div>
           ) : (
             <>
@@ -1042,11 +1237,15 @@ export function SportsAiPredictionsPanel({
                                     : "bg-white/10 text-slate-300"
                             }`}
                           >
-                            {art.category === "injury" ? "🚑 Injury" : art.category}
+                            {isKa
+                              ? NEWS_CAT_KA[art.category]
+                              : art.category === "injury"
+                                ? "🚑 Injury"
+                                : art.category}
                           </span>
                         </div>
                         <span className="text-slate-500">
-                          {formatRelativeTime(art.publishedAt)}
+                          {formatRelativeTime(art.publishedAt, isKa)}
                         </span>
                       </div>
 
@@ -1080,7 +1279,9 @@ export function SportsAiPredictionsPanel({
               {newsData.pagination.totalPages > 1 && (
                 <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-slate-900/60 px-4 py-3 text-xs text-slate-400">
                   <span>
-                    Page {newsData.pagination.page} of {newsData.pagination.totalPages}
+                    {isKa
+                      ? `გვერდი ${newsData.pagination.page} / ${newsData.pagination.totalPages}`
+                      : `Page ${newsData.pagination.page} of ${newsData.pagination.totalPages}`}
                   </span>
                   <div className="flex gap-2">
                     <button
@@ -1089,7 +1290,7 @@ export function SportsAiPredictionsPanel({
                       onClick={() => setNewsPage((p) => Math.max(1, p - 1))}
                       className="rounded-lg border border-white/10 bg-slate-950 px-3 py-1 font-semibold text-white disabled:opacity-40"
                     >
-                      Prev
+                      {isKa ? "წინა" : "Prev"}
                     </button>
                     <button
                       type="button"
@@ -1097,7 +1298,7 @@ export function SportsAiPredictionsPanel({
                       onClick={() => setNewsPage((p) => p + 1)}
                       className="rounded-lg border border-white/10 bg-slate-950 px-3 py-1 font-semibold text-white disabled:opacity-40"
                     >
-                      Next
+                      {isKa ? "შემდეგი" : "Next"}
                     </button>
                   </div>
                 </div>

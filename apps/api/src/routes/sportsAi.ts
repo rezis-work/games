@@ -140,7 +140,9 @@ export function registerSportsAiRoutes(
           p.homeTeam.toLowerCase().includes(searchFilter) ||
           p.awayTeam.toLowerCase().includes(searchFilter) ||
           (p.headline?.toLowerCase().includes(searchFilter) ?? false) ||
-          (p.recommendedLabel?.toLowerCase().includes(searchFilter) ?? false),
+          (p.headlineKa?.toLowerCase().includes(searchFilter) ?? false) ||
+          (p.recommendedLabel?.toLowerCase().includes(searchFilter) ?? false) ||
+          (p.recommendedLabelKa?.toLowerCase().includes(searchFilter) ?? false),
       );
     }
 

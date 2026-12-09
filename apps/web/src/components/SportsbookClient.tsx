@@ -1375,7 +1375,13 @@ export function SportsbookClient() {
                                           }}
                                           className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-violet-400/45 bg-violet-500/20 px-1.5 py-0.5 text-[9px] font-black text-violet-200 transition hover:bg-violet-500/35"
                                         >
-                                          <span>✨ AI: {aiPred.recommendedLabel}</span>
+                                          <span>
+                                            ✨ AI:{" "}
+                                            {locale === "ka"
+                                              ? (aiPred.recommendedLabelKa ??
+                                                aiPred.recommendedLabel)
+                                              : aiPred.recommendedLabel}
+                                          </span>
                                           {aiPred.predictedHomeGoals !== null &&
                                             aiPred.predictedAwayGoals !== null && (
                                               <span className="font-mono text-cyan-200">
@@ -1413,8 +1419,12 @@ export function SportsbookClient() {
                                       >
                                         <span>
                                           {aiQueueingEventId === ev.id
-                                            ? "Queueing…"
-                                            : "✨ AI Predict"}
+                                            ? locale === "ka"
+                                              ? "რიგშია…"
+                                              : "Queueing…"
+                                            : locale === "ka"
+                                              ? "✨ AI პროგნოზი"
+                                              : "✨ AI Predict"}
                                         </span>
                                       </button>
                                     );
