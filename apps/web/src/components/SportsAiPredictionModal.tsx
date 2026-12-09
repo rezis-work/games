@@ -5,6 +5,7 @@ import type {
   FootballSelection,
   PredictionStage,
   SportsAiPredictionView,
+  TeamFatigueProfile,
 } from "@/lib/apiTransport";
 import { useI18n } from "@/lib/i18n";
 import { useEffect } from "react";
@@ -52,6 +53,124 @@ function severityLabel(sev: "low" | "moderate" | "severe", isKa: boolean): strin
   if (sev === "low") return "დაბალი";
   if (sev === "moderate") return "საშუალო";
   return "მაღალი";
+}
+
+function fatigueLevelLabel(
+  level: TeamFatigueProfile["fatigueLevel"],
+  isKa: boolean,
+): { text: string; cls: string; bar: string } {
+  if (level === "red_zone") {
+    return {
+      text: isKa ? "კრიტიკული გადაღლა" : "Red Zone",
+      cls: "bg-rose-500/20 text-rose-300 border-rose-400/40",
+      bar: "from-rose-500 to-red-600",
+    };
+  }
+  if (level === "tired") {
+    return {
+      text: isKa ? "გადაღლილი" : "Tired",
+      cls: "bg-amber-500/20 text-amber-200 border-amber-400/40",
+      bar: "from-amber-400 to-orange-500",
+    };
+  }
+  if (level === "moderate") {
+    return {
+      text: isKa ? "საშუალო დატვირთვა" : "Moderate",
+      cls: "bg-cyan-500/15 text-cyan-200 border-cyan-400/35",
+      bar: "from-cyan-400 to-sky-500",
+    };
+  }
+  return {
+    text: isKa ? "დასვენებული" : "Fresh",
+    cls: "bg-emerald-500/20 text-emerald-300 border-emerald-400/40",
+    bar: "from-emerald-400 to-teal-500",
+  };
+}
+
+function rotationLabel(risk: "low" | "medium" | "high", isKa: boolean): string {
+  if (!isKa) return `${risk} rotation`;
+  if (risk === "high") return "მაღალი როტაციის რისკი";
+  if (risk === "medium") return "საშუალო როტაცია";
+  return "დაბალი როტაცია";
+}
+
+function FatigueCard({
+  teamName,
+  fatigue,
+  accent,
+  isKa,
+}: {
+  teamName: string;
+  fatigue: TeamFatigueProfile;
+  accent: "emerald" | "cyan";
+  isKa: boolean;
+}) {
+  const badge = fatigueLevelLabel(fatigue.fatigueLevel, isKa);
+  const zoneText = isKa
+    ? (fatigue.qualificationZoneKa ?? fatigue.qualificationZone)
+    : fatigue.qualificationZone;
+  return (
+    <div className="space-y-2.5 rounded-xl border border-white/10 bg-slate-950/65 p-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span
+          className={`text-xs font-black ${accent === "emerald" ? "text-emerald-300" : "text-cyan-300"}`}
+        >
+          {teamName}
+        </span>
+        <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${badge.cls}`}>
+          {badge.text} ({fatigue.fatigueScore}/100)
+        </span>
+      </div>
+
+      <div className="h-1.5 overflow-hidden rounded-full bg-slate-800">
+        <div
+          className={`h-full rounded-full bg-gradient-to-r ${badge.bar}`}
+          style={{ width: `${Math.min(100, Math.max(8, fatigue.fatigueScore))}%` }}
+        />
+      </div>
+
+      <div className="grid grid-cols-3 gap-1.5 text-center">
+        <div className="rounded-lg border border-white/5 bg-slate-900/70 px-2 py-1.5">
+          <div className="text-[9px] uppercase text-slate-400">{isKa ? "დასვენება" : "Rest"}</div>
+          <div className="font-mono text-xs font-black text-white">
+            {fatigue.restDays !== null ? `${fatigue.restDays}${isKa ? " დღე" : "d"}` : "—"}
+          </div>
+        </div>
+        <div className="rounded-lg border border-white/5 bg-slate-900/70 px-2 py-1.5">
+          <div className="text-[9px] uppercase text-slate-400">
+            {isKa ? "14 დღეში" : "Last 14d"}
+          </div>
+          <div className="font-mono text-xs font-black text-white">
+            {fatigue.matchesLast14d} {isKa ? "მატჩი" : "gms"}
+          </div>
+        </div>
+        <div className="rounded-lg border border-white/5 bg-slate-900/70 px-2 py-1.5">
+          <div className="text-[9px] uppercase text-slate-400">
+            {isKa ? "გასვლა (3)" : "Away (3)"}
+          </div>
+          <div className="font-mono text-xs font-black text-white">{fatigue.awayTripsLast3}/3</div>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px]">
+        <span className="rounded bg-white/5 px-2 py-0.5 font-semibold text-slate-300">
+          {rotationLabel(fatigue.rotationRisk, isKa)}
+        </span>
+        {zoneText && (
+          <span className="rounded bg-violet-500/15 px-2 py-0.5 font-bold text-violet-200">
+            {zoneText}
+          </span>
+        )}
+      </div>
+
+      {fatigue.lastMatchSummary && (
+        <p className="truncate text-[10px] text-slate-400">
+          {isKa ? "ბოლო მატჩი: " : "Last match: "}
+          {fatigue.lastMatchSummary}
+        </p>
+      )}
+    </div>
+  );
 }
 
 function Crest({
@@ -165,6 +284,7 @@ export interface SportsAiPredictionModalProps {
   readonly refreshing?: boolean;
   readonly onAddPickToSlip?: (pick: {
     eventId: string;
+    leagueCode?: string;
     homeTeam: string;
     awayTeam: string;
     commenceTime: string;
@@ -197,6 +317,22 @@ export function SportsAiPredictionModal({
   const analysis = prediction.analysis;
   const ka = analysis?.ka;
   const currentStep = stageIndex(prediction.stage);
+
+  const isUcl = prediction.leagueCode === "CL";
+  const compBadgeText = isUcl
+    ? isKa
+      ? "🇪🇺 ჩემპიონთა ლიგა"
+      : "🇪🇺 Champions League"
+    : isKa
+      ? "🏴󠁧󠁢󠁥󠁮󠁧󠁿 პრემიერ ლიგა"
+      : "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League";
+  const compShortTag = isUcl ? "UCL" : "PL";
+  const displayFatigueSummary = isKa
+    ? (ka?.fatigueImpactSummary ?? analysis?.fatigueImpactSummary)
+    : analysis?.fatigueImpactSummary;
+  const displayStakesSummary = isKa
+    ? (ka?.stakesSummary ?? analysis?.stakesSummary)
+    : analysis?.stakesSummary;
 
   const displayHeadline = isKa ? (ka?.headline ?? prediction.headline) : prediction.headline;
   const displayRecommendedLabel = isKa
@@ -241,7 +377,7 @@ export function SportsAiPredictionModal({
               <span>{prediction.model}</span>
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-semibold text-cyan-200">
-              <span>🏴󠁧󠁢󠁥󠁮󠁧󠁿 {isKa ? "პრემიერ ლიგა" : "Premier League"}</span>
+              <span>{compBadgeText}</span>
             </span>
             {analysis?.retrievalMode === "qdrant" && (
               <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
@@ -334,7 +470,7 @@ export function SportsAiPredictionModal({
                   </p>
                   <p className="text-[11px] text-slate-400">
                     {analysis?.homeRating.standingsRank
-                      ? `#${analysis.homeRating.standingsRank} PL • ${analysis.homeRating.standingsPoints ?? 0} ${isKa ? "ქულა" : "pts"}`
+                      ? `#${analysis.homeRating.standingsRank} ${compShortTag} • ${analysis.homeRating.standingsPoints ?? 0} ${isKa ? "ქულა" : "pts"}`
                       : isKa
                         ? "მასპინძელი"
                         : "Home"}
@@ -380,7 +516,7 @@ export function SportsAiPredictionModal({
                   </p>
                   <p className="text-[11px] text-slate-400">
                     {analysis?.awayRating.standingsRank
-                      ? `#${analysis.awayRating.standingsRank} PL • ${analysis.awayRating.standingsPoints ?? 0} ${isKa ? "ქულა" : "pts"}`
+                      ? `#${analysis.awayRating.standingsRank} ${compShortTag} • ${analysis.awayRating.standingsPoints ?? 0} ${isKa ? "ქულა" : "pts"}`
                       : isKa
                         ? "სტუმარი"
                         : "Away"}
@@ -552,6 +688,7 @@ export function SportsAiPredictionModal({
                             onClick={() => {
                               onAddPickToSlip({
                                 eventId: prediction.eventId,
+                                leagueCode: prediction.leagueCode,
                                 homeTeam: prediction.homeShortName,
                                 awayTeam: prediction.awayShortName,
                                 commenceTime: prediction.commenceTime,
@@ -690,6 +827,7 @@ export function SportsAiPredictionModal({
                                   onClick={() => {
                                     onAddPickToSlip({
                                       eventId: prediction.eventId,
+                                      leagueCode: prediction.leagueCode,
                                       homeTeam: prediction.homeShortName,
                                       awayTeam: prediction.awayShortName,
                                       commenceTime: prediction.commenceTime,
@@ -713,6 +851,60 @@ export function SportsAiPredictionModal({
                   </div>
                 </div>
               </div>
+
+              {/* Squad Fatigue, Schedule Congestion & Qualification Stakes */}
+              {(analysis.homeFatigue ||
+                analysis.awayFatigue ||
+                displayFatigueSummary ||
+                displayStakesSummary) && (
+                <div className="space-y-3 rounded-2xl border border-cyan-400/25 bg-cyan-950/15 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-xs font-black uppercase tracking-wider text-cyan-200">
+                      🔋{" "}
+                      {isKa
+                        ? "გადაღლილობა, დასვენების დღეები და სატურნირო პოზიციები"
+                        : "Squad Fatigue, Rest Days & Qualification Stakes"}
+                    </h4>
+                    <span className="rounded-full border border-cyan-400/30 bg-cyan-500/10 px-2.5 py-0.5 text-[10px] font-bold text-cyan-200">
+                      {compBadgeText}
+                    </span>
+                  </div>
+
+                  {analysis.homeFatigue && analysis.awayFatigue && (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <FatigueCard
+                        teamName={prediction.homeShortName}
+                        fatigue={analysis.homeFatigue}
+                        accent="emerald"
+                        isKa={isKa}
+                      />
+                      <FatigueCard
+                        teamName={prediction.awayShortName}
+                        fatigue={analysis.awayFatigue}
+                        accent="cyan"
+                        isKa={isKa}
+                      />
+                    </div>
+                  )}
+
+                  {displayFatigueSummary && (
+                    <div className="rounded-xl border border-white/10 bg-slate-950/55 p-3 text-xs leading-relaxed text-slate-300">
+                      <span className="font-bold text-cyan-200">
+                        {isKa ? "დატვირთვა და როტაცია: " : "Fatigue & Rotation: "}
+                      </span>
+                      {displayFatigueSummary}
+                    </div>
+                  )}
+                  {displayStakesSummary && (
+                    <div className="rounded-xl border border-white/10 bg-slate-950/55 p-3 text-xs leading-relaxed text-slate-300">
+                      <span className="font-bold text-violet-200">
+                        {isKa ? "ცხრილის პოზიცია და მოტივაცია: " : "Standings & Stakes: "}
+                      </span>
+                      {displayStakesSummary}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Injury & Squad Fitness Intelligence */}
               <div className="rounded-2xl border border-amber-400/25 bg-amber-950/15 p-4">

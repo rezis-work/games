@@ -331,6 +331,7 @@ export function SportsbookClient() {
 
   const addAiPickToSlip = (pick: {
     eventId: string;
+    leagueCode?: string;
     homeTeam: string;
     awayTeam: string;
     commenceTime: string;
@@ -340,12 +341,13 @@ export function SportsbookClient() {
     odds: number;
   }) => {
     setError(null);
+    const isUcl = pick.leagueCode === "CL";
     setSlip((prev) => {
       const idx = prev.findIndex((p) => p.eventId === pick.eventId);
       const nextPick: SlipPick = {
         eventId: pick.eventId,
-        leagueFlag: "🏴󠁧󠁢󠁥󠁮󠁧󠁿",
-        leagueName: "Premier League",
+        leagueFlag: isUcl ? "🇪🇺" : "🏴󠁧󠁢󠁥󠁮󠁧󠁿",
+        leagueName: isUcl ? "UEFA Champions League" : "Premier League",
         homeTeam: pick.homeTeam,
         awayTeam: pick.awayTeam,
         commenceTime: pick.commenceTime,
@@ -1359,7 +1361,7 @@ export function SportsbookClient() {
                                     ? odds.bookmaker
                                     : t.sports.calibratedLine}
                                 </span>
-                                {ev.leagueCode === "PL" &&
+                                {(ev.leagueCode === "PL" || ev.leagueCode === "CL") &&
                                   (() => {
                                     const aiPred = aiPredictionsByEvent[ev.id];
                                     const isAiRunning =

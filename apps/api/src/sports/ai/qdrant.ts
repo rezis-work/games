@@ -3,7 +3,6 @@ import {
   type SportsNewsArticleRow,
   and,
   desc,
-  eq,
   inArray,
   isNull,
   sportsNewsArticles,
@@ -12,7 +11,13 @@ import { OpenAIEmbeddings } from "@langchain/openai";
 import { QdrantClient } from "@qdrant/js-client-rest";
 import type { FastifyBaseLogger } from "fastify";
 import { canonicalizeClubName } from "./news.js";
-import type { AiPredictorConfig, NewsCategory, RagNewsCitation } from "./types.js";
+import {
+  AI_SUPPORTED_LEAGUES,
+  type AiPredictorConfig,
+  type AiSupportedLeague,
+  type NewsCategory,
+  type RagNewsCitation,
+} from "./types.js";
 
 const EMBEDDING_DIM = 1536;
 
@@ -109,8 +114,9 @@ export async function getQdrantHealth(config: AiPredictorConfig): Promise<{
 
 function buildArticleDocumentText(article: SportsNewsArticleRow): string {
   const teams = Array.isArray(article.teamsJson) ? article.teamsJson : [];
+  const leagueLabel = article.leagueCode === "CL" ? "UEFA Champions League" : "Premier League";
   return [
-    `[${article.source} | ${article.category.toUpperCase()} | Premier League]`,
+    `[${article.source} | ${article.category.toUpperCase()} | ${leagueLabel}]`,
     teams.length > 0 ? `Clubs: ${teams.join(", ")}` : "",
     `Headline: ${article.title}`,
     `Summary: ${article.summary}`,
@@ -122,7 +128,7 @@ function buildArticleDocumentText(article: SportsNewsArticleRow): string {
     .join("\n");
 }
 
-/** Indexes newly ingested Premier League articles into Qdrant using OpenAI text-embedding-3-small */
+/** Indexes newly ingested Premier League & Champions League articles into Qdrant */
 export async function indexPendingNewsInQdrant(
   db: CasinoDatabase,
   config: AiPredictorConfig,
@@ -135,9 +141,14 @@ export async function indexPendingNewsInQdrant(
   const pending = await db
     .select()
     .from(sportsNewsArticles)
-    .where(and(eq(sportsNewsArticles.leagueCode, "PL"), isNull(sportsNewsArticles.qdrantIndexedAt)))
+    .where(
+      and(
+        inArray(sportsNewsArticles.leagueCode, [...AI_SUPPORTED_LEAGUES]),
+        isNull(sportsNewsArticles.qdrantIndexedAt),
+      ),
+    )
     .orderBy(desc(sportsNewsArticles.publishedAt))
-    .limit(options?.batchLimit ?? 40);
+    .limit(options?.batchLimit ?? 50);
 
   if (pending.length === 0) {
     const health = await getQdrantHealth(config);
@@ -223,6 +234,7 @@ export async function retrieveMatchRagContext(
   params: {
     readonly homeTeam: string;
     readonly awayTeam: string;
+    readonly leagueCode?: AiSupportedLeague;
     readonly topK?: number;
     readonly logger?: FastifyBaseLogger;
   },
@@ -232,6 +244,9 @@ export async function retrieveMatchRagContext(
 }> {
   const homeCanon = canonicalizeClubName(params.homeTeam);
   const awayCanon = canonicalizeClubName(params.awayTeam);
+  const leagueCode: AiSupportedLeague = params.leagueCode ?? "PL";
+  const leagueLabel = leagueCode === "CL" ? "UEFA Champions League" : "Premier League";
+  const searchLeagues: AiSupportedLeague[] = leagueCode === "CL" ? ["CL", "PL"] : ["PL", "CL"];
   const topK = params.topK ?? 8;
 
   // Attempt Qdrant semantic vector RAG first
@@ -242,9 +257,9 @@ export async function retrieveMatchRagContext(
       if (ready) {
         const embeddings = createEmbeddings(config);
         const queries = [
-          `${homeCanon} Premier League injuries team news lineup fitness recent form`,
-          `${awayCanon} Premier League injuries team news lineup fitness recent form`,
-          `${homeCanon} vs ${awayCanon} Premier League preview tactics prediction key players`,
+          `${homeCanon} ${leagueLabel} injuries team news fatigue rotation lineup recent form`,
+          `${awayCanon} ${leagueLabel} injuries team news fatigue rotation lineup recent form`,
+          `${homeCanon} vs ${awayCanon} ${leagueLabel} preview tactics standings qualification stakes`,
         ];
         const queryVectors = await embeddings.embedDocuments(queries);
 
@@ -253,10 +268,10 @@ export async function retrieveMatchRagContext(
           if (!vec || vec.length !== EMBEDDING_DIM) continue;
           const searchRes = await client.query(config.qdrantCollection, {
             query: vec,
-            limit: 8,
+            limit: 10,
             with_payload: true,
             filter: {
-              must: [{ key: "leagueCode", match: { value: "PL" } }],
+              must: [{ key: "leagueCode", match: { any: searchLeagues } }],
             },
           });
 
@@ -269,12 +284,14 @@ export async function retrieveMatchRagContext(
             const mentionsAway =
               teams.includes(awayCanon) || p.title.toLowerCase().includes(awayCanon.toLowerCase());
             const teamBoost = (mentionsHome ? 0.16 : 0) + (mentionsAway ? 0.16 : 0);
+            const leagueBoost = p.leagueCode === leagueCode ? 0.05 : 0;
             const categoryBoost =
               p.category === "injury" ? 0.08 : p.category === "preview" ? 0.06 : 0;
             const combinedScore = Math.min(
               0.99,
               Math.round(
-                (pt.score + teamBoost + categoryBoost + recencyBoost(p.publishedAt)) * 1000,
+                (pt.score + teamBoost + leagueBoost + categoryBoost + recencyBoost(p.publishedAt)) *
+                  1000,
               ) / 1000,
             );
 
@@ -312,13 +329,13 @@ export async function retrieveMatchRagContext(
     }
   }
 
-  // Graceful PostgreSQL fallback: rank recent PL articles by club mention, injury priority & recency
+  // Graceful PostgreSQL fallback: rank recent PL/CL articles by club mention, injury priority & recency
   const recentRows = await db
     .select()
     .from(sportsNewsArticles)
-    .where(eq(sportsNewsArticles.leagueCode, "PL"))
+    .where(inArray(sportsNewsArticles.leagueCode, searchLeagues))
     .orderBy(desc(sportsNewsArticles.publishedAt))
-    .limit(80);
+    .limit(100);
 
   if (recentRows.length === 0) {
     return { citations: [], retrievalMode: "none" };

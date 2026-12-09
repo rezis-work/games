@@ -95,6 +95,7 @@ function ClubAvatar({ src, name }: { src: string | null; name: string }) {
 export interface SportsAiPredictionsPanelProps {
   readonly onAddPickToSlip?: (pick: {
     eventId: string;
+    leagueCode?: string;
     homeTeam: string;
     awayTeam: string;
     commenceTime: string;
@@ -117,6 +118,7 @@ export function SportsAiPredictionsPanel({
   const { subscribeRealtime } = useCasino();
 
   const [subTab, setSubTab] = useState<"predictions" | "news">("predictions");
+  const [leagueScope, setLeagueScope] = useState<"ALL" | "PL" | "CL">("ALL");
 
   // Predictions table state
   const [predStatus, setPredStatus] = useState<
@@ -151,6 +153,7 @@ export function SportsAiPredictionsPanel({
   const loadPredictions = useCallback(async () => {
     try {
       const res = await sportsApi.listPredictions({
+        league: leagueScope,
         status: predStatus,
         risk: riskFilter,
         search: search.trim() || undefined,
@@ -173,12 +176,13 @@ export function SportsAiPredictionsPanel({
     } finally {
       setLoadingPreds(false);
     }
-  }, [predStatus, riskFilter, search, page, isKa]);
+  }, [leagueScope, predStatus, riskFilter, search, page, isKa]);
 
   const loadNews = useCallback(async () => {
     setLoadingNews(true);
     try {
       const res = await sportsApi.listNews({
+        league: leagueScope,
         category: newsCategory,
         search: newsSearch.trim() || undefined,
         page: newsPage,
@@ -190,13 +194,13 @@ export function SportsAiPredictionsPanel({
         err instanceof Error
           ? err.message
           : isKa
-            ? "პრემიერ ლიგის სიახლეების ჩატვირთვა ვერ მოხერხდა"
-            : "Could not load Premier League news",
+            ? "საფეხბურთო სიახლეების ჩატვირთვა ვერ მოხერხდა"
+            : "Could not load football news",
       );
     } finally {
       setLoadingNews(false);
     }
-  }, [newsCategory, newsSearch, newsPage, isKa]);
+  }, [leagueScope, newsCategory, newsSearch, newsPage, isKa]);
 
   useEffect(() => {
     void loadPredictions();
@@ -264,15 +268,15 @@ export function SportsAiPredictionsPanel({
     setErrorMsg(null);
     setBatchLoading(true);
     try {
-      const res = await sportsApi.generateAllPredictions({ limit: 8 });
+      const res = await sportsApi.generateAllPredictions({ league: leagueScope, limit: 8 });
       showBanner(
         res.queuedCount > 0
           ? isKa
-            ? `ფონურ AI რიგში დაემატა ${res.queuedCount} პრემიერ ლიგის მატჩი!`
-            : `Queued ${res.queuedCount} Premier League matches in background AI worker!`
+            ? `ფონურ AI რიგში დაემატა ${res.queuedCount} მატჩი!`
+            : `Queued ${res.queuedCount} matches in background AI worker!`
           : isKa
-            ? "ყველა მოახლოებულ პრემიერ ლიგის მატჩს უკვე აქვს ახალი AI პროგნოზი."
-            : "All upcoming Premier League fixtures already have fresh AI predictions.",
+            ? "ყველა მოახლოებულ მატჩს უკვე აქვს ახალი AI პროგნოზი."
+            : "All upcoming fixtures already have fresh AI predictions.",
       );
       await loadPredictions();
       onPredictionsUpdated?.();
@@ -333,7 +337,10 @@ export function SportsAiPredictionsPanel({
                 <span>{summary?.model ?? "gpt-6-luna"}</span>
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/30 bg-cyan-500/15 px-3 py-1 text-[11px] font-bold text-cyan-200">
-                <span>🏴󠁧󠁢󠁥󠁮󠁧󠁿 {isKa ? "მხოლოდ პრემიერ ლიგა" : "Premier League Only"}</span>
+                <span>
+                  🏴󠁧󠁢󠁥󠁮󠁧󠁿 {isKa ? "პრემიერ ლიგა" : "PL"} &amp; 🇪🇺{" "}
+                  {isKa ? "ჩემპიონთა ლიგა" : "Champions League"}
+                </span>
               </span>
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold ${
@@ -378,27 +385,54 @@ export function SportsAiPredictionsPanel({
 
             <h2 className="text-xl font-black tracking-tight text-white sm:text-2xl">
               {isKa
-                ? "პრემიერ ლიგის AI მატჩების პროგნოზატორი"
-                : "Premier League AI Match Predictor"}
+                ? "პრემიერ ლიგის და ჩემპიონთა ლიგის AI პროგნოზატორი"
+                : "Premier League & Champions League AI Predictor"}
             </h2>
             <p className="max-w-2xl text-xs leading-relaxed text-slate-300 sm:text-sm">
               {isKa ? (
                 <>
-                  მრავალსაფეხურიანი LangGraph AI სისტემა აანალიზებს პრემიერ ლიგის გუნდების ფორმას,
-                  სატურნირო ცხრილს, ტრავმებს, ურთიერთშეხვედრებს და Qdrant RAG სიახლეებს — პროგნოზები
-                  ფონურად იქმნება <strong className="text-violet-200">OpenAI GPT-6 Luna</strong>{" "}
-                  მოდელით ქართულ და ინგლისურ ენებზე.
+                  მრავალსაფეხურიანი LangGraph AI აანალიზებს გუნდების ფორმას, ჩემპიონთა ლიგისა და
+                  პრემიერ ლიგის პოზიციებს, დასვენების დღეებს და გადაღლილობას, ტრავმებს და Qdrant RAG
+                  სიახლეებს — <strong className="text-violet-200">OpenAI GPT-6 Luna</strong> მოდელით
+                  ქართულ და ინგლისურ ენებზე.
                 </>
               ) : (
                 <>
-                  Multi-agent LangGraph pipeline combining live Premier League team form, standings,
-                  injury reports, head-to-head stats, and Qdrant RAG news retrieval — scored
-                  asynchronously in background jobs by{" "}
+                  Multi-agent LangGraph pipeline combining live form, Champions League &amp; Premier
+                  League standings/stakes, squad fatigue &amp; rest days, injury reports, and Qdrant
+                  RAG news — powered by{" "}
                   <strong className="text-violet-200">OpenAI GPT-6 Luna</strong> in English &amp;
                   Georgian.
                 </>
               )}
             </p>
+            {/* Competition Filter Pills */}
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              {(
+                [
+                  { id: "ALL", labelEn: "🌍 All (PL + UCL)", labelKa: "🌍 ყველა (PL + UCL)" },
+                  { id: "CL", labelEn: "🇪🇺 Champions League", labelKa: "🇪🇺 ჩემპიონთა ლიგა" },
+                  { id: "PL", labelEn: "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League", labelKa: "🏴󠁧󠁢󠁥󠁮󠁧󠁿 პრემიერ ლიგა" },
+                ] as const
+              ).map((lg) => (
+                <button
+                  key={lg.id}
+                  type="button"
+                  onClick={() => {
+                    setLeagueScope(lg.id);
+                    setPage(1);
+                    setNewsPage(1);
+                  }}
+                  className={`rounded-xl border px-3 py-1.5 text-xs font-black transition ${
+                    leagueScope === lg.id
+                      ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200 shadow"
+                      : "border-white/10 bg-slate-950/60 text-slate-300 hover:bg-slate-900 hover:text-white"
+                  }`}
+                >
+                  {isKa ? lg.labelKa : lg.labelEn}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
@@ -412,9 +446,17 @@ export function SportsAiPredictionsPanel({
                 ? isKa
                   ? "ემატება რიგში…"
                   : "Queueing Jobs…"
-                : isKa
-                  ? "✨ ყველა პრემიერ ლიგის ანალიზი"
-                  : "✨ Analyze All Premier League"}
+                : leagueScope === "CL"
+                  ? isKa
+                    ? "✨ ჩემპიონთა ლიგის ანალიზი"
+                    : "✨ Analyze Champions League"
+                  : leagueScope === "PL"
+                    ? isKa
+                      ? "✨ პრემიერ ლიგის ანალიზი"
+                      : "✨ Analyze Premier League"
+                    : isKa
+                      ? "✨ ყველა მატჩის AI ანალიზი"
+                      : "✨ Analyze PL & Champions League"}
             </button>
             <button
               type="button"
@@ -703,9 +745,7 @@ export function SportsAiPredictionsPanel({
                   <table className="w-full text-left text-xs">
                     <thead>
                       <tr className="border-b border-white/10 bg-slate-900/80 text-[10px] font-black uppercase tracking-wider text-slate-400">
-                        <th className="px-4 py-3">
-                          {isKa ? "პრემიერ ლიგის მატჩი" : "Premier League Match"}
-                        </th>
+                        <th className="px-4 py-3">{isKa ? "მატჩი" : "Match"}</th>
                         <th className="px-3 py-3">
                           {isKa ? "1 • X • 2 ალბათობა" : "1 • X • 2 Probabilities"}
                         </th>
@@ -746,6 +786,15 @@ export function SportsAiPredictionsPanel({
                                   </span>
                                 </div>
                                 <div className="mt-1 flex items-center gap-2 text-[10px] text-slate-400">
+                                  <span
+                                    className={`rounded px-1.5 py-0.5 font-bold ${
+                                      p.leagueCode === "CL"
+                                        ? "bg-indigo-500/20 text-indigo-200"
+                                        : "bg-cyan-500/15 text-cyan-200"
+                                    }`}
+                                  >
+                                    {p.leagueCode === "CL" ? "🇪🇺 UCL" : "🏴󠁧󠁢󠁥󠁮󠁧󠁿 PL"}
+                                  </span>
                                   <span>{formatKickoffCompact(p.commenceTime, locale)}</span>
                                   {p.analysis?.ragDocsUsed ? (
                                     <span className="text-cyan-400">
@@ -915,6 +964,7 @@ export function SportsAiPredictionsPanel({
                                       onClick={() =>
                                         onAddPickToSlip({
                                           eventId: p.eventId,
+                                          leagueCode: p.leagueCode,
                                           homeTeam: p.homeShortName,
                                           awayTeam: p.awayShortName,
                                           commenceTime: p.commenceTime,
@@ -1016,6 +1066,7 @@ export function SportsAiPredictionsPanel({
                                       onClick={() =>
                                         onAddPickToSlip({
                                           eventId: p.eventId,
+                                          leagueCode: p.leagueCode,
                                           homeTeam: p.homeShortName,
                                           awayTeam: p.awayShortName,
                                           commenceTime: p.commenceTime,
@@ -1104,10 +1155,10 @@ export function SportsAiPredictionsPanel({
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-xs font-black uppercase tracking-wider text-slate-300">
-                  🏴󠁧󠁢󠁥󠁮󠁧󠁿{" "}
+                  ⚽{" "}
                   {isKa
-                    ? `პრემიერ ლიგის მატჩები AI ანალიზისთვის (${predData.unpredictedFixtures.length})`
-                    : `Premier League Fixtures Ready for AI Analysis (${predData.unpredictedFixtures.length})`}
+                    ? `მატჩები AI ანალიზისთვის (${predData.unpredictedFixtures.length})`
+                    : `Fixtures Ready for AI Analysis (${predData.unpredictedFixtures.length})`}
                 </h3>
                 <span className="text-[11px] text-slate-400">
                   {isKa
@@ -1118,6 +1169,7 @@ export function SportsAiPredictionsPanel({
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {predData.unpredictedFixtures.map((fx: UnpredictedPlFixture) => {
                   const busy = Boolean(busyEventIds[fx.id]);
+                  const isUcl = fx.leagueCode === "CL";
                   return (
                     <div
                       key={fx.id}
@@ -1125,7 +1177,17 @@ export function SportsAiPredictionsPanel({
                     >
                       <div>
                         <div className="flex items-center justify-between text-[10px] text-slate-400">
-                          <span>🏴󠁧󠁢󠁥󠁮󠁧󠁿 {isKa ? "პრემიერ ლიგა" : "Premier League"}</span>
+                          <span
+                            className={`font-bold ${isUcl ? "text-indigo-300" : "text-cyan-300"}`}
+                          >
+                            {isUcl
+                              ? isKa
+                                ? "🇪🇺 ჩემპიონთა ლიგა"
+                                : "🇪🇺 Champions League"
+                              : isKa
+                                ? "🏴󠁧󠁢󠁥󠁮󠁧󠁿 პრემიერ ლიგა"
+                                : "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League"}
+                          </span>
                           <span>{formatKickoffCompact(fx.commenceTime, locale)}</span>
                         </div>
                         <div className="mt-2.5 space-y-1.5">

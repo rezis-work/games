@@ -1687,6 +1687,19 @@ export interface TeamRatingSnapshot {
   readonly recentForm: string | null;
 }
 
+export interface TeamFatigueProfile {
+  readonly restDays: number | null;
+  readonly matchesLast7d: number;
+  readonly matchesLast14d: number;
+  readonly awayTripsLast3: number;
+  readonly lastMatchSummary: string | null;
+  readonly fatigueScore: number;
+  readonly fatigueLevel: "fresh" | "moderate" | "tired" | "red_zone";
+  readonly rotationRisk: "low" | "medium" | "high";
+  readonly qualificationZone: string | null;
+  readonly qualificationZoneKa: string | null;
+}
+
 export interface GeorgianLocalizedPrediction {
   readonly headline: string;
   readonly recommendedLabel: string;
@@ -1694,6 +1707,8 @@ export interface GeorgianLocalizedPrediction {
   readonly tacticalBreakdown: string;
   readonly formSummary: string;
   readonly injuryImpactSummary: string;
+  readonly fatigueImpactSummary?: string;
+  readonly stakesSummary?: string;
   readonly homeStrengths: readonly string[];
   readonly awayStrengths: readonly string[];
   readonly keyFactors: ReadonlyArray<{
@@ -1716,8 +1731,12 @@ export interface PredictionAnalysisDossier {
   readonly tacticalBreakdown: string;
   readonly formSummary: string;
   readonly injuryImpactSummary: string;
+  readonly fatigueImpactSummary?: string;
+  readonly stakesSummary?: string;
   readonly homeRating: TeamRatingSnapshot;
   readonly awayRating: TeamRatingSnapshot;
+  readonly homeFatigue?: TeamFatigueProfile;
+  readonly awayFatigue?: TeamFatigueProfile;
   readonly keyFactors: readonly KeyFactorItem[];
   readonly homeStrengths: readonly string[];
   readonly awayStrengths: readonly string[];
@@ -1785,6 +1804,8 @@ export interface SportsAiPredictionView {
 
 export interface UnpredictedPlFixture {
   readonly id: string;
+  readonly leagueCode: string;
+  readonly leagueName: string;
   readonly homeTeam: string;
   readonly awayTeam: string;
   readonly homeShortName: string;
@@ -1942,6 +1963,7 @@ export const sportsApi = {
       body: JSON.stringify({}),
     }),
   listPredictions: (params?: {
+    league?: "ALL" | "PL" | "CL";
     status?: "all" | "completed" | "in_progress" | "value" | "failed";
     risk?: "all" | "low" | "medium" | "high";
     search?: string;
@@ -1949,6 +1971,7 @@ export const sportsApi = {
     pageSize?: number;
   }) => {
     const sp = new URLSearchParams();
+    if (params?.league && params.league !== "ALL") sp.set("league", params.league);
     if (params?.status && params.status !== "all") sp.set("status", params.status);
     if (params?.risk && params.risk !== "all") sp.set("risk", params.risk);
     if (params?.search) sp.set("search", params.search);
@@ -1972,7 +1995,11 @@ export const sportsApi = {
       method: "POST",
       body: JSON.stringify({ eventId, force }),
     }),
-  generateAllPredictions: (options?: { force?: boolean; limit?: number }) =>
+  generateAllPredictions: (options?: {
+    league?: "ALL" | "PL" | "CL";
+    force?: boolean;
+    limit?: number;
+  }) =>
     apiFetch<{
       queuedCount: number;
       skippedCount: number;
@@ -1982,6 +2009,7 @@ export const sportsApi = {
       body: JSON.stringify(options ?? {}),
     }),
   listNews: (params?: {
+    league?: "ALL" | "PL" | "CL";
     category?: "all" | NewsCategory;
     team?: string;
     search?: string;
@@ -1989,6 +2017,7 @@ export const sportsApi = {
     pageSize?: number;
   }) => {
     const sp = new URLSearchParams();
+    if (params?.league && params.league !== "ALL") sp.set("league", params.league);
     if (params?.category && params.category !== "all") sp.set("category", params.category);
     if (params?.team) sp.set("team", params.team);
     if (params?.search) sp.set("search", params.search);

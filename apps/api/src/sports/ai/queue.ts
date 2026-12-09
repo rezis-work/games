@@ -15,12 +15,15 @@ import type { FastifyBaseLogger } from "fastify";
 import type { LiveBetHub } from "../../ws.js";
 import { type FootballMarket, type FootballSelection, evaluateLegOutcome } from "../engine.js";
 import { formatPickLabelKa, runPremierLeaguePredictionGraph } from "./graph.js";
-import type {
-  AiPredictorConfig,
-  PredictionAnalysisDossier,
-  PredictionStage,
-  PredictionStatus,
-  SportsAiPredictionView,
+import {
+  AI_SUPPORTED_LEAGUES,
+  type AiPredictorConfig,
+  type AiSupportedLeague,
+  type PredictionAnalysisDossier,
+  type PredictionStage,
+  type PredictionStatus,
+  type SportsAiPredictionView,
+  isAiSupportedLeague,
 } from "./types.js";
 
 const FRESH_PREDICTION_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours before auto-stale
@@ -224,9 +227,9 @@ export class PredictionJobQueue {
       throw err;
     }
 
-    if (event.leagueCode !== "PL") {
+    if (!isAiSupportedLeague(event.leagueCode)) {
       const err = new Error(
-        "AI Match Predictor is currently focused exclusively on Premier League fixtures",
+        "AI Match Predictor currently supports Premier League and UEFA Champions League fixtures",
       ) as Error & { statusCode?: number };
       err.statusCode = 400;
       throw err;
@@ -270,7 +273,7 @@ export class PredictionJobQueue {
       .insert(sportsAiPredictions)
       .values({
         eventId,
-        leagueCode: "PL",
+        leagueCode: event.leagueCode,
         status: "queued",
         stage: "queued",
         progress: 5,
@@ -284,6 +287,7 @@ export class PredictionJobQueue {
       .onConflictDoUpdate({
         target: sportsAiPredictions.eventId,
         set: {
+          leagueCode: event.leagueCode,
           status: "queued",
           stage: "queued",
           progress: 5,
@@ -316,7 +320,8 @@ export class PredictionJobQueue {
     };
   }
 
-  async enqueueUpcomingPremierLeague(options?: {
+  async enqueueUpcomingSupportedMatches(options?: {
+    league?: "ALL" | AiSupportedLeague;
     requestedByUserId?: string | null;
     force?: boolean;
     limit?: number;
@@ -325,24 +330,32 @@ export class PredictionJobQueue {
     readonly skippedCount: number;
     readonly predictions: SportsAiPredictionView[];
   }> {
-    const limit = Math.max(1, Math.min(12, options?.limit ?? 10));
+    const limit = Math.max(1, Math.min(16, options?.limit ?? 10));
+    const targetLeagues: AiSupportedLeague[] =
+      options?.league === "PL" || options?.league === "CL"
+        ? [options.league]
+        : [...AI_SUPPORTED_LEAGUES];
+
     const events = await this.db
       .select()
       .from(sportsEvents)
       .where(
-        and(eq(sportsEvents.leagueCode, "PL"), inArray(sportsEvents.status, ["upcoming", "live"])),
+        and(
+          inArray(sportsEvents.leagueCode, targetLeagues),
+          inArray(sportsEvents.status, ["upcoming", "live"]),
+        ),
       )
       .orderBy(asc(sportsEvents.commenceTime))
       .limit(limit);
 
-    // If no upcoming/live PL fixtures exist yet (e.g. off-week), allow analyzing the latest fixtures
+    // If no upcoming/live fixtures exist yet, allow analyzing the latest fixtures
     const targetEvents =
       events.length > 0
         ? events
         : await this.db
             .select()
             .from(sportsEvents)
-            .where(eq(sportsEvents.leagueCode, "PL"))
+            .where(inArray(sportsEvents.leagueCode, targetLeagues))
             .orderBy(desc(sportsEvents.commenceTime))
             .limit(Math.min(limit, 6));
 
@@ -361,6 +374,16 @@ export class PredictionJobQueue {
     }
 
     return { queuedCount, skippedCount, predictions };
+  }
+
+  /** Backwards-compatible alias */
+  async enqueueUpcomingPremierLeague(options?: {
+    league?: "ALL" | AiSupportedLeague;
+    requestedByUserId?: string | null;
+    force?: boolean;
+    limit?: number;
+  }) {
+    return this.enqueueUpcomingSupportedMatches(options);
   }
 
   private pump(): void {

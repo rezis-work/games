@@ -19,17 +19,22 @@ import {
   buildCalibratedFallbackOdds,
   enrichEventOdds,
   resolveSelectionOdds,
+  teamsLikelyMatch,
 } from "../engine.js";
-import { type SportsMatchDetails, fetchSportsMatchDetails } from "../espn.js";
+import { type SportsMatchDetails, type TeamRecentMatch, fetchSportsMatchDetails } from "../espn.js";
 import {
   type EspnExtraMatchIntel,
+  type LiveStandingEntry,
   canonicalizeClubName,
   fetchEspnMatchExtraIntel,
-  syncPremierLeagueNews,
+  fetchLiveLeagueStandings,
+  findTeamStanding,
+  syncFootballNews,
 } from "./news.js";
 import { indexPendingNewsInQdrant, retrieveMatchRagContext } from "./qdrant.js";
 import type {
   AiPredictorConfig,
+  AiSupportedLeague,
   GeorgianLocalizedPrediction,
   InjuryReportItem,
   KeyFactorItem,
@@ -37,6 +42,7 @@ import type {
   PredictionStage,
   RagNewsCitation,
   SecondaryMarketPick,
+  TeamFatigueProfile,
 } from "./types.js";
 
 // ============================================================================
@@ -56,6 +62,20 @@ const tacticalAnalysisSchema = z.object({
   awayInjurySeverity: z.enum(["low", "moderate", "severe"]),
   formSummary: z.string().min(20).max(600),
   injuryImpactSummary: z.string().min(20).max(600),
+  fatigueImpactSummary: z
+    .string()
+    .min(20)
+    .max(600)
+    .describe(
+      "Impact of rest days, fixture congestion, travel fatigue, and squad rotation risk for both clubs",
+    ),
+  stakesSummary: z
+    .string()
+    .min(20)
+    .max(600)
+    .describe(
+      "Competition standings position and qualification/table stakes (e.g. UCL Top 8 direct R16 vs Play-off vs Elimination, or PL Title/Top 4/Relegation)",
+    ),
   tacticalBreakdown: z.string().min(30).max(900),
   injuries: z
     .array(
@@ -269,6 +289,8 @@ const georgianTranslationSchema = z.object({
   tacticalBreakdown: z.string().min(10).max(1500),
   formSummary: z.string().min(10).max(1000),
   injuryImpactSummary: z.string().min(10).max(1000),
+  fatigueImpactSummary: z.string().min(10).max(1000),
+  stakesSummary: z.string().min(10).max(1000),
   homeStrengths: z.array(z.string().min(2).max(240)),
   awayStrengths: z.array(z.string().min(2).max(240)),
   keyFactors: z.array(
@@ -298,16 +320,32 @@ function buildDeterministicGeorgianFallback(
     homeShort,
     awayShort,
   );
+  const leagueNameKa =
+    calibrated.analysis.homeFatigue?.qualificationZoneKa?.includes("1/8") ||
+    calibrated.analysis.homeFatigue?.qualificationZoneKa?.includes("პლეი-ოფ")
+      ? "ჩემპიონთა ლიგის"
+      : "საფეხბურთო";
+  const hRest = calibrated.analysis.homeFatigue?.restDays;
+  const aRest = calibrated.analysis.awayFatigue?.restDays;
   return {
     headline: `${homeShort} — ${awayShort}: პროგნოზირებული ანგარიში ${calibrated.predictedHomeGoals}-${calibrated.predictedAwayGoals} • ${recommendedLabelKa}`,
     recommendedLabel: recommendedLabelKa,
-    executiveSummary: `პრემიერ ლიგის AI მოდელის შეფასებით მატჩის სავარაუდო ანგარიშია ${calibrated.predictedHomeGoals}-${calibrated.predictedAwayGoals} (${homeShort} ${calibrated.homeWinProb}% • ფრე ${calibrated.drawProb}% • ${awayShort} ${calibrated.awayWinProb}%). მთავარი რეკომენდაცია: ${recommendedLabelKa} (${calibrated.recommendedOdds.toFixed(2)} კოეფიციენტი).`,
-    tacticalBreakdown: `მოსალოდნელი გოლების ბალანსი (${calibrated.analysis.homeRating.expectedGoals} vs ${calibrated.analysis.awayRating.expectedGoals} xG) და მიმდინარე ფორმა მიუთითებს დაძაბულ პრემიერ ლიგის დაპირისპირებაზე.`,
+    executiveSummary: `${leagueNameKa} AI მოდელის შეფასებით მატჩის სავარაუდო ანგარიშია ${calibrated.predictedHomeGoals}-${calibrated.predictedAwayGoals} (${homeShort} ${calibrated.homeWinProb}% • ფრე ${calibrated.drawProb}% • ${awayShort} ${calibrated.awayWinProb}%). მთავარი რეკომენდაცია: ${recommendedLabelKa} (${calibrated.recommendedOdds.toFixed(2)} კოეფიციენტი).`,
+    tacticalBreakdown: `მოსალოდნელი გოლების ბალანსი (${calibrated.analysis.homeRating.expectedGoals} vs ${calibrated.analysis.awayRating.expectedGoals} xG) და მიმდინარე ფორმა მიუთითებს დაძაბულ დაპირისპირებაზე.`,
     formSummary: `${homeShort}-ის ფორმის ინდექსია ${calibrated.analysis.homeRating.formRating}/100, ხოლო ${awayShort}-ის — ${calibrated.analysis.awayRating.formRating}/100.`,
     injuryImpactSummary:
       calibrated.analysis.injuries.length > 0
         ? `მატჩის წინ დაფიქსირებულია ${calibrated.analysis.injuries.length} ტრავმის/ფიტნესის შეტყობინება.`
         : "მატჩის წინ გადამწყვეტი ახალი ტრავმები არ ფიქსირდება.",
+    fatigueImpactSummary:
+      hRest !== null && hRest !== undefined && aRest !== null && aRest !== undefined
+        ? `${homeShort}-ს დასვენებისთვის ჰქონდა ${hRest} დღე, ხოლო ${awayShort}-ს — ${aRest} დღე.`
+        : "ორივე გუნდის დატვირთვა და როტაციის რისკი გათვალისწინებულია პროგნოზში.",
+    stakesSummary:
+      calibrated.analysis.homeFatigue?.qualificationZoneKa ||
+      calibrated.analysis.awayFatigue?.qualificationZoneKa
+        ? `${homeShort}: ${calibrated.analysis.homeFatigue?.qualificationZoneKa ?? "სატურნირო ბრძოლა"} • ${awayShort}: ${calibrated.analysis.awayFatigue?.qualificationZoneKa ?? "სატურნირო ბრძოლა"}.`
+        : "სატურნირო ქულების მნიშვნელობა და ფლეი-ოფის მოტივაცია მაღალია.",
     homeStrengths: [
       `${homeShort}-ის საშინაო უპირატესობა და ტემპი`,
       `შეტევის მოსალოდნელი ეფექტურობა: ${calibrated.analysis.homeRating.expectedGoals} xG`,
@@ -349,12 +387,192 @@ function isValidMarketSelectionPair(
   return resolved ? resolved.odds : null;
 }
 
+export function computeQualificationZone(
+  leagueCode: string,
+  rank: number | null,
+): { readonly en: string | null; readonly ka: string | null } {
+  if (rank === null || !Number.isFinite(rank) || rank <= 0) {
+    return { en: null, ka: null };
+  }
+  if (leagueCode === "CL") {
+    if (rank <= 8) {
+      return {
+        en: `Top 8 — Direct Round of 16 (#${rank})`,
+        ka: `ტოპ 8 — პირდაპირ 1/8 ფინალში (#${rank})`,
+      };
+    }
+    if (rank <= 24) {
+      return {
+        en: `Knockout Play-off Zone (#${rank})`,
+        ka: `პლეი-ოფის ზონა (#${rank})`,
+      };
+    }
+    return {
+      en: `Elimination Zone — Must-Win (#${rank})`,
+      ka: `გავარდნის ზონა — აუცილებელი მოგება (#${rank})`,
+    };
+  }
+  // Premier League
+  if (rank === 1) {
+    return { en: "Title Leader (#1)", ka: "სატურნირო ლიდერი (#1)" };
+  }
+  if (rank <= 4) {
+    return {
+      en: `Top 4 — UCL Qualification (#${rank})`,
+      ka: `ტოპ 4 — ჩემპიონთა ლიგის ზონა (#${rank})`,
+    };
+  }
+  if (rank <= 7) {
+    return {
+      en: `European Qualification Hunt (#${rank})`,
+      ka: `ევროტურნირების ზონა (#${rank})`,
+    };
+  }
+  if (rank >= 18) {
+    return {
+      en: `Relegation Battle (#${rank})`,
+      ka: `გავარდნის ზონა (#${rank})`,
+    };
+  }
+  return {
+    en: `Mid-Table (#${rank})`,
+    ka: `ცხრილის შუა ნაწილი (#${rank})`,
+  };
+}
+
+export function computeTeamFatigueProfile(params: {
+  readonly teamName: string;
+  readonly isAwayTonight: boolean;
+  readonly leagueCode: string;
+  readonly kickoffTime: Date;
+  readonly standingsRank: number | null;
+  readonly espnRecent: readonly TeamRecentMatch[];
+  readonly dbRecentRows: readonly SportsEventRow[];
+}): TeamFatigueProfile {
+  const kickoffMs = params.kickoffTime.getTime();
+  const teamCanon = canonicalizeClubName(params.teamName);
+
+  interface PriorMatchItem {
+    readonly playedAtMs: number;
+    readonly isAway: boolean;
+    readonly summary: string;
+  }
+
+  const rawItems: PriorMatchItem[] = [];
+
+  for (const m of params.espnRecent) {
+    const ms = new Date(m.date).getTime();
+    if (!Number.isFinite(ms) || ms >= kickoffMs - 3 * 3600_000) continue;
+    rawItems.push({
+      playedAtMs: ms,
+      isAway: !m.isHome,
+      summary: `${m.result} ${m.score} ${m.isHome ? "vs" : "@"} ${m.opponentName} (${m.competition || "Match"})`,
+    });
+  }
+
+  for (const row of params.dbRecentRows) {
+    const ms = row.commenceTime.getTime();
+    if (!Number.isFinite(ms) || ms >= kickoffMs - 3 * 3600_000) continue;
+    const isHome =
+      teamsLikelyMatch(row.homeTeam, params.teamName) ||
+      canonicalizeClubName(row.homeTeam) === teamCanon;
+    const isAway =
+      teamsLikelyMatch(row.awayTeam, params.teamName) ||
+      canonicalizeClubName(row.awayTeam) === teamCanon;
+    if (!isHome && !isAway) continue;
+    const gf = isHome ? row.homeScore : row.awayScore;
+    const ga = isHome ? row.awayScore : row.homeScore;
+    const res = gf !== null && ga !== null ? (gf > ga ? "W" : gf < ga ? "L" : "D") : "";
+    const opp = isHome ? (row.awayShortName ?? row.awayTeam) : (row.homeShortName ?? row.homeTeam);
+    rawItems.push({
+      playedAtMs: ms,
+      isAway,
+      summary: `${res ? `${res} ` : ""}${gf ?? "?"}-${ga ?? "?"} ${isHome ? "vs" : "@"} ${opp} (${row.leagueName})`,
+    });
+  }
+
+  // Sort newest first & deduplicate matches within 20 hours of each other
+  rawItems.sort((a, b) => b.playedAtMs - a.playedAtMs);
+  const uniqueMatches: PriorMatchItem[] = [];
+  for (const item of rawItems) {
+    const dup = uniqueMatches.some((u) => Math.abs(u.playedAtMs - item.playedAtMs) < 20 * 3600_000);
+    if (!dup) uniqueMatches.push(item);
+  }
+
+  const DAY_MS = 86_400_000;
+  const mostRecent = uniqueMatches[0] ?? null;
+  const restDays = mostRecent
+    ? Math.max(0.5, Math.round(((kickoffMs - mostRecent.playedAtMs) / DAY_MS) * 10) / 10)
+    : null;
+
+  const matchesLast7d = uniqueMatches.filter(
+    (m) => kickoffMs - m.playedAtMs <= 7.5 * DAY_MS,
+  ).length;
+  const matchesLast14d = uniqueMatches.filter(
+    (m) => kickoffMs - m.playedAtMs <= 14.5 * DAY_MS,
+  ).length;
+  const awayTripsLast3 = uniqueMatches.slice(0, 3).filter((m) => m.isAway).length;
+
+  // Calibrated fatigue score 0..100
+  let score = 26;
+  if (restDays !== null) {
+    if (restDays < 2.8) score += 38;
+    else if (restDays < 3.6) score += 24;
+    else if (restDays < 4.6) score += 12;
+    else if (restDays >= 6.5) score -= 12;
+  } else if (params.leagueCode === "CL") {
+    // Midweek European match baseline when exact domestic kickoff wasn't in window
+    score += 18;
+  }
+
+  if (matchesLast14d >= 4) score += 24;
+  else if (matchesLast14d === 3) score += 12;
+  else if (matchesLast14d === 2) score += 4;
+  else if (matchesLast14d === 1 && restDays !== null && restDays >= 6) score -= 6;
+
+  if (matchesLast7d >= 2) score += 12;
+  if (awayTripsLast3 >= 2) score += 10;
+  if (params.isAwayTonight) score += params.leagueCode === "CL" ? 8 : 4;
+
+  const fatigueScore = Math.max(10, Math.min(96, Math.round(score)));
+  const fatigueLevel: TeamFatigueProfile["fatigueLevel"] =
+    fatigueScore >= 75
+      ? "red_zone"
+      : fatigueScore >= 55
+        ? "tired"
+        : fatigueScore >= 36
+          ? "moderate"
+          : "fresh";
+  const rotationRisk: TeamFatigueProfile["rotationRisk"] =
+    fatigueScore >= 68 ? "high" : fatigueScore >= 46 ? "medium" : "low";
+
+  const zone = computeQualificationZone(params.leagueCode, params.standingsRank);
+
+  return {
+    restDays,
+    matchesLast7d,
+    matchesLast14d,
+    awayTripsLast3,
+    lastMatchSummary: mostRecent
+      ? `${restDays !== null ? `${restDays}d ago: ` : ""}${mostRecent.summary}`
+      : null,
+    fatigueScore,
+    fatigueLevel,
+    rotationRisk,
+    qualificationZone: zone.en,
+    qualificationZoneKa: zone.ka,
+  };
+}
+
 export function calibratePredictionOutput(params: {
   readonly event: SportsEventRow;
   readonly odds: FootballEventOdds;
   readonly tactical: TacticalAnalysisOutput;
   readonly verdict: VerdictOutput;
   readonly details: SportsMatchDetails | null;
+  readonly liveStandings?: readonly LiveStandingEntry[];
+  readonly homeFatigue?: TeamFatigueProfile;
+  readonly awayFatigue?: TeamFatigueProfile;
   readonly h2hSummary: string | null;
   readonly ragCitations: readonly RagNewsCitation[];
   readonly retrievalMode: "qdrant" | "postgres_fallback" | "none";
@@ -434,9 +652,19 @@ export function calibratePredictionOutput(params: {
     });
   }
 
-  // Extract standings ranks & points from ESPN details
-  const homeStanding = details?.standings.find((s) => s.isHome) ?? null;
-  const awayStanding = details?.standings.find((s) => s.isAway) ?? null;
+  // Extract standings ranks & points from ESPN details OR direct live standings table
+  const detailHomeStanding = details?.standings.find((s) => s.isHome) ?? null;
+  const detailAwayStanding = details?.standings.find((s) => s.isAway) ?? null;
+  const liveHomeStanding =
+    !detailHomeStanding && params.liveStandings
+      ? findTeamStanding(params.liveStandings, event.homeTeam)
+      : null;
+  const liveAwayStanding =
+    !detailAwayStanding && params.liveStandings
+      ? findTeamStanding(params.liveStandings, event.awayTeam)
+      : null;
+  const homeStanding = detailHomeStanding ?? liveHomeStanding;
+  const awayStanding = detailAwayStanding ?? liveAwayStanding;
 
   const injuries: InjuryReportItem[] = tactical.injuries.map((inj) => ({
     team: inj.team,
@@ -461,6 +689,8 @@ export function calibratePredictionOutput(params: {
     tacticalBreakdown: tactical.tacticalBreakdown,
     formSummary: tactical.formSummary,
     injuryImpactSummary: tactical.injuryImpactSummary,
+    fatigueImpactSummary: tactical.fatigueImpactSummary,
+    stakesSummary: tactical.stakesSummary,
     homeRating: {
       formRating: Math.round(tactical.homeFormRating),
       attackRating: Math.round(tactical.homeAttackRating),
@@ -481,6 +711,8 @@ export function calibratePredictionOutput(params: {
       standingsPoints: awayStanding?.points ?? null,
       recentForm: details?.away.form ?? null,
     },
+    homeFatigue: params.homeFatigue,
+    awayFatigue: params.awayFatigue,
     keyFactors,
     homeStrengths: tactical.homeStrengths,
     awayStrengths: tactical.awayStrengths,
@@ -562,7 +794,15 @@ function buildDeterministicFallbackAnalysis(params: {
       extraIntel.injuries.length > 0
         ? `${extraIntel.injuries.length} fitness flags tracked across both squads ahead of kickoff.`
         : "No major confirmed late injury shocks flagged in pre-match intelligence.",
-    tacticalBreakdown: `Home ground advantage and expected goal balance (${homeXg} vs ${awayXg} xG) point to a competitive Premier League clash controlled in midfield transitions.`,
+    fatigueImpactSummary:
+      event.leagueCode === "CL"
+        ? `Midweek Champions League turnaround and European travel load elevate rotation and late-match fatigue dynamics for ${homeShort} and ${awayShort}.`
+        : `Schedule cadence and recent fixture density between ${homeShort} and ${awayShort} shape second-half pressing intensity.`,
+    stakesSummary:
+      event.leagueCode === "CL"
+        ? "UEFA Champions League league-phase points are decisive for Top 8 direct Round of 16 qualification vs Knockout Play-off seeding."
+        : "Premier League table momentum and direct points value drive tactical urgency for both sides.",
+    tacticalBreakdown: `Home ground advantage and expected goal balance (${homeXg} vs ${awayXg} xG) point to a competitive ${event.leagueCode === "CL" ? "Champions League" : "Premier League"} clash controlled in midfield transitions.`,
     injuries: extraIntel.injuries.slice(0, 4).map((inj) => ({
       team: inj.teamName.toLowerCase().includes(homeShort.toLowerCase()) ? "home" : "away",
       player: inj.player,
@@ -656,6 +896,9 @@ const PredictorGraphState = Annotation.Root({
   event: Annotation<SportsEventRow>,
   odds: Annotation<FootballEventOdds>,
   details: Annotation<SportsMatchDetails | null>,
+  liveStandings: Annotation<LiveStandingEntry[]>,
+  homeFatigue: Annotation<TeamFatigueProfile | null>,
+  awayFatigue: Annotation<TeamFatigueProfile | null>,
   extraIntel: Annotation<EspnExtraMatchIntel>,
   recentDbResults: Annotation<string>,
   h2hSummary: Annotation<string | null>,
@@ -685,32 +928,54 @@ function configureLangSmithEnv(config: AiPredictorConfig): void {
 function buildMatchContextPrompt(state: GraphStateType): string {
   const ev = state.event;
   const odds = state.odds;
+  const isUcl = ev.leagueCode === "CL";
+  const compLabel = isUcl ? "UEFA CHAMPIONS LEAGUE" : "PREMIER LEAGUE";
   const homeShort = ev.homeShortName ?? canonicalizeClubName(ev.homeTeam);
   const awayShort = ev.awayShortName ?? canonicalizeClubName(ev.awayTeam);
   const d = state.details;
 
-  const homeStanding = d?.standings.find((s) => s.isHome);
-  const awayStanding = d?.standings.find((s) => s.isAway);
+  const homeStanding =
+    d?.standings.find((s) => s.isHome) ?? findTeamStanding(state.liveStandings, ev.homeTeam);
+  const awayStanding =
+    d?.standings.find((s) => s.isAway) ?? findTeamStanding(state.liveStandings, ev.awayTeam);
+
+  const hf = state.homeFatigue;
+  const af = state.awayFatigue;
 
   const lines: string[] = [
-    "=== PREMIER LEAGUE FIXTURE ===",
+    `=== ${compLabel} FIXTURE ===`,
+    `Competition: ${ev.leagueName} (${ev.leagueCode})`,
     `Match: ${ev.homeTeam} (Home) vs ${ev.awayTeam} (Away)`,
     `Kickoff (UTC): ${ev.commenceTime.toISOString()}`,
-    `Venue: ${d?.venue ?? "Premier League Stadium"}${d?.city ? `, ${d.city}` : ""}`,
+    `Venue: ${d?.venue ?? (isUcl ? "UEFA Champions League Venue" : "Premier League Stadium")}${d?.city ? `, ${d.city}` : ""}`,
     d?.referee ? `Referee: ${d.referee}` : "",
     "",
-    "=== STANDINGS & FORM ===",
+    `=== ${compLabel} STANDINGS, POSITIONS & QUALIFICATION STAKES ===`,
     `${homeShort}: ${
       homeStanding
         ? `Rank #${homeStanding.rank} | ${homeStanding.points} pts | P${homeStanding.played} W${homeStanding.won} D${homeStanding.drawn} L${homeStanding.lost} GD ${homeStanding.gd >= 0 ? "+" : ""}${homeStanding.gd}`
         : "Standings unavailable"
-    } | Form: ${d?.home.form ?? "N/A"} | Coach: ${d?.home.coach ?? "N/A"}`,
+    }${hf?.qualificationZone ? ` | Zone: ${hf.qualificationZone}` : ""} | Form: ${d?.home.form ?? "N/A"} | Coach: ${d?.home.coach ?? "N/A"}`,
     `${awayShort}: ${
       awayStanding
         ? `Rank #${awayStanding.rank} | ${awayStanding.points} pts | P${awayStanding.played} W${awayStanding.won} D${awayStanding.drawn} L${awayStanding.lost} GD ${awayStanding.gd >= 0 ? "+" : ""}${awayStanding.gd}`
         : "Standings unavailable"
-    } | Form: ${d?.away.form ?? "N/A"} | Coach: ${d?.away.coach ?? "N/A"}`,
+    }${af?.qualificationZone ? ` | Zone: ${af.qualificationZone}` : ""} | Form: ${d?.away.form ?? "N/A"} | Coach: ${d?.away.coach ?? "N/A"}`,
+    "",
+    "=== SQUAD FATIGUE, REST DAYS & SCHEDULE CONGESTION ===",
+    hf
+      ? `${homeShort} (Home): Rest=${hf.restDays !== null ? `${hf.restDays} days` : "unknown"} | Matches last 7d=${hf.matchesLast7d} | Matches last 14d=${hf.matchesLast14d} | Away trips last 3=${hf.awayTripsLast3} | Fatigue=${hf.fatigueScore}/100 (${hf.fatigueLevel.toUpperCase()}) | Rotation Risk=${hf.rotationRisk.toUpperCase()}${hf.lastMatchSummary ? ` | Last Match: ${hf.lastMatchSummary}` : ""}`
+      : `${homeShort}: Fatigue telemetry unavailable`,
+    af
+      ? `${awayShort} (Away): Rest=${af.restDays !== null ? `${af.restDays} days` : "unknown"} | Matches last 7d=${af.matchesLast7d} | Matches last 14d=${af.matchesLast14d} | Away trips last 3=${af.awayTripsLast3} | Fatigue=${af.fatigueScore}/100 (${af.fatigueLevel.toUpperCase()}) | Rotation Risk=${af.rotationRisk.toUpperCase()}${af.lastMatchSummary ? ` | Last Match: ${af.lastMatchSummary}` : ""}`
+      : `${awayShort}: Fatigue telemetry unavailable`,
   ];
+
+  if (isUcl) {
+    lines.push(
+      "Champions League Context: 36-team League Phase (Top 8 qualify directly to Round of 16, #9-#24 enter Knockout Play-offs, #25-#36 eliminated). Weight European pedigree, midweek fatigue after domestic weekend fixtures, away travel, and qualification urgency.",
+    );
+  }
 
   if (d?.lastFive.home.length) {
     lines.push(
@@ -796,23 +1061,28 @@ export async function runPremierLeaguePredictionGraph(
     }
   };
 
-  // Node 1: Gather match stats, ESPN standings/form/injuries, and recent DB results
+  // Node 1: Gather match stats, ESPN standings/form/injuries, all-competitions fatigue & DB results
+  const leagueCode: AiSupportedLeague = event.leagueCode === "CL" ? "CL" : "PL";
+  const espnLeagueSlug = event.espnLeagueSlug || (leagueCode === "CL" ? "uefa.champions" : "eng.1");
+  const competitionName = leagueCode === "CL" ? "UEFA Champions League" : "Premier League";
+
   const gatherMatchData = async (state: GraphStateType): Promise<Partial<GraphStateType>> => {
     await report("gathering_data", 20);
-    const [details, extraIntel, recentRows] = await Promise.all([
+    const [details, extraIntel, liveStandings, recentRows] = await Promise.all([
       fetchSportsMatchDetails(db, state.event).catch(() => null),
-      fetchEspnMatchExtraIntel(state.event.espnEventId).catch(() => ({
+      fetchEspnMatchExtraIntel(state.event.espnEventId, espnLeagueSlug).catch(() => ({
         injuries: [],
         headToHead: [],
         espnWinProb: null,
         previewNotes: [],
       })),
+      fetchLiveLeagueStandings(leagueCode).catch(() => []),
+      // Query ALL competitions for finished matches of either club so domestic weekend games factor into UCL fatigue!
       db
         .select()
         .from(sportsEvents)
         .where(
           and(
-            eq(sportsEvents.leagueCode, "PL"),
             eq(sportsEvents.status, "finished"),
             or(
               eq(sportsEvents.homeTeam, state.event.homeTeam),
@@ -823,14 +1093,42 @@ export async function runPremierLeaguePredictionGraph(
           ),
         )
         .orderBy(desc(sportsEvents.commenceTime))
-        .limit(10),
+        .limit(16),
     ]);
+
+    const homeStanding =
+      details?.standings.find((s) => s.isHome) ??
+      findTeamStanding(liveStandings, state.event.homeTeam);
+    const awayStanding =
+      details?.standings.find((s) => s.isAway) ??
+      findTeamStanding(liveStandings, state.event.awayTeam);
+
+    const homeFatigue = computeTeamFatigueProfile({
+      teamName: state.event.homeTeam,
+      isAwayTonight: false,
+      leagueCode,
+      kickoffTime: state.event.commenceTime,
+      standingsRank: homeStanding?.rank ?? null,
+      espnRecent: details?.lastFive.home ?? [],
+      dbRecentRows: recentRows,
+    });
+
+    const awayFatigue = computeTeamFatigueProfile({
+      teamName: state.event.awayTeam,
+      isAwayTonight: true,
+      leagueCode,
+      kickoffTime: state.event.commenceTime,
+      standingsRank: awayStanding?.rank ?? null,
+      espnRecent: details?.lastFive.away ?? [],
+      dbRecentRows: recentRows,
+    });
 
     const recentDbResults = recentRows
       .filter((r) => r.homeScore !== null && r.awayScore !== null)
+      .slice(0, 10)
       .map(
         (r) =>
-          `${r.commenceTime.toISOString().slice(0, 10)}: ${r.homeShortName ?? r.homeTeam} ${r.homeScore}-${r.awayScore} ${r.awayShortName ?? r.awayTeam}`,
+          `${r.commenceTime.toISOString().slice(0, 10)} [${r.leagueCode}]: ${r.homeShortName ?? r.homeTeam} ${r.homeScore}-${r.awayScore} ${r.awayShortName ?? r.awayTeam}`,
       )
       .join("\n");
 
@@ -841,18 +1139,26 @@ export async function runPremierLeaguePredictionGraph(
             .join(" | ")
         : null;
 
-    return { details, extraIntel, recentDbResults, h2hSummary };
+    return {
+      details,
+      liveStandings,
+      homeFatigue,
+      awayFatigue,
+      extraIntel,
+      recentDbResults,
+      h2hSummary,
+    };
   };
 
-  // Node 2: Sync fresh Premier League news & index into Qdrant vector store
+  // Node 2: Sync fresh Premier League & Champions League news & index into Qdrant vector store
   const syncAndIndexNews = async (): Promise<Partial<GraphStateType>> => {
     await report("ingesting_news", 40);
     if (!options.skipLiveNewsFetch) {
-      await syncPremierLeagueNews(db, { force: false, logger }).catch((err) => {
+      await syncFootballNews(db, { force: false, logger }).catch((err) => {
         logger?.warn({ err }, "News sync inside graph failed (non-fatal)");
       });
     }
-    await indexPendingNewsInQdrant(db, config, { batchLimit: 35, logger }).catch((err) => {
+    await indexPendingNewsInQdrant(db, config, { batchLimit: 45, logger }).catch((err) => {
       logger?.warn({ err }, "Qdrant indexing inside graph failed (non-fatal)");
     });
     return {};
@@ -864,6 +1170,7 @@ export async function runPremierLeaguePredictionGraph(
     const { citations, retrievalMode } = await retrieveMatchRagContext(db, config, {
       homeTeam: state.event.homeTeam,
       awayTeam: state.event.awayTeam,
+      leagueCode,
       topK: 8,
       logger,
     });
@@ -891,26 +1198,28 @@ export async function runPremierLeaguePredictionGraph(
     });
 
     const structured = llm.withStructuredOutput(tacticalAnalysisSchema, {
-      name: "premier_league_tactical_model",
+      name: "football_tactical_fatigue_model",
     });
 
     const contextPrompt = buildMatchContextPrompt(state);
+    const leagueTag = leagueCode === "CL" ? "champions-league" : "premier-league";
 
     const tactical = await structured.invoke(
       [
         new SystemMessage(
-          `You are an elite Premier League quantitative football analyst & tactical scout.
-Analyze the provided fixture using team form, standings, expected goals dynamics, injuries/suspensions, and retrieved Premier League news.
+          `You are an elite ${competitionName} quantitative football analyst, sports scientist & tactical scout.
+Analyze the provided fixture using team form, ${competitionName} standings & qualification stakes, expected goals dynamics, squad fatigue (rest days, 14-day match congestion, travel load, rotation risk), injuries/suspensions, and retrieved news.
 Rules:
 - Be strictly factual and grounded in the provided data & retrieved news. Never fabricate an injury that is not mentioned in the official injury list or retrieved news.
-- If no injuries are listed for a club, keep injuries array empty or only include players explicitly cited in the news/injury data.
-- Calibrate xG realistically for Premier League matches (typical range 0.6 to 2.7 per side).`,
+- Explicitly evaluate how tired each team is (rest days, recent schedule density, away travel, likely rotation) in fatigueImpactSummary.
+- Explicitly evaluate competition table position & qualification/table stakes in stakesSummary (for Champions League: Top 8 Direct Round of 16 vs #9-#24 Play-off vs #25-#36 Elimination; for Premier League: Title/Top 4/Europe/Relegation).
+- Calibrate xG realistically (typical range 0.6 to 2.8 per side).`,
         ),
         new HumanMessage(contextPrompt),
       ],
       {
-        runName: "pl_tactical_injury_analysis",
-        tags: ["premier-league", "tactics", config.model],
+        runName: `${leagueCode.toLowerCase()}_tactical_fatigue_analysis`,
+        tags: [leagueTag, "tactics", "fatigue", config.model],
       },
     );
 
@@ -938,20 +1247,22 @@ Rules:
     });
 
     const structured = llm.withStructuredOutput(verdictSchema, {
-      name: "premier_league_betting_verdict",
+      name: "football_betting_verdict",
     });
 
     const contextPrompt = buildMatchContextPrompt(state);
     const tacticalJson = JSON.stringify(state.tactical, null, 2);
+    const leagueTag = leagueCode === "CL" ? "champions-league" : "premier-league";
 
     const verdict = await structured.invoke(
       [
         new SystemMessage(
-          `You are the head Premier League sportsbook strategist & probability modeler.
-Synthesize the tactical dossier, injury report, RAG news context, and bookmaker market odds into a sharp, calibrated Premier League match prediction and best-value betting pick.
+          `You are the head ${competitionName} sportsbook strategist & probability modeler.
+Synthesize the tactical dossier, squad fatigue & rest advantage, standings/qualification stakes, injury report, RAG news context, and bookmaker market odds into a sharp, calibrated ${competitionName} match prediction and best-value betting pick.
 Strict rules:
 - homeWinProb + drawProb + awayWinProb MUST equal 100.
-- predictedHomeGoals and predictedAwayGoals must be realistic Premier League scorelines consistent with your probabilities and xG.
+- predictedHomeGoals and predictedAwayGoals must be realistic scorelines consistent with your probabilities and xG.
+- Factor rest-day differentials, heavy 14-day congestion, European travel fatigue, and Champions League/Premier League stakes into your probabilities and keyFactors.
 - Choose bestPickMarket & bestPickSelection from valid market/selection pairs ONLY:
   * h2h -> "home" | "draw" | "away"
   * double_chance -> "1x" | "x2" | "12"
@@ -960,15 +1271,15 @@ Strict rules:
   * dnb -> "dnb_home" | "dnb_away"
 - Provide 2 to 4 distinct secondaryPicks across totals, btts, or double_chance.
 - Avoid extreme overconfidence: keep confidence between 45 and 88 unless mismatch is massive.
-- Highlight clear, honest riskWarnings (e.g. injury uncertainty, derby volatility, away congestion).`,
+- Highlight clear, honest riskWarnings (e.g. heavy midweek fatigue, rotation risk, injury uncertainty, knockout tension).`,
         ),
         new HumanMessage(
-          `${contextPrompt}\n\n=== TACTICAL & INJURY MODEL DOSSIER ===\n${tacticalJson}`,
+          `${contextPrompt}\n\n=== TACTICAL, FATIGUE & INJURY MODEL DOSSIER ===\n${tacticalJson}`,
         ),
       ],
       {
-        runName: "pl_betting_verdict_synthesis",
-        tags: ["premier-league", "verdict", config.model],
+        runName: `${leagueCode.toLowerCase()}_betting_verdict_synthesis`,
+        tags: [leagueTag, "verdict", config.model],
       },
     );
 
@@ -987,6 +1298,9 @@ Strict rules:
       tactical: state.tactical,
       verdict: state.verdict,
       details: state.details,
+      liveStandings: state.liveStandings,
+      homeFatigue: state.homeFatigue ?? undefined,
+      awayFatigue: state.awayFatigue ?? undefined,
       h2hSummary: state.h2hSummary,
       ragCitations: state.ragCitations,
       retrievalMode: state.retrievalMode,
@@ -1042,6 +1356,9 @@ Strict rules:
         tacticalBreakdown: calibrated.analysis.tacticalBreakdown,
         formSummary: calibrated.analysis.formSummary,
         injuryImpactSummary: calibrated.analysis.injuryImpactSummary,
+        fatigueImpactSummary:
+          calibrated.analysis.fatigueImpactSummary ?? fallbackKa.fatigueImpactSummary ?? "",
+        stakesSummary: calibrated.analysis.stakesSummary ?? fallbackKa.stakesSummary ?? "",
         homeStrengths: calibrated.analysis.homeStrengths,
         awayStrengths: calibrated.analysis.awayStrengths,
         keyFactors: calibrated.analysis.keyFactors.map((k) => ({
@@ -1060,18 +1377,23 @@ Strict rules:
         [
           new SystemMessage(
             `You are a native Georgian (ქართული) football journalist and sportsbook analyst.
-Translate EVERY field of the provided Premier League match prediction JSON into natural, crisp, idiomatic Georgian (ქართული ენა).
+Translate EVERY field of the provided ${competitionName} match prediction JSON into natural, crisp, idiomatic Georgian (ქართული ენა).
 Strict rules:
-- Use authentic Georgian football and betting terminology (e.g., პრემიერ ლიგა, ფორმა, ტრავმები, კონტრშეტევა, მოსალოდნელი გოლები xG, ორმაგი შანსი, ორივე გუნდი გაიტანს).
+- Use authentic Georgian football and betting terminology (e.g., ჩემპიონთა ლიგა, პრემიერ ლიგა, ფორმა, გადაღლილობა, დასვენების დღეები, როტაცია, ტრავმები, კონტრშეტევა, მოსალოდნელი გოლები xG, ორმაგი შანსი, ორივე გუნდი გაიტანს).
 - Keep all numbers, scorelines, percentages, odds, and xG values exact.
 - Preserve exact array lengths for homeStrengths, awayStrengths, keyFactors, injuries, secondaryPickReasonings, and riskWarnings.
-- Write all text strictly in Georgian script (except standard abbreviations like xG, 1X, X2, BTTS, DNB, or player/club names if commonly written in Latin/Georgian).`,
+- Write all text strictly in Georgian script (except standard abbreviations like xG, 1X, X2, BTTS, DNB, UCL, or player/club names if commonly written in Latin/Georgian).`,
           ),
           new HumanMessage(JSON.stringify(sourcePayload, null, 2)),
         ],
         {
-          runName: "pl_georgian_localization",
-          tags: ["premier-league", "georgian", "ka", config.model],
+          runName: `${leagueCode.toLowerCase()}_georgian_localization`,
+          tags: [
+            leagueCode === "CL" ? "champions-league" : "premier-league",
+            "georgian",
+            "ka",
+            config.model,
+          ],
         },
       );
 
@@ -1082,6 +1404,8 @@ Strict rules:
         tacticalBreakdown: kaRaw.tacticalBreakdown || fallbackKa.tacticalBreakdown,
         formSummary: kaRaw.formSummary || fallbackKa.formSummary,
         injuryImpactSummary: kaRaw.injuryImpactSummary || fallbackKa.injuryImpactSummary,
+        fatigueImpactSummary: kaRaw.fatigueImpactSummary || fallbackKa.fatigueImpactSummary,
+        stakesSummary: kaRaw.stakesSummary || fallbackKa.stakesSummary,
         homeStrengths:
           kaRaw.homeStrengths.length > 0 ? kaRaw.homeStrengths : fallbackKa.homeStrengths,
         awayStrengths:
@@ -1149,6 +1473,9 @@ Strict rules:
       event,
       odds: enrichedOdds,
       details: null,
+      liveStandings: [],
+      homeFatigue: null,
+      awayFatigue: null,
       extraIntel: { injuries: [], headToHead: [], espnWinProb: null, previewNotes: [] },
       recentDbResults: "",
       h2hSummary: null,
@@ -1159,8 +1486,13 @@ Strict rules:
       calibrated: null,
     },
     {
-      runName: `PL_AI_Predict_${canonicalizeClubName(event.homeTeam)}_vs_${canonicalizeClubName(event.awayTeam)}`,
-      tags: ["premier-league", "ai-predictor", "langgraph", config.model],
+      runName: `${leagueCode}_AI_Predict_${canonicalizeClubName(event.homeTeam)}_vs_${canonicalizeClubName(event.awayTeam)}`,
+      tags: [
+        leagueCode === "CL" ? "champions-league" : "premier-league",
+        "ai-predictor",
+        "langgraph",
+        config.model,
+      ],
       metadata: {
         eventId: event.id,
         leagueCode: event.leagueCode,

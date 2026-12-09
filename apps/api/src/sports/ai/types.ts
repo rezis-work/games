@@ -1,5 +1,12 @@
 import type { FootballMarket, FootballSelection } from "../engine.js";
 
+export const AI_SUPPORTED_LEAGUES = ["PL", "CL"] as const;
+export type AiSupportedLeague = (typeof AI_SUPPORTED_LEAGUES)[number];
+
+export function isAiSupportedLeague(code: string): code is AiSupportedLeague {
+  return code === "PL" || code === "CL";
+}
+
 export type PredictionStatus = "queued" | "processing" | "completed" | "failed";
 
 export type PredictionStage =
@@ -78,6 +85,19 @@ export interface TeamRatingSnapshot {
   readonly recentForm: string | null;
 }
 
+export interface TeamFatigueProfile {
+  readonly restDays: number | null;
+  readonly matchesLast7d: number;
+  readonly matchesLast14d: number;
+  readonly awayTripsLast3: number;
+  readonly lastMatchSummary: string | null;
+  readonly fatigueScore: number;
+  readonly fatigueLevel: "fresh" | "moderate" | "tired" | "red_zone";
+  readonly rotationRisk: "low" | "medium" | "high";
+  readonly qualificationZone: string | null;
+  readonly qualificationZoneKa: string | null;
+}
+
 export interface GeorgianLocalizedPrediction {
   readonly headline: string;
   readonly recommendedLabel: string;
@@ -85,6 +105,8 @@ export interface GeorgianLocalizedPrediction {
   readonly tacticalBreakdown: string;
   readonly formSummary: string;
   readonly injuryImpactSummary: string;
+  readonly fatigueImpactSummary?: string;
+  readonly stakesSummary?: string;
   readonly homeStrengths: readonly string[];
   readonly awayStrengths: readonly string[];
   readonly keyFactors: ReadonlyArray<{
@@ -107,8 +129,12 @@ export interface PredictionAnalysisDossier {
   readonly tacticalBreakdown: string;
   readonly formSummary: string;
   readonly injuryImpactSummary: string;
+  readonly fatigueImpactSummary?: string;
+  readonly stakesSummary?: string;
   readonly homeRating: TeamRatingSnapshot;
   readonly awayRating: TeamRatingSnapshot;
+  readonly homeFatigue?: TeamFatigueProfile;
+  readonly awayFatigue?: TeamFatigueProfile;
   readonly keyFactors: readonly KeyFactorItem[];
   readonly homeStrengths: readonly string[];
   readonly awayStrengths: readonly string[];

@@ -11,6 +11,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import {
   calibratePredictionOutput,
+  computeQualificationZone,
+  computeTeamFatigueProfile,
   computeValueEdgePct,
   normalizeThreeWayProbs,
 } from "../src/sports/ai/graph.js";
@@ -120,6 +122,8 @@ describe("Premier League AI Predictor — News Parsing, Tagging & Calibration", 
         awayInjurySeverity: "moderate",
         formSummary: "Arsenal unbeaten in last five at home.",
         injuryImpactSummary: "Chelsea missing a starting midfielder.",
+        fatigueImpactSummary: "Both clubs arrive with 4 days rest.",
+        stakesSummary: "Top 4 Premier League qualification battle.",
         tacticalBreakdown: "Arsenal press high against Chelsea buildup.",
         injuries: [],
         homeStrengths: ["Home pressing intensity", "Set-piece conversion"],
@@ -190,6 +194,71 @@ describe("Premier League AI Predictor — News Parsing, Tagging & Calibration", 
     expect(calibrated.recommendedOdds).toBe(odds.h2h.home);
     expect(calibrated.predictedOutcome).toBe("home");
     expect(calibrated.analysis.secondaryPicks).toHaveLength(2);
+  });
+
+  it("computes Champions League fatigue profile (rest days, 14d congestion, away travel) and UCL qualification zones", () => {
+    const kickoff = new Date("2026-12-09T20:00:00Z");
+    const tiredProfile = computeTeamFatigueProfile({
+      teamName: "Real Madrid CF",
+      isAwayTonight: true,
+      leagueCode: "CL",
+      kickoffTime: kickoff,
+      standingsRank: 2,
+      espnRecent: [
+        {
+          id: "m1",
+          date: "2026-12-07T18:00:00Z", // 2.1 days rest!
+          opponentName: "Valencia",
+          opponentLogo: null,
+          score: "2-1",
+          result: "W",
+          isHome: false,
+          competition: "La Liga",
+        },
+        {
+          id: "m2",
+          date: "2026-12-03T20:00:00Z",
+          opponentName: "Liverpool",
+          opponentLogo: null,
+          score: "1-1",
+          result: "D",
+          isHome: false,
+          competition: "Champions League",
+        },
+        {
+          id: "m3",
+          date: "2026-11-30T17:00:00Z",
+          opponentName: "Sevilla",
+          opponentLogo: null,
+          score: "3-0",
+          result: "W",
+          isHome: true,
+          competition: "La Liga",
+        },
+        {
+          id: "m4",
+          date: "2026-11-26T20:00:00Z",
+          opponentName: "AC Milan",
+          opponentLogo: null,
+          score: "2-0",
+          result: "W",
+          isHome: true,
+          competition: "Champions League",
+        },
+      ],
+      dbRecentRows: [],
+    });
+
+    expect(tiredProfile.restDays).toBeCloseTo(2.1, 1);
+    expect(tiredProfile.matchesLast14d).toBe(4);
+    expect(tiredProfile.awayTripsLast3).toBe(2);
+    expect(tiredProfile.fatigueLevel).toBe("red_zone");
+    expect(tiredProfile.rotationRisk).toBe("high");
+    expect(tiredProfile.qualificationZone).toContain("Top 8");
+    expect(tiredProfile.qualificationZoneKa).toContain("ტოპ 8");
+
+    expect(computeQualificationZone("CL", 14).en).toContain("Play-off");
+    expect(computeQualificationZone("CL", 28).en).toContain("Elimination");
   });
 });
 
@@ -374,5 +443,63 @@ describe("Premier League AI Predictor — Background Queue & API Integration", (
     const gradedPred = gradedRes.json().prediction;
     expect(gradedPred.outcomeCorrect).toBe(true);
     expect(gradedPred.exactScoreCorrect).toBe(true);
+  }, 20_000);
+
+  it("supports UEFA Champions League (CL) predictions with fatigue profiles, standings stakes & league filter", async () => {
+    const [clEv] = await conn.db
+      .insert(sportsEvents)
+      .values({
+        leagueCode: "CL",
+        leagueName: "UEFA Champions League",
+        homeTeam: "Borussia Dortmund",
+        awayTeam: "FC Internazionale Milano",
+        homeShortName: "Dortmund",
+        awayShortName: "Inter",
+        commenceTime: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        status: "upcoming",
+        oddsJson: buildCalibratedFallbackOdds("CL:Dortmund:Inter:test-ai"),
+      })
+      .returning();
+
+    try {
+      const genRes = await app.inject({
+        method: "POST",
+        url: "/api/sports/football/predictions/generate",
+        payload: { eventId: clEv!.id },
+      });
+      expect(genRes.statusCode).toBe(202);
+
+      let finalPred = genRes.json().prediction;
+      for (let i = 0; i < 40; i++) {
+        const checkRes = await app.inject({
+          method: "GET",
+          url: `/api/sports/football/predictions/${clEv!.id}`,
+        });
+        finalPred = checkRes.json().prediction;
+        if (finalPred?.status === "completed" || finalPred?.status === "failed") break;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+
+      expect(finalPred.status).toBe("completed");
+      expect(finalPred.leagueCode).toBe("CL");
+      expect(finalPred.analysis.homeFatigue.fatigueScore).toBeGreaterThanOrEqual(10);
+      expect(finalPred.analysis.awayFatigue.fatigueScore).toBeGreaterThanOrEqual(10);
+      expect(finalPred.analysis.fatigueImpactSummary).toBeTruthy();
+      expect(finalPred.analysis.stakesSummary).toBeTruthy();
+      expect(finalPred.analysis.ka.fatigueImpactSummary).toMatch(/[\u10A0-\u10FF]/);
+      expect(finalPred.analysis.ka.stakesSummary).toMatch(/[\u10A0-\u10FF]/);
+
+      const clListRes = await app.inject({
+        method: "GET",
+        url: "/api/sports/football/predictions?league=CL&status=completed",
+      });
+      expect(clListRes.statusCode).toBe(200);
+      const clList = clListRes.json().predictions;
+      expect(clList.some((p: { eventId: string }) => p.eventId === clEv!.id)).toBe(true);
+      expect(clList.every((p: { leagueCode: string }) => p.leagueCode === "CL")).toBe(true);
+    } finally {
+      await conn.db.delete(sportsAiPredictions).where(eq(sportsAiPredictions.eventId, clEv!.id));
+      await conn.db.delete(sportsEvents).where(eq(sportsEvents.id, clEv!.id));
+    }
   }, 20_000);
 });

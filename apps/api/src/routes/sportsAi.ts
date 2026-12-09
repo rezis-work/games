@@ -12,14 +12,19 @@ import {
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { resolveAuthenticatedUser } from "../security.js";
-import { canonicalizeClubName, syncPremierLeagueNews } from "../sports/ai/news.js";
+import { canonicalizeClubName, syncFootballNews } from "../sports/ai/news.js";
 import { getQdrantHealth, indexPendingNewsInQdrant } from "../sports/ai/qdrant.js";
 import {
   type PredictionJobQueue,
   evaluateFinishedPredictions,
   toPredictionView,
 } from "../sports/ai/queue.js";
-import type { NewsCategory, SportsNewsArticleView } from "../sports/ai/types.js";
+import {
+  AI_SUPPORTED_LEAGUES,
+  type AiSupportedLeague,
+  type NewsCategory,
+  type SportsNewsArticleView,
+} from "../sports/ai/types.js";
 import { buildCalibratedFallbackOdds, enrichEventOdds } from "../sports/engine.js";
 
 const generateOneSchema = z.object({
@@ -28,18 +33,27 @@ const generateOneSchema = z.object({
 });
 
 const generateBatchSchema = z.object({
+  league: z.enum(["ALL", "PL", "CL"]).optional(),
   force: z.boolean().optional(),
-  limit: z.number().int().min(1).max(12).optional(),
+  limit: z.number().int().min(1).max(16).optional(),
 });
+
+function resolveTargetLeagues(rawLeague?: string): AiSupportedLeague[] {
+  const upper = (rawLeague ?? "ALL").toUpperCase();
+  if (upper === "PL") return ["PL"];
+  if (upper === "CL") return ["CL"];
+  return [...AI_SUPPORTED_LEAGUES];
+}
 
 export function registerSportsAiRoutes(
   app: FastifyInstance,
   db: CasinoDatabase,
   predictionQueue: PredictionJobQueue,
 ): void {
-  // PUBLIC: List Premier League AI Predictions table + unpredicted PL fixtures + accuracy KPIs
+  // PUBLIC: List PL + UCL AI Predictions table + unpredicted fixtures + accuracy KPIs
   app.get("/api/sports/football/predictions", async (request, reply) => {
     const q = request.query as {
+      league?: string;
       status?: string;
       risk?: string;
       search?: string;
@@ -47,15 +61,15 @@ export function registerSportsAiRoutes(
       pageSize?: string;
     };
 
-    // Opportunistically grade any newly finished PL predictions
     await evaluateFinishedPredictions(db).catch(() => {});
 
+    const targetLeagues = resolveTargetLeagues(q.league);
     const statusFilter = (q.status ?? "all").toLowerCase();
     const riskFilter = (q.risk ?? "all").toLowerCase();
     const searchFilter = (q.search ?? "").trim().toLowerCase();
     const pageSize = Math.max(1, Math.min(30, Number(q.pageSize) || 10));
 
-    const [joinedRows, plEvents, qdrantHealth] = await Promise.all([
+    const [joinedRows, upcomingEvents, qdrantHealth] = await Promise.all([
       db
         .select({
           pred: sportsAiPredictions,
@@ -63,7 +77,7 @@ export function registerSportsAiRoutes(
         })
         .from(sportsAiPredictions)
         .innerJoin(sportsEvents, eq(sportsAiPredictions.eventId, sportsEvents.id))
-        .where(eq(sportsAiPredictions.leagueCode, "PL"))
+        .where(inArray(sportsAiPredictions.leagueCode, targetLeagues))
         .orderBy(desc(sportsAiPredictions.updatedAt))
         .limit(200),
       db
@@ -71,19 +85,19 @@ export function registerSportsAiRoutes(
         .from(sportsEvents)
         .where(
           and(
-            eq(sportsEvents.leagueCode, "PL"),
+            inArray(sportsEvents.leagueCode, targetLeagues),
             inArray(sportsEvents.status, ["upcoming", "live"]),
           ),
         )
         .orderBy(asc(sportsEvents.commenceTime))
-        .limit(24),
+        .limit(36),
       getQdrantHealth(predictionQueue.getConfig()),
     ]);
 
     const nowMs = Date.now();
     const allViews = joinedRows.map((r) => toPredictionView(r.pred, r.event, nowMs));
 
-    // Summary metrics across all predictions
+    // Summary metrics across selected league scope
     let completedCount = 0;
     let activeJobsCount = 0;
     let failedCount = 0;
@@ -139,6 +153,7 @@ export function registerSportsAiRoutes(
         (p) =>
           p.homeTeam.toLowerCase().includes(searchFilter) ||
           p.awayTeam.toLowerCase().includes(searchFilter) ||
+          p.leagueName.toLowerCase().includes(searchFilter) ||
           (p.headline?.toLowerCase().includes(searchFilter) ?? false) ||
           (p.headlineKa?.toLowerCase().includes(searchFilter) ?? false) ||
           (p.recommendedLabel?.toLowerCase().includes(searchFilter) ?? false) ||
@@ -151,27 +166,29 @@ export function registerSportsAiRoutes(
     const page = Math.max(1, Math.min(totalPages, Number(q.page) || 1));
     const predictions = filtered.slice((page - 1) * pageSize, page * pageSize);
 
-    // Unpredicted Premier League fixtures ready to queue
+    // Unpredicted PL & UCL fixtures ready to queue
     const predictedEventIds = new Set(allViews.map((p) => p.eventId));
     const candidateEvents =
-      plEvents.length > 0
-        ? plEvents
+      upcomingEvents.length > 0
+        ? upcomingEvents
         : await db
             .select()
             .from(sportsEvents)
-            .where(eq(sportsEvents.leagueCode, "PL"))
+            .where(inArray(sportsEvents.leagueCode, targetLeagues))
             .orderBy(desc(sportsEvents.commenceTime))
-            .limit(12);
+            .limit(18);
 
     const unpredictedFixtures = candidateEvents
       .filter((ev) => !predictedEventIds.has(ev.id))
-      .slice(0, 12)
+      .slice(0, 18)
       .map((ev) => {
         const rawOdds =
           (ev.oddsJson as Parameters<typeof enrichEventOdds>[0] | null) ??
           buildCalibratedFallbackOdds(`${ev.leagueCode}:${ev.homeTeam}:${ev.awayTeam}:${ev.id}`);
         return {
           id: ev.id,
+          leagueCode: ev.leagueCode,
+          leagueName: ev.leagueName,
           homeTeam: ev.homeTeam,
           awayTeam: ev.awayTeam,
           homeShortName: ev.homeShortName ?? canonicalizeClubName(ev.homeTeam),
@@ -206,13 +223,14 @@ export function registerSportsAiRoutes(
           pickEvaluatedCount > 0 ? Math.round((pickHits / pickEvaluatedCount) * 100) : null,
         exactScoreHits,
         model: cfg.model,
+        supportedLeagues: AI_SUPPORTED_LEAGUES,
         qdrant: qdrantHealth,
         langsmithEnabled: Boolean(cfg.langsmithTracing && cfg.langsmithApiKey),
       },
     });
   });
 
-  // PUBLIC: Fetch single Premier League event prediction & live background job status
+  // PUBLIC: Fetch single event prediction & live background job status
   app.get("/api/sports/football/predictions/:eventId", async (request, reply) => {
     const { eventId } = request.params as { eventId: string };
     if (!z.string().uuid().safeParse(eventId).success) {
@@ -233,11 +251,13 @@ export function registerSportsAiRoutes(
     return reply.send({ prediction: toPredictionView(rows[0]!.pred, rows[0]!.event) });
   });
 
-  // Queue background LangGraph AI prediction for a single Premier League fixture
+  // Queue background LangGraph AI prediction for a single PL or UCL fixture
   app.post("/api/sports/football/predictions/generate", async (request, reply) => {
     const parsed = generateOneSchema.safeParse(request.body);
     if (!parsed.success) {
-      return reply.code(400).send({ error: "Valid Premier League eventId is required" });
+      return reply
+        .code(400)
+        .send({ error: "Valid Premier League or Champions League eventId is required" });
     }
 
     const me = await resolveAuthenticatedUser(db, request).catch(() => null);
@@ -259,13 +279,14 @@ export function registerSportsAiRoutes(
     }
   });
 
-  // Queue background LangGraph AI predictions for all upcoming Premier League fixtures
+  // Queue background LangGraph AI predictions for upcoming PL and/or UCL fixtures
   app.post("/api/sports/football/predictions/generate-all", async (request, reply) => {
     const parsed = generateBatchSchema.safeParse(request.body ?? {});
     const body = parsed.success ? parsed.data : {};
     const me = await resolveAuthenticatedUser(db, request).catch(() => null);
 
-    const res = await predictionQueue.enqueueUpcomingPremierLeague({
+    const res = await predictionQueue.enqueueUpcomingSupportedMatches({
+      league: body.league ?? "ALL",
       requestedByUserId: me?.id ?? null,
       force: body.force ?? false,
       limit: body.limit ?? 8,
@@ -274,9 +295,10 @@ export function registerSportsAiRoutes(
     return reply.code(202).send(res);
   });
 
-  // PUBLIC: Premier League News & Injury Radar feed + Qdrant RAG vector store stats
+  // PUBLIC: Premier League & Champions League News & Injury Radar feed + Qdrant RAG stats
   app.get("/api/sports/football/news", async (request, reply) => {
     const q = request.query as {
+      league?: string;
       category?: string;
       team?: string;
       search?: string;
@@ -284,26 +306,28 @@ export function registerSportsAiRoutes(
       pageSize?: string;
     };
 
+    const targetLeagues = resolveTargetLeagues(q.league);
+
     let rows = await db
       .select()
       .from(sportsNewsArticles)
-      .where(eq(sportsNewsArticles.leagueCode, "PL"))
+      .where(inArray(sportsNewsArticles.leagueCode, targetLeagues))
       .orderBy(desc(sportsNewsArticles.publishedAt))
-      .limit(150);
+      .limit(200);
 
-    // If table is empty on first visit, sync live Premier League news automatically
+    // If requested league has no articles yet, sync live PL + UCL news automatically
     if (rows.length === 0) {
-      await syncPremierLeagueNews(db, { force: true, logger: app.log }).catch(() => {});
+      await syncFootballNews(db, { force: true, logger: app.log }).catch(() => {});
       void indexPendingNewsInQdrant(db, predictionQueue.getConfig(), {
-        batchLimit: 30,
+        batchLimit: 50,
         logger: app.log,
       });
       rows = await db
         .select()
         .from(sportsNewsArticles)
-        .where(eq(sportsNewsArticles.leagueCode, "PL"))
+        .where(inArray(sportsNewsArticles.leagueCode, targetLeagues))
         .orderBy(desc(sportsNewsArticles.publishedAt))
-        .limit(150);
+        .limit(200);
     }
 
     const qdrantHealth = await getQdrantHealth(predictionQueue.getConfig());
@@ -379,11 +403,11 @@ export function registerSportsAiRoutes(
     });
   });
 
-  // Trigger manual Premier League news + Qdrant vector RAG indexing refresh
+  // Trigger manual Premier League + Champions League news & Qdrant vector RAG indexing refresh
   app.post("/api/sports/football/news/sync", async (_request, reply) => {
-    const syncRes = await syncPremierLeagueNews(db, { force: true, logger: app.log });
+    const syncRes = await syncFootballNews(db, { force: true, logger: app.log });
     const qdrantRes = await indexPendingNewsInQdrant(db, predictionQueue.getConfig(), {
-      batchLimit: 50,
+      batchLimit: 80,
       logger: app.log,
     });
     const qdrant = await getQdrantHealth(predictionQueue.getConfig());
