@@ -1624,6 +1624,218 @@ export interface FootballStreamsHubPayload {
   readonly updatedAt: string;
 }
 
+export type PredictionStatus = "queued" | "processing" | "completed" | "failed";
+export type PredictionStage =
+  | "queued"
+  | "gathering_data"
+  | "ingesting_news"
+  | "rag_retrieval"
+  | "analyzing_form"
+  | "synthesizing"
+  | "completed"
+  | "failed";
+export type NewsCategory = "injury" | "form" | "tactics" | "preview" | "transfer" | "general";
+
+export interface RagNewsCitation {
+  readonly articleId: string;
+  readonly title: string;
+  readonly source: string;
+  readonly url: string;
+  readonly category: NewsCategory;
+  readonly publishedAt: string;
+  readonly snippet: string;
+  readonly relevanceScore: number;
+  readonly teams: readonly string[];
+  readonly retrievalMode: "qdrant" | "postgres_fallback";
+}
+
+export interface InjuryReportItem {
+  readonly team: "home" | "away";
+  readonly teamName: string;
+  readonly player: string;
+  readonly status: string;
+  readonly impact: "high" | "medium" | "low";
+  readonly note: string;
+}
+
+export interface KeyFactorItem {
+  readonly title: string;
+  readonly detail: string;
+  readonly favors: "home" | "away" | "neutral";
+  readonly weight: "high" | "medium" | "low";
+}
+
+export interface SecondaryMarketPick {
+  readonly market: FootballMarket;
+  readonly selection: FootballSelection;
+  readonly label: string;
+  readonly probability: number;
+  readonly marketOdds: number;
+  readonly valueEdgePct: number;
+  readonly reasoning: string;
+}
+
+export interface TeamRatingSnapshot {
+  readonly formRating: number;
+  readonly attackRating: number;
+  readonly defenseRating: number;
+  readonly expectedGoals: number;
+  readonly injurySeverity: "low" | "moderate" | "severe";
+  readonly standingsRank: number | null;
+  readonly standingsPoints: number | null;
+  readonly recentForm: string | null;
+}
+
+export interface PredictionAnalysisDossier {
+  readonly executiveSummary: string;
+  readonly tacticalBreakdown: string;
+  readonly formSummary: string;
+  readonly injuryImpactSummary: string;
+  readonly homeRating: TeamRatingSnapshot;
+  readonly awayRating: TeamRatingSnapshot;
+  readonly keyFactors: readonly KeyFactorItem[];
+  readonly homeStrengths: readonly string[];
+  readonly awayStrengths: readonly string[];
+  readonly injuries: readonly InjuryReportItem[];
+  readonly secondaryPicks: readonly SecondaryMarketPick[];
+  readonly riskWarnings: readonly string[];
+  readonly ragSources: readonly RagNewsCitation[];
+  readonly h2hSummary: string | null;
+  readonly venue: string | null;
+  readonly referee: string | null;
+  readonly ragDocsUsed: number;
+  readonly retrievalMode: "qdrant" | "postgres_fallback" | "none";
+  readonly latencyMs: number;
+  readonly langsmithProject: string | null;
+  readonly generatedAt: string;
+}
+
+export interface SportsAiPredictionView {
+  readonly id: string;
+  readonly eventId: string;
+  readonly leagueCode: string;
+  readonly leagueName: string;
+  readonly homeTeam: string;
+  readonly awayTeam: string;
+  readonly homeShortName: string;
+  readonly awayShortName: string;
+  readonly homeCrest: string | null;
+  readonly awayCrest: string | null;
+  readonly commenceTime: string;
+  readonly eventStatus: string;
+  readonly homeScore: number | null;
+  readonly awayScore: number | null;
+  readonly canBet: boolean;
+  readonly status: PredictionStatus;
+  readonly stage: PredictionStage;
+  readonly progress: number;
+  readonly model: string;
+  readonly recommendedMarket: FootballMarket | null;
+  readonly recommendedSelection: FootballSelection | null;
+  readonly recommendedLabel: string | null;
+  readonly recommendedOdds: number | null;
+  readonly predictedOutcome: "home" | "draw" | "away" | null;
+  readonly predictedHomeGoals: number | null;
+  readonly predictedAwayGoals: number | null;
+  readonly homeWinProb: number | null;
+  readonly drawProb: number | null;
+  readonly awayWinProb: number | null;
+  readonly confidence: number | null;
+  readonly valueEdgePct: number | null;
+  readonly riskLevel: "low" | "medium" | "high" | null;
+  readonly headline: string | null;
+  readonly analysis: PredictionAnalysisDossier | null;
+  readonly actualOutcome: "home" | "draw" | "away" | null;
+  readonly outcomeCorrect: boolean | null;
+  readonly exactScoreCorrect: boolean | null;
+  readonly pickWon: boolean | null;
+  readonly errorMessage: string | null;
+  readonly startedAt: string | null;
+  readonly completedAt: string | null;
+  readonly updatedAt: string;
+}
+
+export interface UnpredictedPlFixture {
+  readonly id: string;
+  readonly homeTeam: string;
+  readonly awayTeam: string;
+  readonly homeShortName: string;
+  readonly awayShortName: string;
+  readonly homeCrest: string | null;
+  readonly awayCrest: string | null;
+  readonly commenceTime: string;
+  readonly status: string;
+  readonly homeScore: number | null;
+  readonly awayScore: number | null;
+  readonly odds: FootballEventOdds;
+  readonly canBet: boolean;
+}
+
+export interface SportsAiPredictionsResponse {
+  readonly predictions: SportsAiPredictionView[];
+  readonly unpredictedFixtures: UnpredictedPlFixture[];
+  readonly pagination: {
+    readonly page: number;
+    readonly pageSize: number;
+    readonly totalItems: number;
+    readonly totalPages: number;
+  };
+  readonly summary: {
+    readonly totalPredictions: number;
+    readonly completedCount: number;
+    readonly activeJobsCount: number;
+    readonly failedCount: number;
+    readonly avgConfidence: number;
+    readonly positiveEdgeCount: number;
+    readonly evaluatedCount: number;
+    readonly outcomeHitRate: number | null;
+    readonly pickHitRate: number | null;
+    readonly exactScoreHits: number;
+    readonly model: string;
+    readonly qdrant: {
+      readonly connected: boolean;
+      readonly collection: string;
+      readonly pointsCount: number;
+    };
+    readonly langsmithEnabled: boolean;
+  };
+}
+
+export interface SportsNewsArticleView {
+  readonly id: string;
+  readonly source: string;
+  readonly leagueCode: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly url: string;
+  readonly imageUrl: string | null;
+  readonly category: NewsCategory;
+  readonly teams: readonly string[];
+  readonly publishedAt: string;
+  readonly qdrantIndexed: boolean;
+}
+
+export interface SportsNewsResponse {
+  readonly articles: SportsNewsArticleView[];
+  readonly pagination: {
+    readonly page: number;
+    readonly pageSize: number;
+    readonly totalItems: number;
+    readonly totalPages: number;
+  };
+  readonly stats: {
+    readonly totalArticles: number;
+    readonly indexedInQdrant: number;
+    readonly injuryCount: number;
+    readonly sources: string[];
+    readonly qdrant: {
+      readonly connected: boolean;
+      readonly collection: string;
+      readonly pointsCount: number;
+    };
+  };
+}
+
 export const sportsApi = {
   getEvents: (params?: { league?: string; status?: string; search?: string }) => {
     const sp = new URLSearchParams();
@@ -1698,6 +1910,73 @@ export const sportsApi = {
   },
   triggerSync: () =>
     apiFetch<{ ok: boolean }>("/api/sports/football/sync", {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  listPredictions: (params?: {
+    status?: "all" | "completed" | "in_progress" | "value" | "failed";
+    risk?: "all" | "low" | "medium" | "high";
+    search?: string;
+    page?: number;
+    pageSize?: number;
+  }) => {
+    const sp = new URLSearchParams();
+    if (params?.status && params.status !== "all") sp.set("status", params.status);
+    if (params?.risk && params.risk !== "all") sp.set("risk", params.risk);
+    if (params?.search) sp.set("search", params.search);
+    if (params?.page) sp.set("page", String(params.page));
+    if (params?.pageSize) sp.set("pageSize", String(params.pageSize));
+    const qs = sp.toString();
+    return apiFetch<SportsAiPredictionsResponse>(
+      `/api/sports/football/predictions${qs ? `?${qs}` : ""}`,
+    );
+  },
+  getPrediction: (eventId: string) =>
+    apiFetch<{ prediction: SportsAiPredictionView | null }>(
+      `/api/sports/football/predictions/${eventId}`,
+    ),
+  generatePrediction: (eventId: string, force = false) =>
+    apiFetch<{
+      prediction: SportsAiPredictionView;
+      alreadyRunning: boolean;
+      reusedFresh: boolean;
+    }>("/api/sports/football/predictions/generate", {
+      method: "POST",
+      body: JSON.stringify({ eventId, force }),
+    }),
+  generateAllPredictions: (options?: { force?: boolean; limit?: number }) =>
+    apiFetch<{
+      queuedCount: number;
+      skippedCount: number;
+      predictions: SportsAiPredictionView[];
+    }>("/api/sports/football/predictions/generate-all", {
+      method: "POST",
+      body: JSON.stringify(options ?? {}),
+    }),
+  listNews: (params?: {
+    category?: "all" | NewsCategory;
+    team?: string;
+    search?: string;
+    page?: number;
+    pageSize?: number;
+  }) => {
+    const sp = new URLSearchParams();
+    if (params?.category && params.category !== "all") sp.set("category", params.category);
+    if (params?.team) sp.set("team", params.team);
+    if (params?.search) sp.set("search", params.search);
+    if (params?.page) sp.set("page", String(params.page));
+    if (params?.pageSize) sp.set("pageSize", String(params.pageSize));
+    const qs = sp.toString();
+    return apiFetch<SportsNewsResponse>(`/api/sports/football/news${qs ? `?${qs}` : ""}`);
+  },
+  syncNews: () =>
+    apiFetch<{
+      ok: boolean;
+      fetched: number;
+      inserted: number;
+      indexed: number;
+      qdrantAvailable: boolean;
+    }>("/api/sports/football/news/sync", {
       method: "POST",
       body: JSON.stringify({}),
     }),

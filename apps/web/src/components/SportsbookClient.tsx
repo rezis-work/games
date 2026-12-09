@@ -3,6 +3,7 @@
 import {
   type FootballMarket,
   type FootballSelection,
+  type SportsAiPredictionView,
   type SportsBetView,
   type SportsEventView,
   type SportsLeaguePill,
@@ -13,12 +14,22 @@ import { formatMoney, toMinorUnits } from "@casino/game-sdk";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useCasino } from "./CasinoProvider";
+import { SportsAiPredictionModal } from "./SportsAiPredictionModal";
+import { SportsAiPredictionsPanel } from "./SportsAiPredictionsPanel";
 import { SportsBetDetailModal } from "./SportsBetDetailModal";
 import { SportsCommunityPanel } from "./SportsCommunityPanel";
 import { SportsLiveTvPanel } from "./SportsLiveTvPanel";
 import { SportsMatchModal } from "./SportsMatchModal";
 
-type BoardTab = "upcoming" | "live" | "finished" | "tv" | "bets" | "all-bets" | "leaderboard";
+type BoardTab =
+  | "upcoming"
+  | "live"
+  | "finished"
+  | "ai"
+  | "tv"
+  | "bets"
+  | "all-bets"
+  | "leaderboard";
 
 interface SlipPick {
   readonly eventId: string;
@@ -184,6 +195,16 @@ export function SportsbookClient() {
   const [stakeDollars, setStakeDollars] = useState("25");
   const [mobileSlipOpen, setMobileSlipOpen] = useState(false);
 
+  // Premier League AI Predictions state (for inline PL card badges + dossier modal)
+  const [aiPredictionsByEvent, setAiPredictionsByEvent] = useState<
+    Record<string, SportsAiPredictionView>
+  >({});
+  const [aiSummaryCounts, setAiSummaryCounts] = useState({ completed: 0, active: 0 });
+  const [selectedAiPrediction, setSelectedAiPrediction] = useState<SportsAiPredictionView | null>(
+    null,
+  );
+  const [aiQueueingEventId, setAiQueueingEventId] = useState<string | null>(null);
+
   const showNotice = useCallback((msg: string) => {
     setNotice(msg);
     window.setTimeout(() => setNotice((prev) => (prev === msg ? null : prev)), 4000);
@@ -252,7 +273,29 @@ export function SportsbookClient() {
     return () => window.clearInterval(id);
   }, [tab, isFixtureTab, counts.live, user, loadEvents, loadMyBets]);
 
-  // Instant WebSocket notification when any bet auto-settles!
+  const loadAiPredictionsSummary = useCallback(async () => {
+    try {
+      const res = await sportsApi.listPredictions({ page: 1, pageSize: 30 });
+      const map: Record<string, SportsAiPredictionView> = {};
+      for (const p of res.predictions) {
+        map[p.eventId] = p;
+      }
+      setAiPredictionsByEvent(map);
+      setAiSummaryCounts({
+        completed: res.summary.completedCount,
+        active: res.summary.activeJobsCount,
+      });
+      setSelectedAiPrediction((curr) => (curr ? (map[curr.eventId] ?? curr) : null));
+    } catch {
+      // non-fatal
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAiPredictionsSummary();
+  }, [loadAiPredictionsSummary]);
+
+  // Instant WebSocket notification when any bet auto-settles or AI prediction progresses!
   useEffect(() => {
     return subscribeRealtime((ev) => {
       if (ev.type === "sports:settled") {
@@ -263,9 +306,67 @@ export function SportsbookClient() {
         } else if (ev.status === "void") {
           showNotice(`↩ Football ticket voided — ${formatMoney(ev.payout)} refunded.`);
         }
+      } else if (ev.type === "sports:prediction") {
+        void loadAiPredictionsSummary();
       }
     });
-  }, [subscribeRealtime, loadMyBets, refreshUser, showNotice]);
+  }, [subscribeRealtime, loadMyBets, refreshUser, showNotice, loadAiPredictionsSummary]);
+
+  const handleQuickPredictPl = async (eventId: string, force = false) => {
+    setAiQueueingEventId(eventId);
+    try {
+      const res = await sportsApi.generatePrediction(eventId, force);
+      setAiPredictionsByEvent((prev) => ({ ...prev, [eventId]: res.prediction }));
+      setSelectedAiPrediction(res.prediction);
+      if (!res.reusedFresh) {
+        showNotice("✨ GPT-6 Luna AI queued in background — watch live progress!");
+      }
+      void loadAiPredictionsSummary();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start AI prediction");
+    } finally {
+      setAiQueueingEventId(null);
+    }
+  };
+
+  const addAiPickToSlip = (pick: {
+    eventId: string;
+    homeTeam: string;
+    awayTeam: string;
+    commenceTime: string;
+    market: FootballMarket;
+    selection: FootballSelection;
+    selectionLabel: string;
+    odds: number;
+  }) => {
+    setError(null);
+    setSlip((prev) => {
+      const idx = prev.findIndex((p) => p.eventId === pick.eventId);
+      const nextPick: SlipPick = {
+        eventId: pick.eventId,
+        leagueFlag: "🏴󠁧󠁢󠁥󠁮󠁧󠁿",
+        leagueName: "Premier League",
+        homeTeam: pick.homeTeam,
+        awayTeam: pick.awayTeam,
+        commenceTime: pick.commenceTime,
+        market: pick.market,
+        selection: pick.selection,
+        selectionLabel: pick.selectionLabel,
+        odds: pick.odds,
+      };
+      if (idx !== -1) {
+        const copy = [...prev];
+        copy[idx] = nextPick;
+        return copy;
+      }
+      if (prev.length >= 12) {
+        setError("Max 12 selections per Express ticket");
+        return prev;
+      }
+      return [...prev, nextPick];
+    });
+    showNotice(`✨ Added AI Pick: ${pick.selectionLabel} @ ${pick.odds.toFixed(2)}`);
+  };
 
   const handleManualSync = async () => {
     if (!user || syncing) return;
@@ -700,6 +801,15 @@ export function SportsbookClient() {
                   { id: "live", label: t.sports.liveTab, badge: counts.live, isLive: true },
                   { id: "finished", label: t.sports.resultsTab, badge: counts.finished },
                   {
+                    id: "ai",
+                    label: locale === "ka" ? "✨ AI პროგნოზები" : "✨ AI Predictor",
+                    badge:
+                      aiSummaryCounts.active > 0
+                        ? aiSummaryCounts.active
+                        : aiSummaryCounts.completed,
+                    isAi: true,
+                  },
+                  {
                     id: "tv",
                     label: locale === "ka" ? "📺 ლაივ TV" : "📺 Live TV",
                     badge: 0,
@@ -759,10 +869,24 @@ export function SportsbookClient() {
               />
             ) : (
               <Link
-                href={tab === "leaderboard" ? "/sports/bets?tab=leaderboard" : "/sports/bets"}
+                href={
+                  tab === "ai"
+                    ? "/sports/predictions"
+                    : tab === "leaderboard"
+                      ? "/sports/bets?tab=leaderboard"
+                      : "/sports/bets"
+                }
                 className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-cyan-400/35 bg-cyan-500/10 px-3 py-2 text-[11px] font-black text-cyan-200 hover:bg-cyan-500/20"
               >
-                <span>{locale === "ka" ? "სრული გვერდი ↗" : "Full Bets Page ↗"}</span>
+                <span>
+                  {tab === "ai"
+                    ? locale === "ka"
+                      ? "AI სრული გვერდი ↗"
+                      : "Full AI Hub ↗"
+                    : locale === "ka"
+                      ? "სრული გვერდი ↗"
+                      : "Full Bets Page ↗"}
+                </span>
               </Link>
             )}
           </div>
@@ -807,8 +931,13 @@ export function SportsbookClient() {
             </div>
           )}
 
-          {/* TAB CONTENT: LIVE TV, ALL USERS BETS, LEADERBOARD, OR MY BETS */}
-          {tab === "tv" ? (
+          {/* TAB CONTENT: AI PREDICTOR, LIVE TV, ALL USERS BETS, LEADERBOARD, OR MY BETS */}
+          {tab === "ai" ? (
+            <SportsAiPredictionsPanel
+              onAddPickToSlip={addAiPickToSlip}
+              onPredictionsUpdated={() => void loadAiPredictionsSummary()}
+            />
+          ) : tab === "tv" ? (
             <SportsLiveTvPanel locale={locale} />
           ) : tab === "all-bets" || tab === "leaderboard" ? (
             <SportsCommunityPanel
@@ -1230,6 +1359,66 @@ export function SportsbookClient() {
                                     ? odds.bookmaker
                                     : t.sports.calibratedLine}
                                 </span>
+                                {ev.leagueCode === "PL" &&
+                                  (() => {
+                                    const aiPred = aiPredictionsByEvent[ev.id];
+                                    const isAiRunning =
+                                      aiPred?.status === "queued" ||
+                                      aiPred?.status === "processing";
+                                    if (aiPred?.status === "completed") {
+                                      return (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setSelectedAiPrediction(aiPred);
+                                          }}
+                                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-violet-400/45 bg-violet-500/20 px-1.5 py-0.5 text-[9px] font-black text-violet-200 transition hover:bg-violet-500/35"
+                                        >
+                                          <span>✨ AI: {aiPred.recommendedLabel}</span>
+                                          {aiPred.predictedHomeGoals !== null &&
+                                            aiPred.predictedAwayGoals !== null && (
+                                              <span className="font-mono text-cyan-200">
+                                                ({aiPred.predictedHomeGoals}-
+                                                {aiPred.predictedAwayGoals})
+                                              </span>
+                                            )}
+                                        </button>
+                                      );
+                                    }
+                                    if (isAiRunning) {
+                                      return (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setSelectedAiPrediction(aiPred);
+                                          }}
+                                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-cyan-400/40 bg-cyan-500/15 px-1.5 py-0.5 text-[9px] font-bold text-cyan-200"
+                                        >
+                                          <span className="h-1.5 w-1.5 animate-ping rounded-full bg-cyan-400" />
+                                          <span>Luna AI {aiPred.progress}%</span>
+                                        </button>
+                                      );
+                                    }
+                                    return (
+                                      <button
+                                        type="button"
+                                        disabled={aiQueueingEventId === ev.id}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          void handleQuickPredictPl(ev.id, false);
+                                        }}
+                                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-violet-400/35 bg-violet-500/10 px-1.5 py-0.5 text-[9px] font-bold text-violet-200 transition hover:bg-violet-500/25 disabled:opacity-50"
+                                      >
+                                        <span>
+                                          {aiQueueingEventId === ev.id
+                                            ? "Queueing…"
+                                            : "✨ AI Predict"}
+                                        </span>
+                                      </button>
+                                    );
+                                  })()}
                               </div>
 
                               <button
@@ -1696,6 +1885,17 @@ export function SportsbookClient() {
         onClose={() => setSelectedBetModal(null)}
         onFilterByUser={() => setTab("all-bets")}
       />
+
+      {/* PREMIER LEAGUE AI PREDICTION DOSSIER MODAL */}
+      {selectedAiPrediction && (
+        <SportsAiPredictionModal
+          prediction={selectedAiPrediction}
+          onClose={() => setSelectedAiPrediction(null)}
+          onRefresh={(eventId) => void handleQuickPredictPl(eventId, true)}
+          refreshing={aiQueueingEventId === selectedAiPrediction.eventId}
+          onAddPickToSlip={addAiPickToSlip}
+        />
+      )}
     </div>
   );
 }

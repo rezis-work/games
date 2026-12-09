@@ -24,8 +24,11 @@ import { registerGameRoutes } from "./routes/games.js";
 import { registerJokerRoutes } from "./routes/joker.js";
 import { registerPlayLinkRoutes } from "./routes/playLinks.js";
 import { registerSportsRoutes } from "./routes/sports.js";
+import { registerSportsAiRoutes } from "./routes/sportsAi.js";
 import { registerWalletRoutes } from "./routes/wallet.js";
 import { registerWordBattleRoutes } from "./routes/wordBattle.js";
+import { PredictionJobQueue } from "./sports/ai/queue.js";
+import type { AiPredictorConfig } from "./sports/ai/types.js";
 import { startSportsSyncWorker } from "./sports/sync.js";
 import { LiveBetHub, registerWebSocketRoutes } from "./ws.js";
 
@@ -41,6 +44,7 @@ export interface BuildAppOptions {
   footballDataApiKey?: string;
   youtubeApiKey?: string;
   sportsSyncEnabled?: boolean;
+  aiPredictorConfig?: AiPredictorConfig;
   logger?: boolean;
 }
 
@@ -99,10 +103,26 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     logger: app.log,
   };
   const sportsWorker = startSportsSyncWorker(options.db, sportsSyncConfig, hub);
+  const aiPredictorConfig: AiPredictorConfig = options.aiPredictorConfig ?? {
+    openaiApiKey: undefined,
+    model: "gpt-6-luna",
+    embeddingModel: "text-embedding-3-small",
+    qdrantUrl: "http://localhost:6333",
+    qdrantCollection: "neon_vault_pl_intel",
+    langsmithTracing: false,
+    langsmithProject: "neon-vault-pl-predictor",
+  };
+  const predictionQueue = new PredictionJobQueue(options.db, aiPredictorConfig, hub, app.log);
+  if (options.sportsSyncEnabled) {
+    void predictionQueue.recoverOrphanedJobs().catch((err) => {
+      app.log.warn({ err }, "Could not recover orphaned AI prediction jobs");
+    });
+  }
   const impostorManager = new ImpostorRoomManager(options.db, hub);
 
   app.addHook("onClose", async () => {
     impostorManager.destroy();
+    predictionQueue.stop();
     sportsWorker.stop();
     hub.closeAll();
   });
@@ -171,6 +191,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerPlayLinkRoutes(app, options.db, hub);
   registerMatchChatRoutes(app, options.db, hub);
   registerSportsRoutes(app, options.db, hub, sportsSyncConfig);
+  registerSportsAiRoutes(app, options.db, predictionQueue);
   registerImpostorRoutes(app, options.db, impostorManager);
   registerWebSocketRoutes(app, hub, options.db);
 

@@ -107,6 +107,15 @@ export type RealtimeEvent =
       readonly status: "won" | "lost" | "void";
       readonly payout: MinorUnits;
     }
+  | {
+      readonly type: "sports:prediction";
+      readonly predictionId: string;
+      readonly eventId: string;
+      readonly status: string;
+      readonly stage: string;
+      readonly progress: number;
+      readonly errorMessage?: string | null;
+    }
   | { readonly type: "au:state"; readonly state: PublicImpostorState }
   | { readonly type: "auth:ok"; readonly userId: string; readonly onlineUserIds: string[] };
 

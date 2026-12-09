@@ -1,0 +1,33 @@
+app = "neon-vault-qdrant"
+primary_region = "fra"
+
+[build]
+  image = "qdrant/qdrant:v1.13.4"
+
+[env]
+  QDRANT__SERVICE__HTTP_PORT = "6333"
+  QDRANT__SERVICE__GRPC_PORT = "6334"
+  QDRANT__TELEMETRY_DISABLED = "true"
+
+[mounts]
+  source = "qdrant_data"
+  destination = "/qdrant/storage"
+
+[http_service]
+  internal_port = 6333
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "15s"
+    method = "GET"
+    path = "/readyz"
+
+[[vm]]
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1

@@ -22,6 +22,18 @@ async function main(): Promise<void> {
     footballDataApiKey: env.footballDataApiKey,
     youtubeApiKey: env.youtubeApiKey,
     sportsSyncEnabled: env.sportsSyncEnabled,
+    aiPredictorConfig: {
+      openaiApiKey: env.openaiApiKey,
+      model: env.openaiPredictionModel,
+      embeddingModel: env.openaiEmbeddingModel,
+      qdrantUrl: env.qdrantUrl,
+      qdrantApiKey: env.qdrantApiKey,
+      qdrantCollection: env.qdrantCollection,
+      langsmithTracing: env.langsmithTracing,
+      langsmithEndpoint: env.langsmithEndpoint,
+      langsmithApiKey: env.langsmithApiKey,
+      langsmithProject: env.langsmithProject,
+    },
     logger: true,
   });
 

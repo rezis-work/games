@@ -32,6 +32,16 @@ const envSchema = z
     FOOTBALL_DATA_API_KEY: z.string().trim().optional(),
     YOUTUBE_API_KEY: z.string().trim().optional(),
     SPORTS_SYNC_ENABLED: booleanString.optional(),
+    OPENAI_API_KEY: z.string().trim().optional(),
+    OPENAI_PREDICTION_MODEL: z.string().trim().default("gpt-6-luna"),
+    OPENAI_EMBEDDING_MODEL: z.string().trim().default("text-embedding-3-small"),
+    QDRANT_URL: z.string().trim().default("http://localhost:6333"),
+    QDRANT_API_KEY: z.string().trim().optional(),
+    QDRANT_COLLECTION: z.string().trim().default("neon_vault_pl_intel"),
+    LANGCHAIN_TRACING_V2: booleanString.optional(),
+    LANGCHAIN_ENDPOINT: z.string().trim().optional(),
+    LANGCHAIN_API_KEY: z.string().trim().optional(),
+    LANGCHAIN_PROJECT: z.string().trim().default("neon-vault-pl-predictor"),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === "production" && !data.DATABASE_URL) {
@@ -59,6 +69,16 @@ export interface ApiEnv {
   readonly footballDataApiKey?: string;
   readonly youtubeApiKey?: string;
   readonly sportsSyncEnabled: boolean;
+  readonly openaiApiKey?: string;
+  readonly openaiPredictionModel: string;
+  readonly openaiEmbeddingModel: string;
+  readonly qdrantUrl: string;
+  readonly qdrantApiKey?: string;
+  readonly qdrantCollection: string;
+  readonly langsmithTracing: boolean;
+  readonly langsmithEndpoint?: string;
+  readonly langsmithApiKey?: string;
+  readonly langsmithProject: string;
 }
 
 export function loadApiEnv(source: Record<string, string | undefined> = process.env): ApiEnv {
@@ -97,5 +117,15 @@ export function loadApiEnv(source: Record<string, string | undefined> = process.
     footballDataApiKey: d.FOOTBALL_DATA_API_KEY || undefined,
     youtubeApiKey: d.YOUTUBE_API_KEY || undefined,
     sportsSyncEnabled: d.SPORTS_SYNC_ENABLED ?? d.NODE_ENV !== "test",
+    openaiApiKey: d.OPENAI_API_KEY || undefined,
+    openaiPredictionModel: d.OPENAI_PREDICTION_MODEL || "gpt-6-luna",
+    openaiEmbeddingModel: d.OPENAI_EMBEDDING_MODEL || "text-embedding-3-small",
+    qdrantUrl: d.QDRANT_URL || "http://localhost:6333",
+    qdrantApiKey: d.QDRANT_API_KEY || undefined,
+    qdrantCollection: d.QDRANT_COLLECTION || "neon_vault_pl_intel",
+    langsmithTracing: d.LANGCHAIN_TRACING_V2 ?? Boolean(d.LANGCHAIN_API_KEY),
+    langsmithEndpoint: d.LANGCHAIN_ENDPOINT || "https://eu.api.smith.langchain.com",
+    langsmithApiKey: d.LANGCHAIN_API_KEY || undefined,
+    langsmithProject: d.LANGCHAIN_PROJECT || "neon-vault-pl-predictor",
   };
 }

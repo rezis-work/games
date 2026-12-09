@@ -16,6 +16,7 @@ import {
 } from "@casino/db";
 import type { FastifyBaseLogger } from "fastify";
 import type { LiveBetHub } from "../ws.js";
+import { evaluateFinishedPredictions } from "./ai/queue.js";
 import {
   FOOTBALL_LEAGUES,
   type FootballEventOdds,
@@ -667,6 +668,7 @@ export async function runSportsSyncCycle(
   }
 
   const settledBets = await settlePendingSportsBets(db, hub);
+  await evaluateFinishedPredictions(db).catch(() => {});
 
   if (config.oddsApiKey) {
     try {

@@ -651,6 +651,77 @@ export const sportsBetLegs = pgTable(
   ],
 );
 
+export const sportsNewsArticles = pgTable(
+  "sports_news_articles",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    urlHash: varchar("url_hash", { length: 64 }).notNull().unique(),
+    source: varchar("source", { length: 48 }).notNull(),
+    leagueCode: varchar("league_code", { length: 32 }).notNull().default("PL"),
+    title: text("title").notNull(),
+    summary: text("summary").notNull(),
+    content: text("content").notNull(),
+    url: text("url").notNull(),
+    imageUrl: text("image_url"),
+    category: varchar("category", { length: 24 }).notNull().default("general"),
+    teamsJson: jsonb("teams_json").$type<string[]>().notNull().default([]),
+    publishedAt: timestamp("published_at", { withTimezone: true }).notNull(),
+    qdrantIndexedAt: timestamp("qdrant_indexed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("sports_news_league_pub_idx").on(table.leagueCode, table.publishedAt),
+    index("sports_news_category_pub_idx").on(table.category, table.publishedAt),
+  ],
+);
+
+export const sportsAiPredictions = pgTable(
+  "sports_ai_predictions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    eventId: uuid("event_id")
+      .notNull()
+      .unique()
+      .references(() => sportsEvents.id, { onDelete: "cascade" }),
+    leagueCode: varchar("league_code", { length: 32 }).notNull().default("PL"),
+    status: varchar("status", { length: 24 }).notNull().default("queued"),
+    stage: varchar("stage", { length: 32 }).notNull().default("queued"),
+    progress: integer("progress").notNull().default(0),
+    model: varchar("model", { length: 64 }).notNull().default("gpt-6-luna"),
+    requestedByUserId: uuid("requested_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    recommendedMarket: varchar("recommended_market", { length: 24 }),
+    recommendedSelection: varchar("recommended_selection", { length: 32 }),
+    recommendedLabel: varchar("recommended_label", { length: 120 }),
+    recommendedOdds: doublePrecision("recommended_odds"),
+    predictedOutcome: varchar("predicted_outcome", { length: 16 }),
+    predictedHomeGoals: integer("predicted_home_goals"),
+    predictedAwayGoals: integer("predicted_away_goals"),
+    homeWinProb: integer("home_win_prob"),
+    drawProb: integer("draw_prob"),
+    awayWinProb: integer("away_win_prob"),
+    confidence: integer("confidence"),
+    valueEdgePct: doublePrecision("value_edge_pct"),
+    riskLevel: varchar("risk_level", { length: 16 }),
+    headline: text("headline"),
+    analysisJson: jsonb("analysis_json"),
+    actualOutcome: varchar("actual_outcome", { length: 16 }),
+    outcomeCorrect: boolean("outcome_correct"),
+    exactScoreCorrect: boolean("exact_score_correct"),
+    pickWon: boolean("pick_won"),
+    errorMessage: text("error_message"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("sports_ai_pred_league_status_idx").on(table.leagueCode, table.status, table.updatedAt),
+    index("sports_ai_pred_status_created_idx").on(table.status, table.createdAt),
+  ],
+);
+
 // ============================================================================
 // AMONG US: SIDEMEN CHAOS (4–12 Player Social Deduction Stats & Leaderboard)
 // ============================================================================
@@ -958,6 +1029,8 @@ export type SportsEventRow = typeof sportsEvents.$inferSelect;
 export type SportsSyncStateRow = typeof sportsSyncState.$inferSelect;
 export type SportsBetRow = typeof sportsBets.$inferSelect;
 export type SportsBetLegRow = typeof sportsBetLegs.$inferSelect;
+export type SportsNewsArticleRow = typeof sportsNewsArticles.$inferSelect;
+export type SportsAiPredictionRow = typeof sportsAiPredictions.$inferSelect;
 export type ImpostorStatsRow = typeof impostorStats.$inferSelect;
 export type BilliardsMatchRow = typeof billiardsMatches.$inferSelect;
 export type BilliardsStatsRow = typeof billiardsStats.$inferSelect;

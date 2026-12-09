@@ -17,5 +17,16 @@ services:
       timeout: 5s
       retries: 10
 
+  qdrant:
+    image: qdrant/qdrant:v1.13.4
+    container_name: neon-vault-qdrant
+    restart: unless-stopped
+    ports:
+      - "${CASINO_QDRANT_PORT:-6333}:6333"
+      - "${CASINO_QDRANT_GRPC_PORT:-6334}:6334"
+    volumes:
+      - neon_vault_qdrant:/qdrant/storage
+
 volumes:
   neon_vault_pgdata:
+  neon_vault_qdrant:
