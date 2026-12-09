@@ -36,7 +36,7 @@ import type {
   SportsAiPostmortemView,
 } from "./types.js";
 
-const SELF_IMPROVE_CRON_MS = 15 * 60 * 1000; // every 15 minutes
+const SELF_IMPROVE_CRON_MS = 24 * 60 * 60 * 1000; // once per day (24h)
 
 const MISTAKE_CATEGORIES = [
   "none",
@@ -788,10 +788,9 @@ export function toPostmortemView(
   };
 }
 
-/** Background Self-Improvement Cron Worker: audits finished predictions every 15 minutes and updates Playbook */
+/** Background Self-Improvement Cron Worker: audits finished predictions once per day (24h) and updates Playbook */
 export class SelfImprovementCronWorker {
   private timer: ReturnType<typeof setInterval> | null = null;
-  private bootTimer: ReturnType<typeof setTimeout> | null = null;
   private running = false;
   private lastRunAt: Date | null = null;
   private nextRunAt: Date | null = null;
@@ -808,27 +807,17 @@ export class SelfImprovementCronWorker {
     this.nextRunAt = new Date(Date.now() + SELF_IMPROVE_CRON_MS);
     this.timer = setInterval(() => {
       this.nextRunAt = new Date(Date.now() + SELF_IMPROVE_CRON_MS);
-      void this.runCycle({ maxMatches: 6 }).catch((err) => {
-        this.logger?.warn({ err }, "Self-improvement cron cycle failed");
+      void this.runCycle({ maxMatches: 12 }).catch((err) => {
+        this.logger?.warn({ err }, "Self-improvement daily cron cycle failed");
       });
     }, SELF_IMPROVE_CRON_MS);
     this.timer.unref();
-
-    // Run a gentle startup audit 20s after boot to catch any matches finished while offline
-    this.bootTimer = setTimeout(() => {
-      void this.runCycle({ maxMatches: 4 }).catch(() => {});
-    }, 20_000);
-    this.bootTimer.unref();
   }
 
   stop(): void {
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
-    }
-    if (this.bootTimer) {
-      clearTimeout(this.bootTimer);
-      this.bootTimer = null;
     }
   }
 

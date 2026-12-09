@@ -227,9 +227,13 @@ export function SportsAiLearningPanel({ leagueScope }: SportsAiLearningPanelProp
               <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/35 bg-cyan-500/15 px-3 py-1 text-[11px] font-bold text-cyan-200">
                 <span>⏱</span>
                 <span>
-                  {isKa
-                    ? `ავტო-აუდიტი ყოველ ${cron?.intervalMinutes ?? 15} წუთში`
-                    : `Auto-Cron Every ${cron?.intervalMinutes ?? 15}m`}
+                  {(cron?.intervalMinutes ?? 1440) >= 1440
+                    ? isKa
+                      ? "ავტო-აუდიტი: დღეში ერთხელ (24 სთ)"
+                      : "Auto-Cron: Daily (24h)"
+                    : isKa
+                      ? `ავტო-აუდიტი ყოველ ${cron?.intervalMinutes} წუთში`
+                      : `Auto-Cron Every ${cron?.intervalMinutes}m`}
                 </span>
               </span>
               {(cron?.pendingReviews ?? 0) > 0 && (
@@ -612,8 +616,8 @@ export function SportsAiLearningPanel({ leagueScope }: SportsAiLearningPanelProp
             </p>
             <p className="mt-1 text-xs text-slate-400">
               {isKa
-                ? "როგორც კი AI-ით გაანალიზებული მატჩი დასრულდება, კრონ-ჯობი ავტომატურად შეამოწმებს შედეგს, გამოავლენს შეცდომებს და გააუმჯობესებს მოდელს."
-                : "Once any AI-predicted fixture finishes, the 15-minute cron (or clicking Run Self-Review Now) will audit what went right/wrong and update the Playbook."}
+                ? "როგორც კი AI-ით გაანალიზებული მატჩი დასრულდება, დღიური კრონ-ჯობი (ან ხელით გაშვება) ავტომატურად შეამოწმებს შედეგს, გამოავლენს შეცდომებს და გააუმჯობესებს მოდელს."
+                : "Once any AI-predicted fixture finishes, the daily cron (or clicking Run Self-Review Now) will audit what went right/wrong and update the Playbook."}
             </p>
           </div>
         ) : (
