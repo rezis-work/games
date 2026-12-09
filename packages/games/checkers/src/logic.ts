@@ -238,36 +238,6 @@ function getSingleCapturesForPiece(
   const enemy = oppositeColor(piece.color);
   const moves: CheckersStepMove[] = [];
 
-  if (ruleSet === "american") {
-    const dirs: readonly [number, number][] = piece.king
-      ? [
-          [-1, -1],
-          [-1, 1],
-          [1, -1],
-          [1, 1],
-        ]
-      : [
-          [forwardDir(piece.color), -1],
-          [forwardDir(piece.color), 1],
-        ];
-    for (const [dr, dc] of dirs) {
-      const mr = pos.r + dr;
-      const mc = pos.c + dc;
-      const lr = pos.r + dr * 2;
-      const lc = pos.c + dc * 2;
-      if (!inBounds(lr, lc, size)) continue;
-      const mid = board[mr]![mc];
-      const land = board[lr]![lc];
-      if (mid && mid.color === enemy && !alreadyCaptured.has(`${mr},${mc}`) && land === null) {
-        moves.push({ from: pos, to: { r: lr, c: lc }, captured: { r: mr, c: mc } });
-      }
-    }
-    return moves;
-  }
-
-  // International Draughts:
-  // - Men capture BOTH forward and backward (1 jump over adjacent enemy)
-  // - Flying Kings jump over 1 enemy from any distance and land on any empty square beyond!
   const allDirs: readonly [number, number][] = [
     [-1, -1],
     [-1, 1],
@@ -275,41 +245,52 @@ function getSingleCapturesForPiece(
     [1, 1],
   ];
 
-  if (!piece.king) {
+  // Flying King / Queen capture: works across unlimited diagonal distance in BOTH 8×8 & 10×10!
+  if (piece.king) {
     for (const [dr, dc] of allDirs) {
-      const mr = pos.r + dr;
-      const mc = pos.c + dc;
-      const lr = pos.r + dr * 2;
-      const lc = pos.c + dc * 2;
-      if (!inBounds(lr, lc, size)) continue;
-      const mid = board[mr]![mc];
-      const land = board[lr]![lc];
-      if (mid && mid.color === enemy && !alreadyCaptured.has(`${mr},${mc}`) && land === null) {
-        moves.push({ from: pos, to: { r: lr, c: lc }, captured: { r: mr, c: mc } });
+      let r = pos.r + dr;
+      let c = pos.c + dc;
+      let foundEnemy: Coord | null = null;
+      while (inBounds(r, c, size)) {
+        const cell = board[r]![c] ?? null;
+        if (cell === null) {
+          if (foundEnemy) {
+            moves.push({ from: pos, to: { r, c }, captured: foundEnemy });
+          }
+        } else if (cell.color === enemy && !alreadyCaptured.has(`${r},${c}`) && !foundEnemy) {
+          foundEnemy = { r, c };
+        } else {
+          // Blocked by friendly piece, second enemy, or already-captured piece
+          break;
+        }
+        r += dr;
+        c += dc;
       }
     }
     return moves;
   }
 
-  // Flying King capture
-  for (const [dr, dc] of allDirs) {
-    let r = pos.r + dr;
-    let c = pos.c + dc;
-    let foundEnemy: Coord | null = null;
-    while (inBounds(r, c, size)) {
-      const cell = board[r]![c] ?? null;
-      if (cell === null) {
-        if (foundEnemy) {
-          moves.push({ from: pos, to: { r, c }, captured: foundEnemy });
-        }
-      } else if (cell.color === enemy && !alreadyCaptured.has(`${r},${c}`) && !foundEnemy) {
-        foundEnemy = { r, c };
-      } else {
-        // Blocked by friendly piece, second enemy, or already-captured piece
-        break;
-      }
-      r += dr;
-      c += dc;
+  // Normal man capture:
+  // - American: forward diagonals only
+  // - International: both forward and backward diagonals
+  const manDirs: readonly [number, number][] =
+    ruleSet === "american"
+      ? [
+          [forwardDir(piece.color), -1],
+          [forwardDir(piece.color), 1],
+        ]
+      : allDirs;
+
+  for (const [dr, dc] of manDirs) {
+    const mr = pos.r + dr;
+    const mc = pos.c + dc;
+    const lr = pos.r + dr * 2;
+    const lc = pos.c + dc * 2;
+    if (!inBounds(lr, lc, size)) continue;
+    const mid = board[mr]![mc];
+    const land = board[lr]![lc];
+    if (mid && mid.color === enemy && !alreadyCaptured.has(`${mr},${mc}`) && land === null) {
+      moves.push({ from: pos, to: { r: lr, c: lc }, captured: { r: mr, c: mc } });
     }
   }
   return moves;
@@ -379,18 +360,8 @@ function getQuietMovesForPiece(
     [1, 1],
   ];
 
-  if (ruleSet === "american") {
-    for (const [dr, dc] of dirs) {
-      const nr = pos.r + dr;
-      const nc = pos.c + dc;
-      if (inBounds(nr, nc, size) && board[nr]![nc] === null) {
-        moves.push({ from: pos, to: { r: nr, c: nc }, captured: null });
-      }
-    }
-    return moves;
-  }
-
-  // International Flying King quiet moves
+  // Flying King / Queen quiet moves: unlimited empty squares diagonally in BOTH 8×8 & 10×10!
+  void ruleSet;
   for (const [dr, dc] of dirs) {
     let nr = pos.r + dr;
     let nc = pos.c + dc;

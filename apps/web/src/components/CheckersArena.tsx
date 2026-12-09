@@ -1427,8 +1427,8 @@ export function CheckersArena() {
                     </span>
                   </div>
                   <p className="mt-1 text-[11px] text-slate-300">
-                    Forward captures for men, 1-square Kings, mandatory captures, promotion ends
-                    capture turn.
+                    Classic 8×8 board with unlimited Flying Kings/Queens across diagonals, forward
+                    man captures &amp; mandatory jumps.
                   </p>
                 </button>
 

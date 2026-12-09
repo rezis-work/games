@@ -88,6 +88,31 @@ describe("Checkers — American Rules (Mandatory, Multi-Capture, Promo Ends Turn
     expect(res.state.turn).toBe("white");
     expect(res.state.board[0]![3]?.king).toBe(true);
   });
+
+  it("allows crowned Kings/Queens to fly unlimited diagonal squares and long-range capture on 8x8", () => {
+    const base = createInitialCheckersState({ ruleSet: "american" });
+    const board = emptyBoard(8);
+    board[7]![0] = { color: "red", king: true };
+    board[0]![7] = { color: "white", king: false }; // Far corner blocker
+    const quietState = { ...base, board };
+
+    // Flying Queen on (7,0) can reach (6,1), (5,2), (4,3), (3,4), (2,5), (1,6) in one move!
+    const quietMoves = getLegalStepMoves(quietState);
+    expect(quietMoves.length).toBe(6);
+    expect(quietMoves.some((m) => m.to.r === 1 && m.to.c === 6)).toBe(true);
+
+    // Flying Queen long-range capture over (4,3) can land at (3,4), (2,5), or (1,6)!
+    const capBoard = emptyBoard(8);
+    capBoard[7]![0] = { color: "red", king: true };
+    capBoard[4]![3] = { color: "white", king: false };
+    capBoard[0]![7] = { color: "white", king: false };
+    const capMoves = getLegalStepMoves({ ...base, board: capBoard });
+    expect(capMoves.map((m) => m.to)).toEqual([
+      { r: 3, c: 4 },
+      { r: 2, c: 5 },
+      { r: 1, c: 6 },
+    ]);
+  });
 });
 
 describe("Checkers — International Draughts (Flying Kings, Backward Captures, Majority Rule)", () => {
