@@ -32,6 +32,7 @@ import {
   getPublicFeudView,
   pickRandomFeudBotProfile,
 } from "@casino/game-family-feud/logic";
+import { FAST_MONEY_QUESTIONS, MAIN_SURVEY_QUESTIONS } from "@casino/game-family-feud/questions";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { resolveAuthenticatedUser } from "../security.js";
@@ -128,6 +129,103 @@ async function requireAuth(request: FastifyRequest, reply: FastifyReply, db: Cas
 
 async function ensureFeudStatsRow(db: CasinoDatabase, userId: string): Promise<void> {
   await db.insert(feudStats).values({ userId }).onConflictDoNothing();
+}
+
+/**
+ * Loads the union of all Main & Fast Money question IDs already seen by ANY human participant
+ * in the room so friends / couples playing together never get repeated questions across matches!
+ */
+async function loadCombinedSeenQuestions(
+  db: CasinoDatabase,
+  userIds: readonly string[],
+): Promise<{ mainIds: string[]; fmIds: string[] }> {
+  const uniqueIds = Array.from(new Set(userIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return { mainIds: [], fmIds: [] };
+
+  const rows = await db
+    .select({
+      seenMain: feudStats.seenMainQuestionIds,
+      seenFm: feudStats.seenFastMoneyIds,
+    })
+    .from(feudStats)
+    .where(inArray(feudStats.userId, uniqueIds));
+
+  const mainOrder: string[] = [];
+  const mainSeen = new Set<string>();
+  const fmOrder: string[] = [];
+  const fmSeen = new Set<string>();
+
+  for (const r of rows) {
+    for (const qid of r.seenMain ?? []) {
+      if (!mainSeen.has(qid)) {
+        mainSeen.add(qid);
+        mainOrder.push(qid);
+      }
+    }
+    for (const fid of r.seenFm ?? []) {
+      if (!fmSeen.has(fid)) {
+        fmSeen.add(fid);
+        fmOrder.push(fid);
+      }
+    }
+  }
+
+  return { mainIds: mainOrder, fmIds: fmOrder };
+}
+
+/**
+ * Persists newly revealed Main / Fast Money question IDs onto every human participant's profile.
+ * Automatically cycles cleanly once a user has seen almost the entire bank (keeping the last 12
+ * main / 10 Fast Money questions excluded so back-to-back repeats never happen).
+ */
+async function recordSeenQuestions(
+  db: CasinoDatabase,
+  userIds: readonly string[],
+  newMainIds: readonly string[],
+  newFmIds: readonly string[],
+): Promise<void> {
+  const uniqueUsers = Array.from(new Set(userIds.filter(Boolean)));
+  if (uniqueUsers.length === 0 || (newMainIds.length === 0 && newFmIds.length === 0)) return;
+
+  const mainCap = Math.max(20, MAIN_SURVEY_QUESTIONS.length - 5);
+  const fmCap = Math.max(10, FAST_MONEY_QUESTIONS.length - 5);
+
+  for (const uid of uniqueUsers) {
+    await ensureFeudStatsRow(db, uid);
+    const [row] = await db
+      .select({
+        seenMain: feudStats.seenMainQuestionIds,
+        seenFm: feudStats.seenFastMoneyIds,
+      })
+      .from(feudStats)
+      .where(eq(feudStats.userId, uid))
+      .limit(1);
+
+    let nextMain = [...(row?.seenMain ?? [])];
+    for (const qid of newMainIds) {
+      if (qid && !nextMain.includes(qid)) nextMain.push(qid);
+    }
+    if (nextMain.length >= mainCap) {
+      nextMain = nextMain.slice(-12);
+    }
+
+    let nextFm = [...(row?.seenFm ?? [])];
+    for (const fid of newFmIds) {
+      if (fid && !nextFm.includes(fid)) nextFm.push(fid);
+    }
+    if (nextFm.length >= fmCap) {
+      nextFm = nextFm.slice(-10);
+    }
+
+    await db
+      .update(feudStats)
+      .set({
+        seenMainQuestionIds: nextMain,
+        seenFastMoneyIds: nextFm,
+        updatedAt: new Date(),
+      })
+      .where(eq(feudStats.userId, uid));
+  }
 }
 
 function getAllHumanIds(row: FeudMatchRow): string[] {
@@ -485,14 +583,20 @@ export function registerFeudRoutes(
     const team1Name = parsed.data.team1Name || `${me.username}'s Squad`;
     const team2Name = parsed.data.team2Name || `${botInfo.name} AI`;
 
+    const seen = await loadCombinedSeenQuestions(db, [me.id]);
+
     const initialState = createInitialFeudState({
       mode: parsed.data.mode,
       team1Name,
       team2Name,
       team1Members: [{ userId: me.id, username: me.username, isBot: false }],
       team2Members: [{ userId: `bot:${profile}`, username: `${botInfo.name} (AI)`, isBot: true }],
+      excludeMainQuestionIds: seen.mainIds,
+      excludeFastMoneyIds: seen.fmIds,
       rng: secureRandomFloat,
     });
+
+    await recordSeenQuestions(db, [me.id], [initialState.round.questionId], []);
 
     const [created] = await db
       .insert(feudMatches)
@@ -726,12 +830,16 @@ export function registerFeudRoutes(
         const toMembers = (ids: readonly string[]): FeudMember[] =>
           ids.map((uid) => ({ userId: uid, username: uMap.get(uid) ?? "Player", isBot: false }));
 
+        const seen = await loadCombinedSeenQuestions(db, [...t1Ids, ...t2Ids]);
+
         const initialState = createInitialFeudState({
           mode: (row.mode as FeudMode) ?? DEFAULT_FEUD_MODE,
           team1Name: row.team1Name,
           team2Name: row.team2Name,
           team1Members: toMembers(t1Ids),
           team2Members: toMembers(t2Ids),
+          excludeMainQuestionIds: seen.mainIds,
+          excludeFastMoneyIds: seen.fmIds,
           rng: secureRandomFloat,
         });
 
@@ -751,6 +859,11 @@ export function registerFeudRoutes(
           .returning();
         return updated!;
       });
+
+      const startedState = started.gameState as FeudGameState | null;
+      if (startedState?.round.questionId) {
+        await recordSeenQuestions(db, getAllHumanIds(started), [startedState.round.questionId], []);
+      }
 
       await notifyAllParticipants(db, hub, started);
       return reply.send({ match: await serializeFeudMatch(db, hub, started, me.id) });
@@ -804,6 +917,15 @@ export function registerFeudRoutes(
       updatedRow = u!;
     }
 
+    // Track newly revealed Round 2/3/4/Sudden Death or Fast Money questions for all human players
+    const newlyRevealedMain =
+      nextState.round.questionId !== curState.round.questionId ? [nextState.round.questionId] : [];
+    const newlyRevealedFm =
+      !curState.fastMoney && nextState.fastMoney ? nextState.fastMoneyQuestionIds : [];
+    if (newlyRevealedMain.length > 0 || newlyRevealedFm.length > 0) {
+      await recordSeenQuestions(db, getAllHumanIds(updatedRow), newlyRevealedMain, newlyRevealedFm);
+    }
+
     await notifyAllParticipants(db, hub, updatedRow);
     return reply.send({ match: await serializeFeudMatch(db, hub, updatedRow, me.id) });
   });
@@ -854,6 +976,14 @@ export function registerFeudRoutes(
       updatedRow = u!;
     }
 
+    const botNewMain =
+      nextState.round.questionId !== curState.round.questionId ? [nextState.round.questionId] : [];
+    const botNewFm =
+      !curState.fastMoney && nextState.fastMoney ? nextState.fastMoneyQuestionIds : [];
+    if (botNewMain.length > 0 || botNewFm.length > 0) {
+      await recordSeenQuestions(db, getAllHumanIds(updatedRow), botNewMain, botNewFm);
+    }
+
     return reply.send({ match: await serializeFeudMatch(db, hub, updatedRow, me.id) });
   });
 
@@ -899,14 +1029,18 @@ export function registerFeudRoutes(
     if (row.isBotMatch) {
       const profile = (row.botProfile as FeudBotProfile | null) ?? "professional";
       const botInfo = getFeudBotProfileInfo(profile);
+      const seen = await loadCombinedSeenQuestions(db, [me.id]);
       const nextState = createInitialFeudState({
         mode: (row.mode as FeudMode) ?? DEFAULT_FEUD_MODE,
         team1Name: row.team1Name,
         team2Name: row.team2Name,
         team1Members: [{ userId: me.id, username: me.username, isBot: false }],
         team2Members: [{ userId: `bot:${profile}`, username: `${botInfo.name} (AI)`, isBot: true }],
+        excludeMainQuestionIds: seen.mainIds,
+        excludeFastMoneyIds: seen.fmIds,
         rng: secureRandomFloat,
       });
+      await recordSeenQuestions(db, [me.id], [nextState.round.questionId], []);
       const [updated] = await db
         .update(feudMatches)
         .set({

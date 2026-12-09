@@ -266,15 +266,52 @@ function getFastMoneyQuestionById(id: string): SurveyQuestion {
   return FAST_MONEY_QUESTIONS.find((q) => q.id === id) ?? FAST_MONEY_QUESTIONS[0]!;
 }
 
-function shuffledIds<T extends { id: string }>(items: readonly T[], rng: () => number): string[] {
-  const arr = items.map((x) => x.id);
-  for (let i = arr.length - 1; i > 0; i--) {
+function shuffleArray<T>(arr: readonly T[], rng: () => number): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
-    const tmp = arr[i]!;
-    arr[i] = arr[j]!;
-    arr[j] = tmp;
+    const tmp = copy[i]!;
+    copy[i] = copy[j]!;
+    copy[j] = tmp;
   }
-  return arr;
+  return copy;
+}
+
+/**
+ * Shuffles question IDs so ALL unseen questions come first in random order.
+ * If players have already seen almost the entire bank, previously seen IDs
+ * follow at the tail (oldest-seen prioritized before most-recently-seen) so
+ * back-to-back repeats never occur!
+ */
+function shuffledFreshFirst<T extends { id: string }>(
+  items: readonly T[],
+  excludeIds: readonly string[] | undefined,
+  rng: () => number,
+): string[] {
+  if (!excludeIds || excludeIds.length === 0) {
+    return shuffleArray(
+      items.map((x) => x.id),
+      rng,
+    );
+  }
+  const seenSet = new Set(excludeIds);
+  const unseen: string[] = [];
+  const seen: string[] = [];
+  for (const item of items) {
+    if (seenSet.has(item.id)) seen.push(item.id);
+    else unseen.push(item.id);
+  }
+  // Keep recently played seen questions at the very end even when cycling
+  const recentCutoff = Math.max(0, excludeIds.length - 12);
+  const veryRecentSet = new Set(excludeIds.slice(recentCutoff));
+  const olderSeen = seen.filter((id) => !veryRecentSet.has(id));
+  const veryRecentSeen = seen.filter((id) => veryRecentSet.has(id));
+
+  return [
+    ...shuffleArray(unseen, rng),
+    ...shuffleArray(olderSeen, rng),
+    ...shuffleArray(veryRecentSeen, rng),
+  ];
 }
 
 function buildRoundSnapshot(
@@ -321,11 +358,16 @@ export function createInitialFeudState(params: {
   team2Name?: string;
   team1Members: readonly FeudMember[];
   team2Members: readonly FeudMember[];
+  excludeMainQuestionIds?: readonly string[];
+  excludeFastMoneyIds?: readonly string[];
   rng?: () => number;
 }): FeudGameState {
   const rng = params.rng ?? Math.random;
-  const deck = shuffledIds(MAIN_SURVEY_QUESTIONS, rng);
-  const fmDeck = shuffledIds(FAST_MONEY_QUESTIONS, rng).slice(0, 5);
+  const deck = shuffledFreshFirst(MAIN_SURVEY_QUESTIONS, params.excludeMainQuestionIds, rng);
+  const fmDeck = shuffledFreshFirst(FAST_MONEY_QUESTIONS, params.excludeFastMoneyIds, rng).slice(
+    0,
+    5,
+  );
   const round = buildRoundSnapshot(1, deck[0]!, false);
 
   return {

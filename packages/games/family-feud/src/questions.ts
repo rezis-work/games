@@ -1,3 +1,6 @@
+import { EXTRA_FAST_MONEY_QUESTIONS, EXTRA_MAIN_SURVEY_QUESTIONS } from "./questionsExtra.js";
+import { EXTRA_MAIN_SURVEY_QUESTIONS_2 } from "./questionsExtra2.js";
+
 export interface SurveyAnswer {
   readonly id: string;
   readonly label: string;
@@ -12,7 +15,7 @@ export interface SurveyQuestion {
   readonly answers: readonly SurveyAnswer[];
 }
 
-export const MAIN_SURVEY_QUESTIONS: readonly SurveyQuestion[] = [
+const CORE_MAIN_SURVEY_QUESTIONS: readonly SurveyQuestion[] = [
   {
     id: "q_morning_first",
     category: "Everyday Life",
@@ -1335,7 +1338,13 @@ export const MAIN_SURVEY_QUESTIONS: readonly SurveyQuestion[] = [
   },
 ];
 
-export const FAST_MONEY_QUESTIONS: readonly SurveyQuestion[] = [
+export const MAIN_SURVEY_QUESTIONS: readonly SurveyQuestion[] = [
+  ...CORE_MAIN_SURVEY_QUESTIONS,
+  ...EXTRA_MAIN_SURVEY_QUESTIONS,
+  ...EXTRA_MAIN_SURVEY_QUESTIONS_2,
+];
+
+const CORE_FAST_MONEY_QUESTIONS: readonly SurveyQuestion[] = [
   {
     id: "fm_fruit_peel",
     category: "Fast Money",
@@ -1666,6 +1675,11 @@ export const FAST_MONEY_QUESTIONS: readonly SurveyQuestion[] = [
       },
     ],
   },
+];
+
+export const FAST_MONEY_QUESTIONS: readonly SurveyQuestion[] = [
+  ...CORE_FAST_MONEY_QUESTIONS,
+  ...EXTRA_FAST_MONEY_QUESTIONS,
 ];
 
 const STOP_WORDS = new Set([

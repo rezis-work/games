@@ -2263,6 +2263,32 @@ describe("@casino/api integration (PostgreSQL + Fastify)", () => {
     expect(p1Lb.wins).toBe(1);
     expect(p1Lb.elo).toBeGreaterThan(1200);
     expect(p1Lb.netProfit).toBe(2500);
+
+    // Verify per-user seen question tracking prevents repeats across consecutive rematches!
+    const seenPrompts = new Set<string>([st2.json().match.view.round.prompt as string]);
+    const bot1 = await app.inject({
+      method: "POST",
+      url: "/api/feud/matches/bot",
+      headers: auth1,
+      payload: { botProfile: "beginner", mode: "classic_4" },
+    });
+    expect(bot1.statusCode).toBe(201);
+    const botMatchId = bot1.json().match.id as string;
+    const p1Prompt = bot1.json().match.view.round.prompt as string;
+    expect(seenPrompts.has(p1Prompt)).toBe(false);
+    seenPrompts.add(p1Prompt);
+
+    for (let i = 0; i < 4; i++) {
+      const rem = await app.inject({
+        method: "POST",
+        url: `/api/feud/matches/${botMatchId}/rematch`,
+        headers: auth1,
+      });
+      expect(rem.statusCode).toBe(200);
+      const nextPrompt = rem.json().match.view.round.prompt as string;
+      expect(seenPrompts.has(nextPrompt)).toBe(false);
+      seenPrompts.add(nextPrompt);
+    }
   });
 
   it("runs complete Word Battle Arena (Private Room by code, Georgian & English, 6 Hints + coin hint, Spectator, Daily Challenge, Play Links, Chat & Leaderboard)", async () => {

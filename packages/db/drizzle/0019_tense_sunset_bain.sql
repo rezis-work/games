@@ -1,0 +1,2 @@
+ALTER TABLE "feud_stats" ADD COLUMN "seen_main_question_ids" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "feud_stats" ADD COLUMN "seen_fast_money_ids" jsonb DEFAULT '[]'::jsonb NOT NULL;

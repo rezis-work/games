@@ -790,6 +790,8 @@ export const feudStats = pgTable(
     bestStreak: integer("best_streak").notNull().default(0),
     netProfit: bigint("net_profit", { mode: "number" }).notNull().default(0),
     totalWagered: bigint("total_wagered", { mode: "number" }).notNull().default(0),
+    seenMainQuestionIds: jsonb("seen_main_question_ids").$type<string[]>().notNull().default([]),
+    seenFastMoneyIds: jsonb("seen_fast_money_ids").$type<string[]>().notNull().default([]),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index("feud_stats_elo_idx").on(table.elo)],

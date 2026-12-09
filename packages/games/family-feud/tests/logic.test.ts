@@ -204,4 +204,38 @@ describe("@casino/game-family-feud TV Game Show Engine", () => {
     expect(elo.winnerNewElo).toBe(1216);
     expect(elo.loserNewElo).toBe(1184);
   });
+
+  it("contains 180+ unique main questions & 80 Fast Money questions and never repeats seen questions first", () => {
+    expect(MAIN_SURVEY_QUESTIONS.length).toBeGreaterThanOrEqual(180);
+    expect(FAST_MONEY_QUESTIONS.length).toBeGreaterThanOrEqual(80);
+
+    const mainIds = new Set(MAIN_SURVEY_QUESTIONS.map((q) => q.id));
+    const fmIds = new Set(FAST_MONEY_QUESTIONS.map((q) => q.id));
+    expect(mainIds.size).toBe(MAIN_SURVEY_QUESTIONS.length);
+    expect(fmIds.size).toBe(FAST_MONEY_QUESTIONS.length);
+
+    // Exclude the first 120 main questions & first 60 Fast Money questions -> deck MUST start with unseen ones!
+    const excludedMain = MAIN_SURVEY_QUESTIONS.slice(0, 120).map((q) => q.id);
+    const excludedFm = FAST_MONEY_QUESTIONS.slice(0, 60).map((q) => q.id);
+    const excludedMainSet = new Set(excludedMain);
+    const excludedFmSet = new Set(excludedFm);
+
+    const state = createInitialFeudState({
+      mode: "classic_4",
+      team1Members: members1,
+      team2Members: members2,
+      excludeMainQuestionIds: excludedMain,
+      excludeFastMoneyIds: excludedFm,
+      rng: () => 0.37,
+    });
+
+    // All first 10 main deck questions and all 5 Fast Money questions MUST be unseen!
+    for (const qId of state.deckQuestionIds.slice(0, 10)) {
+      expect(excludedMainSet.has(qId)).toBe(false);
+    }
+    for (const fmId of state.fastMoneyQuestionIds) {
+      expect(excludedFmSet.has(fmId)).toBe(false);
+    }
+    expect(excludedMainSet.has(state.round.questionId)).toBe(false);
+  });
 });
