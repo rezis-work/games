@@ -15,7 +15,7 @@ import type { AiSupportedLeague, NewsCategory } from "./types.js";
 const NEWS_SYNC_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes
 const STANDINGS_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
 const NEWS_FETCH_TIMEOUT_MS = 8_000;
-const USER_AGENT = "NeonVaultSportsAI/1.0 (+https://rezis-games.vercel.app)";
+const USER_AGENT = "NeonVaultSports/1.0";
 
 interface RawNewsItem {
   readonly source: string;
@@ -578,12 +578,22 @@ export function findTeamStanding(
   teamName: string,
 ): LiveStandingEntry | null {
   const canon = canonicalizeClubName(teamName);
+  const canonLower = canon.toLowerCase();
+
+  // Pass 1: Strict canonical club match (prevents "Atlético Madrid" matching "Real Madrid" or "Inter Milan" matching "AC Milan")
   for (const row of standings) {
-    if (
-      teamsLikelyMatch(row.teamName, teamName) ||
-      teamsLikelyMatch(row.teamName, canon) ||
-      canonicalizeClubName(row.teamName) === canon
-    ) {
+    if (canonicalizeClubName(row.teamName).toLowerCase() === canonLower) {
+      return row;
+    }
+  }
+
+  // Pass 2: Fallback fuzzy token match only when club names aren't two distinct known clubs
+  const isKnownQueryClub = CLUB_ALIASES.some((c) => c.canonical.toLowerCase() === canonLower);
+  for (const row of standings) {
+    const rowCanonLower = canonicalizeClubName(row.teamName).toLowerCase();
+    const isKnownRowClub = CLUB_ALIASES.some((c) => c.canonical.toLowerCase() === rowCanonLower);
+    if (isKnownQueryClub && isKnownRowClub && rowCanonLower !== canonLower) continue;
+    if (teamsLikelyMatch(row.teamName, teamName) || teamsLikelyMatch(row.teamName, canon)) {
       return row;
     }
   }
