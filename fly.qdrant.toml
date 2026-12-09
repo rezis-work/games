@@ -5,6 +5,7 @@ primary_region = "fra"
   image = "qdrant/qdrant:v1.13.4"
 
 [env]
+  QDRANT__SERVICE__HOST = "::"
   QDRANT__SERVICE__HTTP_PORT = "6333"
   QDRANT__SERVICE__GRPC_PORT = "6334"
   QDRANT__TELEMETRY_DISABLED = "true"
