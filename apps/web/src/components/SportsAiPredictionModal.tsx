@@ -314,6 +314,8 @@ export function SportsAiPredictionModal({
   }, [onClose]);
 
   const isRunning = prediction.status === "queued" || prediction.status === "processing";
+  const isStaleRunning =
+    isRunning && Date.now() - new Date(prediction.updatedAt).getTime() > 45_000;
   const analysis = prediction.analysis;
   const ka = analysis?.ka;
   const currentStep = stageIndex(prediction.stage);
@@ -412,7 +414,7 @@ export function SportsAiPredictionModal({
               </button>
             </div>
 
-            {onRefresh && !isRunning && (
+            {onRefresh && (!isRunning || isStaleRunning) && (
               <button
                 type="button"
                 disabled={refreshing}
@@ -423,9 +425,13 @@ export function SportsAiPredictionModal({
                   ? isKa
                     ? "რიგშია…"
                     : "Queueing…"
-                  : isKa
-                    ? "↻ ხელახალი ანალიზი"
-                    : "↻ Re-Analyze"}
+                  : isStaleRunning
+                    ? isKa
+                      ? "↻ თავიდან ცდა"
+                      : "↻ Retry Now"
+                    : isKa
+                      ? "↻ ხელახალი ანალიზი"
+                      : "↻ Re-Analyze"}
               </button>
             )}
             <button
@@ -603,6 +609,23 @@ export function SportsAiPredictionModal({
                   );
                 })}
               </div>
+              {isStaleRunning && onRefresh && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                  <span>
+                    {isKa
+                      ? "ანალიზი ჩვეულებრივზე მეტხანს გრძელდება (შესაძლოა სერვერის განახლების გამო)."
+                      : "Taking longer than usual (possibly interrupted during a deploy)."}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={refreshing}
+                    onClick={() => onRefresh(prediction.eventId)}
+                    className="rounded-lg bg-amber-400 px-3 py-1 text-[11px] font-black text-slate-950 hover:brightness-110 disabled:opacity-50"
+                  >
+                    {isKa ? "↻ თავიდან გაშვება" : "↻ Retry Now"}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

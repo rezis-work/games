@@ -28,6 +28,30 @@ import {
 
 const FRESH_PREDICTION_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours before auto-stale
 const MAX_CONCURRENCY = 2;
+const JOB_TIMEOUT_MS = 120_000; // 2 minute hard deadline per attempt
+const STALE_JOB_MS = 120_000; // auto-recover jobs with no heartbeat for > 2 minutes
+const FORCE_RETRY_COOLDOWN_MS = 20_000; // allow manual force-retry if running > 20s
+const WATCHDOG_INTERVAL_MS = 30_000;
+const MAX_AUTO_RETRIES = 2;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s`));
+    }, ms);
+    timer.unref();
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
 
 export function toPredictionView(
   pred: SportsAiPredictionRow,
@@ -158,6 +182,8 @@ export async function evaluateFinishedPredictions(db: CasinoDatabase): Promise<n
 export class PredictionJobQueue {
   private readonly pendingEventIds: string[] = [];
   private readonly activeEventIds = new Set<string>();
+  private readonly retryCounts = new Map<string, number>();
+  private watchdogTimer: ReturnType<typeof setInterval> | null = null;
   private stopped = false;
 
   constructor(
@@ -171,26 +197,156 @@ export class PredictionJobQueue {
     return this.config;
   }
 
-  /** Re-enqueue any interrupted jobs left in queued/processing state after a server restart */
+  /** Starts periodic stale-job watchdog + immediately recovers orphaned jobs from restarts/deploys */
+  startWatchdog(): void {
+    if (this.watchdogTimer || this.stopped) return;
+    this.watchdogTimer = setInterval(() => {
+      void this.reapStaleJobs().catch((err) => {
+        this.logger?.warn({ err }, "AI prediction stale-job watchdog pass failed");
+      });
+    }, WATCHDOG_INTERVAL_MS);
+    this.watchdogTimer.unref();
+  }
+
+  /** Re-enqueue any interrupted jobs left in queued/processing state after a server restart or deploy */
   async recoverOrphanedJobs(): Promise<number> {
     const stale = await this.db
-      .select({ eventId: sportsAiPredictions.eventId })
+      .select({ id: sportsAiPredictions.id, eventId: sportsAiPredictions.eventId })
       .from(sportsAiPredictions)
       .where(inArray(sportsAiPredictions.status, ["queued", "processing"]))
       .limit(20);
 
+    const now = new Date();
     for (const row of stale) {
       if (!this.activeEventIds.has(row.eventId) && !this.pendingEventIds.includes(row.eventId)) {
+        await this.db
+          .update(sportsAiPredictions)
+          .set({
+            status: "queued",
+            stage: "queued",
+            progress: 5,
+            errorMessage: null,
+            updatedAt: now,
+          })
+          .where(eq(sportsAiPredictions.id, row.id));
         this.pendingEventIds.push(row.eventId);
+        this.broadcastUpdate({
+          predictionId: row.id,
+          eventId: row.eventId,
+          status: "queued",
+          stage: "queued",
+          progress: 5,
+        });
       }
     }
     this.pump();
     return stale.length;
   }
 
-  stop(): void {
+  /** Detects jobs stuck in queued/processing beyond STALE_JOB_MS and auto-retries or marks failed */
+  async reapStaleJobs(): Promise<number> {
+    if (this.stopped) return 0;
+    const rows = await this.db
+      .select()
+      .from(sportsAiPredictions)
+      .where(inArray(sportsAiPredictions.status, ["queued", "processing"]))
+      .limit(20);
+
+    const nowMs = Date.now();
+    let reaped = 0;
+
+    for (const row of rows) {
+      const ageMs = nowMs - row.updatedAt.getTime();
+      if (ageMs < STALE_JOB_MS) continue;
+
+      const attempts = (this.retryCounts.get(row.eventId) ?? 0) + 1;
+      this.activeEventIds.delete(row.eventId);
+
+      if (attempts <= MAX_AUTO_RETRIES) {
+        this.retryCounts.set(row.eventId, attempts);
+        this.logger?.warn(
+          { eventId: row.eventId, stage: row.stage, ageMs, attempt: attempts },
+          "Auto-retrying stale AI prediction job",
+        );
+        await this.db
+          .update(sportsAiPredictions)
+          .set({
+            status: "queued",
+            stage: "queued",
+            progress: 5,
+            errorMessage: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(sportsAiPredictions.id, row.id));
+
+        this.broadcastUpdate({
+          predictionId: row.id,
+          eventId: row.eventId,
+          status: "queued",
+          stage: "queued",
+          progress: 5,
+        });
+
+        if (!this.pendingEventIds.includes(row.eventId)) {
+          this.pendingEventIds.push(row.eventId);
+        }
+        reaped++;
+      } else {
+        this.retryCounts.delete(row.eventId);
+        const msg = "AI prediction timed out after automatic retries — click Retry to run again.";
+        await this.db
+          .update(sportsAiPredictions)
+          .set({
+            status: "failed",
+            stage: "failed",
+            progress: 100,
+            errorMessage: msg,
+            updatedAt: new Date(),
+          })
+          .where(eq(sportsAiPredictions.id, row.id));
+        this.broadcastUpdate({
+          predictionId: row.id,
+          eventId: row.eventId,
+          status: "failed",
+          stage: "failed",
+          progress: 100,
+          errorMessage: msg,
+        });
+        reaped++;
+      }
+    }
+
+    if (reaped > 0) this.pump();
+    return reaped;
+  }
+
+  async stop(): Promise<void> {
     this.stopped = true;
+    if (this.watchdogTimer) {
+      clearInterval(this.watchdogTimer);
+      this.watchdogTimer = null;
+    }
     this.pendingEventIds.length = 0;
+
+    // Gracefully hand off any in-flight jobs back to "queued" so the incoming deploy container resumes them immediately
+    const inflight = Array.from(this.activeEventIds);
+    if (inflight.length > 0) {
+      await this.db
+        .update(sportsAiPredictions)
+        .set({
+          status: "queued",
+          stage: "queued",
+          progress: 5,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            inArray(sportsAiPredictions.eventId, inflight),
+            eq(sportsAiPredictions.status, "processing"),
+          ),
+        )
+        .catch(() => {});
+    }
   }
 
   private broadcastUpdate(payload: {
@@ -242,16 +398,26 @@ export class PredictionJobQueue {
       .limit(1);
 
     if (existing && (existing.status === "queued" || existing.status === "processing")) {
-      // Ensure it is scheduled in memory
-      if (!this.activeEventIds.has(eventId) && !this.pendingEventIds.includes(eventId)) {
-        this.pendingEventIds.push(eventId);
-        this.pump();
+      const ageMs = Date.now() - existing.updatedAt.getTime();
+      const canForceRestart =
+        ageMs >= STALE_JOB_MS || (Boolean(options?.force) && ageMs >= FORCE_RETRY_COOLDOWN_MS);
+
+      if (!canForceRestart) {
+        // Ensure it is scheduled in memory
+        if (!this.activeEventIds.has(eventId) && !this.pendingEventIds.includes(eventId)) {
+          this.pendingEventIds.push(eventId);
+          this.pump();
+        }
+        return {
+          view: toPredictionView(existing, event),
+          alreadyRunning: true,
+          reusedFresh: false,
+        };
       }
-      return {
-        view: toPredictionView(existing, event),
-        alreadyRunning: true,
-        reusedFresh: false,
-      };
+
+      // Job is stale or user explicitly requested force retry — reset cleanly and re-run
+      this.activeEventIds.delete(eventId);
+      this.retryCounts.delete(eventId);
     }
 
     const isFresh =
@@ -455,14 +621,19 @@ export class PredictionJobQueue {
         progress: 12,
       });
 
-      const result = await runPremierLeaguePredictionGraph({
-        db: this.db,
-        event,
-        config: this.config,
-        onProgress: updateProgress,
-        logger: this.logger,
-      });
+      const result = await withTimeout(
+        runPremierLeaguePredictionGraph({
+          db: this.db,
+          event,
+          config: this.config,
+          onProgress: updateProgress,
+          logger: this.logger,
+        }),
+        JOB_TIMEOUT_MS,
+        `AI prediction for ${event.homeShortName ?? event.homeTeam} vs ${event.awayShortName ?? event.awayTeam}`,
+      );
 
+      this.retryCounts.delete(eventId);
       const now = new Date();
       await this.db
         .update(sportsAiPredictions)
@@ -505,8 +676,47 @@ export class PredictionJobQueue {
         progress: 100,
       });
     } catch (err) {
+      if (this.stopped) return;
       const message = err instanceof Error ? err.message : "AI prediction failed unexpectedly";
-      this.logger?.error({ err, eventId }, "Premier League AI prediction job failed");
+      const attempts = (this.retryCounts.get(eventId) ?? 0) + 1;
+
+      // Auto-retry once on transient timeout / network hiccup before marking failed
+      if (attempts <= 1) {
+        this.retryCounts.set(eventId, attempts);
+        this.logger?.warn(
+          { err, eventId, attempt: attempts },
+          "AI prediction attempt failed — scheduling automatic retry",
+        );
+        await this.db
+          .update(sportsAiPredictions)
+          .set({
+            status: "queued",
+            stage: "queued",
+            progress: 5,
+            errorMessage: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(sportsAiPredictions.id, predRow.id));
+
+        this.broadcastUpdate({
+          predictionId: predRow.id,
+          eventId,
+          status: "queued",
+          stage: "queued",
+          progress: 5,
+        });
+
+        setTimeout(() => {
+          if (!this.stopped && !this.pendingEventIds.includes(eventId)) {
+            this.pendingEventIds.push(eventId);
+            this.pump();
+          }
+        }, 2_000).unref();
+        return;
+      }
+
+      this.retryCounts.delete(eventId);
+      this.logger?.error({ err, eventId }, "AI prediction job failed after retry");
 
       await this.db
         .update(sportsAiPredictions)

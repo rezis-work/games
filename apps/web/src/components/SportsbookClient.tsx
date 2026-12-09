@@ -295,6 +295,15 @@ export function SportsbookClient() {
     void loadAiPredictionsSummary();
   }, [loadAiPredictionsSummary]);
 
+  // Fast 3s fallback poll while any AI background job is running (survives WS reconnects/deploys)
+  useEffect(() => {
+    if (aiSummaryCounts.active <= 0) return;
+    const id = window.setInterval(() => {
+      void loadAiPredictionsSummary();
+    }, 3_000);
+    return () => window.clearInterval(id);
+  }, [aiSummaryCounts.active, loadAiPredictionsSummary]);
+
   // Instant WebSocket notification when any bet auto-settles or AI prediction progresses!
   useEffect(() => {
     return subscribeRealtime((ev) => {

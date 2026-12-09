@@ -1195,6 +1195,8 @@ export async function runPremierLeaguePredictionGraph(
     const llm = new ChatOpenAI({
       apiKey: config.openaiApiKey,
       model: config.model || "gpt-6-luna",
+      timeout: 45_000,
+      maxRetries: 2,
     });
 
     const structured = llm.withStructuredOutput(tacticalAnalysisSchema, {
@@ -1244,6 +1246,8 @@ Rules:
     const llm = new ChatOpenAI({
       apiKey: config.openaiApiKey,
       model: config.model || "gpt-6-luna",
+      timeout: 45_000,
+      maxRetries: 2,
     });
 
     const structured = llm.withStructuredOutput(verdictSchema, {
@@ -1345,6 +1349,8 @@ Strict rules:
       const llm = new ChatOpenAI({
         apiKey: config.openaiApiKey,
         model: config.model || "gpt-6-luna",
+        timeout: 45_000,
+        maxRetries: 2,
       });
       const structured = llm.withStructuredOutput(georgianTranslationSchema, {
         name: "premier_league_georgian_localization",

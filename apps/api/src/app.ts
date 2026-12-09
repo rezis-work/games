@@ -114,6 +114,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   };
   const predictionQueue = new PredictionJobQueue(options.db, aiPredictorConfig, hub, app.log);
   if (options.sportsSyncEnabled) {
+    predictionQueue.startWatchdog();
     void predictionQueue.recoverOrphanedJobs().catch((err) => {
       app.log.warn({ err }, "Could not recover orphaned AI prediction jobs");
     });
@@ -122,7 +123,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   app.addHook("onClose", async () => {
     impostorManager.destroy();
-    predictionQueue.stop();
+    await predictionQueue.stop();
     sportsWorker.stop();
     hub.closeAll();
   });
