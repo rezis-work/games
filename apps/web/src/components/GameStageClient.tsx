@@ -335,14 +335,14 @@ export function GameStageClient({ game }: { game: CatalogGame }) {
               <button
                 type="button"
                 onClick={() => void loginAsGuest()}
-                className="cursor-pointer rounded-xl bg-gradient-to-r from-emerald-400 to-teal-300 px-4 py-2 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:brightness-110"
+                className="tk-electric-btn cursor-pointer rounded-xl bg-gradient-to-r from-emerald-400 to-teal-300 px-4 py-2 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/20"
               >
                 {t.account.guestBtn}
               </button>
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
-                className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900/90 px-4 py-2 text-xs font-bold text-white transition hover:bg-slate-800"
+                className="tk-glass-press cursor-pointer rounded-xl border border-slate-700 bg-slate-900/90 px-4 py-2 text-xs font-bold text-white"
               >
                 {t.common.signIn}
               </button>

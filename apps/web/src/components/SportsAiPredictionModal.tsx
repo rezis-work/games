@@ -9,6 +9,7 @@ import type {
 } from "@/lib/apiTransport";
 import { useI18n } from "@/lib/i18n";
 import { useEffect } from "react";
+import { TweakButton } from "./TweakUi";
 
 const STAGE_STEPS: ReadonlyArray<{
   readonly key: PredictionStage;
@@ -368,7 +369,7 @@ export function SportsAiPredictionModal({
         onClick={onClose}
         className="fixed inset-0 bg-black/80 backdrop-blur-md"
       />
-      <div className="relative z-10 flex max-h-[calc(92dvh-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-violet-400/30 bg-[#070d1a] shadow-[0_24px_80px_rgba(0,0,0,0.75)]">
+      <div className="animate-tk-menu relative z-10 flex max-h-[calc(92dvh-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-violet-400/30 bg-[#070d1a] shadow-[0_24px_80px_rgba(0,0,0,0.75)]">
         {/* Top Ambient Glow */}
         <div className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-violet-600/20 via-cyan-500/10 to-transparent" />
 
@@ -427,24 +428,24 @@ export function SportsAiPredictionModal({
             </div>
 
             {onRefresh && (!isRunning || isStaleRunning) && (
-              <button
-                type="button"
-                disabled={refreshing}
+              <TweakButton
+                variant="spark"
+                status={refreshing ? "loading" : "idle"}
+                loadingLabel={isKa ? "რიგშია…" : "Queueing…"}
                 onClick={() => onRefresh(prediction.eventId)}
-                className="rounded-xl border border-violet-400/35 bg-violet-500/15 px-3 py-1.5 text-xs font-semibold text-violet-200 transition hover:bg-violet-500/25 disabled:opacity-50"
+                className="rounded-xl px-3 py-1.5 text-xs"
               >
-                {refreshing
-                  ? isKa
-                    ? "რიგშია…"
-                    : "Queueing…"
-                  : isStaleRunning
+                <span className="tk-sync-icon">↻</span>
+                <span>
+                  {isStaleRunning
                     ? isKa
-                      ? "↻ თავიდან ცდა"
-                      : "↻ Retry Now"
+                      ? "თავიდან ცდა"
+                      : "Retry Now"
                     : isKa
-                      ? "↻ ხელახალი ანალიზი"
-                      : "↻ Re-Analyze"}
-              </button>
+                      ? "ხელახალი ანალიზი"
+                      : "Re-Analyze"}
+                </span>
+              </TweakButton>
             )}
             <button
               type="button"
@@ -718,8 +719,8 @@ export function SportsAiPredictionModal({
                           </div>
                         </div>
                         {onAddPickToSlip && prediction.canBet && (
-                          <button
-                            type="button"
+                          <TweakButton
+                            variant="electric"
                             onClick={() => {
                               onAddPickToSlip({
                                 eventId: prediction.eventId,
@@ -735,10 +736,10 @@ export function SportsAiPredictionModal({
                               });
                               onClose();
                             }}
-                            className="rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 px-4 py-2 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/25 transition hover:brightness-110"
+                            className="rounded-xl px-4 py-2 text-xs shadow-lg shadow-emerald-500/25"
                           >
                             {isKa ? "+ დამატება ბილეთში" : "+ Add AI Pick to Betslip"}
-                          </button>
+                          </TweakButton>
                         )}
                       </div>
                     )}

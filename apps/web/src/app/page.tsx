@@ -5,6 +5,7 @@ import { useCasino } from "@/components/CasinoProvider";
 import { GameIcon } from "@/components/GameIcon";
 import { LiveBetsTable } from "@/components/LiveBetsTable";
 import { QuickPlayLinkCard } from "@/components/QuickPlayLinkCard";
+import { GlassSegmentedTabs, SpotlightCard, TweakButton, TweakLink } from "@/components/TweakUi";
 import { type PlayLinkGame, playLinksApi } from "@/lib/apiTransport";
 import { CASINO_CATALOG } from "@/lib/catalog";
 import { useI18n } from "@/lib/i18n";
@@ -349,34 +350,33 @@ export default function CasinoLobbyPage() {
 
             {/* Primary Effortless CTAs */}
             <div className="flex flex-wrap items-center gap-3 pt-1">
-              <button
-                type="button"
+              <TweakButton
+                variant="electric"
+                rollLabel={t.home.heroCtaPlayLink}
                 onClick={() =>
                   document
                     .getElementById("play-link-hub")
                     ?.scrollIntoView({ behavior: "smooth", block: "center" })
                 }
-                className="cursor-pointer rounded-2xl bg-gradient-to-r from-cyan-400 via-emerald-400 to-teal-300 px-5 py-3.5 text-sm font-black text-slate-950 shadow-xl shadow-emerald-500/25 transition hover:scale-[1.02] hover:brightness-110"
-              >
-                {t.home.heroCtaPlayLink}
-              </button>
+                className="rounded-2xl px-5 py-3.5 text-sm shadow-xl shadow-emerald-500/25"
+              />
 
               {user ? (
-                <button
-                  type="button"
+                <TweakButton
+                  variant="glass"
                   onClick={() => void claimFaucet()}
-                  className="cursor-pointer rounded-2xl border border-emerald-400/40 bg-emerald-500/15 px-5 py-3.5 text-sm font-black text-emerald-200 transition hover:bg-emerald-500/25"
+                  className="rounded-2xl border-emerald-400/40 bg-emerald-500/15 px-5 py-3.5 text-sm font-black text-emerald-200 hover:bg-emerald-500/25"
                 >
                   {t.home.heroCtaFaucet}
-                </button>
+                </TweakButton>
               ) : (
-                <button
-                  type="button"
+                <TweakButton
+                  variant="glass"
                   onClick={() => void loginAsGuest()}
-                  className="cursor-pointer rounded-2xl border border-amber-400/45 bg-amber-500/15 px-5 py-3.5 text-sm font-black text-amber-200 transition hover:bg-amber-500/25"
+                  className="rounded-2xl border-amber-400/45 bg-amber-500/15 px-5 py-3.5 text-sm font-black text-amber-200 hover:bg-amber-500/25"
                 >
                   {t.home.heroCtaDemo}
-                </button>
+                </TweakButton>
               )}
             </div>
 
@@ -409,7 +409,7 @@ export default function CasinoLobbyPage() {
             onMouseEnter={() => setHeroPaused(true)}
             onMouseLeave={() => setHeroPaused(false)}
           >
-            <div
+            <SpotlightCard
               key={activeSpotlight.slug}
               className={`animate-nv-fade-slide relative overflow-hidden rounded-3xl border bg-gradient-to-br p-6 shadow-2xl ${activeSpotlight.cardBg} ${activeSpotlight.border}`}
             >
@@ -418,7 +418,7 @@ export default function CasinoLobbyPage() {
               />
 
               {/* Top Carousel Controls */}
-              <div className="relative flex items-center justify-between gap-2">
+              <div className="relative z-10 flex items-center justify-between gap-2">
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[10px] font-black uppercase tracking-widest ${activeSpotlight.badgeClass}`}
                 >
@@ -430,7 +430,7 @@ export default function CasinoLobbyPage() {
                     type="button"
                     aria-label="Previous featured arena"
                     onClick={() => setHeroIdx((i) => (i - 1 + pvpArenas.length) % pvpArenas.length)}
-                    className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/10 bg-slate-950/70 text-xs font-black text-slate-200 transition hover:border-white/30 hover:bg-slate-900"
+                    className="tk-glass-press flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-slate-950/70 text-xs font-black text-slate-200 hover:border-white/35"
                   >
                     ‹
                   </button>
@@ -438,7 +438,7 @@ export default function CasinoLobbyPage() {
                     type="button"
                     aria-label="Next featured arena"
                     onClick={() => setHeroIdx((i) => (i + 1) % pvpArenas.length)}
-                    className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/10 bg-slate-950/70 text-xs font-black text-slate-200 transition hover:border-white/30 hover:bg-slate-900"
+                    className="tk-glass-press flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-slate-950/70 text-xs font-black text-slate-200 hover:border-white/35"
                   >
                     ›
                   </button>
@@ -446,7 +446,7 @@ export default function CasinoLobbyPage() {
               </div>
 
               {/* Spotlight Content */}
-              <div className="relative mt-5 flex flex-col items-start gap-5 sm:flex-row sm:items-center">
+              <div className="relative z-10 mt-5 flex flex-col items-start gap-5 sm:flex-row sm:items-center">
                 <div className="animate-nv-float flex h-24 w-24 shrink-0 items-center justify-center rounded-3xl border border-white/15 bg-slate-950/80 p-2 shadow-2xl">
                   <GameIcon slug={activeSpotlight.slug} className="h-20 w-20" />
                 </div>
@@ -462,35 +462,38 @@ export default function CasinoLobbyPage() {
               </div>
 
               {/* Spotlight CTAs */}
-              <div className="relative mt-6 flex flex-wrap items-center gap-2.5">
-                <Link
+              <div className="relative z-10 mt-6 flex flex-wrap items-center gap-2.5">
+                <TweakLink
                   href={activeSpotlight.href}
-                  className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-5 py-3 text-xs font-black shadow-lg transition hover:scale-[1.01] hover:brightness-110 sm:flex-none ${activeSpotlight.ctaClass}`}
-                >
-                  <span>{t.home.spotlightPlay}</span>
-                </Link>
-                <button
-                  type="button"
+                  variant="sweep"
+                  arrowBloom
+                  rollLabel={t.home.spotlightPlay}
+                  className={`flex-1 rounded-xl px-5 py-3 text-xs shadow-lg sm:flex-none ${activeSpotlight.ctaClass}`}
+                />
+                <TweakButton
+                  variant="glass"
+                  status={sharingGame === activeSpotlight.slug ? "loading" : "idle"}
+                  loadingLabel={t.playLink.generatingBtn}
                   disabled={sharingGame !== null}
                   onClick={() => void handleQuickShareLink(activeSpotlight.slug)}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-cyan-400/45 bg-cyan-500/15 px-4 py-3 text-xs font-black text-cyan-200 transition hover:bg-cyan-500/25 disabled:opacity-50"
+                  className="rounded-xl border-cyan-400/45 bg-cyan-500/15 px-4 py-3 text-xs font-black text-cyan-200 hover:bg-cyan-500/25"
                 >
-                  {sharingGame === activeSpotlight.slug
-                    ? t.playLink.generatingBtn
-                    : t.home.spotlightLink}
-                </button>
+                  {t.home.spotlightLink}
+                </TweakButton>
               </div>
 
               {/* Interactive Dots + Auto-Play Progress Bar */}
-              <div className="relative mt-5 space-y-2">
+              <div className="relative z-10 mt-5 space-y-2">
                 <div className="flex items-center gap-1.5">
                   {pvpArenas.map((a, idx) => (
                     <button
                       key={a.slug}
                       type="button"
                       onClick={() => setHeroIdx(idx)}
-                      className={`h-1.5 cursor-pointer rounded-full transition-all ${
-                        idx === heroIdx ? "w-8 bg-emerald-400" : "w-2 bg-white/20 hover:bg-white/40"
+                      className={`h-1.5 cursor-pointer rounded-full transition-all duration-300 ${
+                        idx === heroIdx
+                          ? "w-8 bg-emerald-400 shadow-[0_0_10px_#34d399]"
+                          : "w-2 bg-white/20 hover:bg-white/40"
                       }`}
                       aria-label={a.title}
                     />
@@ -505,7 +508,7 @@ export default function CasinoLobbyPage() {
                   </div>
                 )}
               </div>
-            </div>
+            </SpotlightCard>
           </div>
         </div>
       </section>
@@ -586,9 +589,9 @@ export default function CasinoLobbyPage() {
               </p>
             </div>
           </div>
-          <span className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-400 via-teal-300 to-amber-300 px-5 py-3 text-xs font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-emerald-500/25 transition group-hover:brightness-110">
+          <span className="tk-sweep-btn inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-400 via-teal-300 to-amber-300 px-5 py-3 text-xs font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-emerald-500/25">
             <span>🎱 {t.common.billiardsShort}</span>
-            <span>→</span>
+            <span className="transition-transform duration-300 group-hover:translate-x-1">→</span>
           </span>
         </div>
       </Link>
@@ -623,9 +626,9 @@ export default function CasinoLobbyPage() {
               </p>
             </div>
           </div>
-          <span className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-rose-500 via-amber-400 to-cyan-400 px-5 py-3 text-xs font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-rose-500/25 transition group-hover:brightness-110">
+          <span className="tk-sweep-btn inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-rose-500 via-amber-400 to-cyan-400 px-5 py-3 text-xs font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-rose-500/25">
             <span>🚀 {t.common.impostorShort}</span>
-            <span>→</span>
+            <span className="transition-transform duration-300 group-hover:translate-x-1">→</span>
           </span>
         </div>
       </Link>
@@ -657,9 +660,9 @@ export default function CasinoLobbyPage() {
               <p className="mt-0.5 text-xs text-slate-300">{t.sports.subtitle}</p>
             </div>
           </div>
-          <span className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-300 px-5 py-3 text-xs font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-emerald-500/25 transition group-hover:brightness-110">
+          <span className="tk-sweep-btn inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-300 px-5 py-3 text-xs font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-emerald-500/25">
             <span>⚽ {t.common.sportsShort}</span>
-            <span>→</span>
+            <span className="transition-transform duration-300 group-hover:translate-x-1">→</span>
           </span>
         </div>
       </Link>
@@ -700,14 +703,14 @@ export default function CasinoLobbyPage() {
           className="no-scrollbar flex snap-x snap-mandatory gap-4 overflow-x-auto pb-2 pt-1"
         >
           {pvpArenas.map((arena) => (
-            <div
+            <SpotlightCard
               key={arena.slug}
               className={`group relative flex w-[300px] shrink-0 snap-start flex-col justify-between overflow-hidden rounded-3xl border bg-gradient-to-br p-5 shadow-xl transition-all duration-300 hover:-translate-y-1.5 sm:w-[355px] ${arena.cardBg} ${arena.border}`}
             >
               <div
                 className={`pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full blur-3xl transition-opacity group-hover:opacity-100 ${arena.glow}`}
               />
-              <div className="relative space-y-3.5">
+              <div className="relative z-10 space-y-3.5">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-white/15 bg-slate-950/80 p-1.5 shadow-lg transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-3">
                     <GameIcon slug={arena.slug} className="h-14 w-14" />
@@ -733,34 +736,37 @@ export default function CasinoLobbyPage() {
                 </div>
               </div>
 
-              <div className="relative mt-5 flex flex-wrap items-center gap-2">
-                <Link
+              <div className="relative z-10 mt-5 flex flex-wrap items-center gap-2">
+                <TweakLink
                   href={arena.href}
-                  className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-black shadow-lg transition hover:brightness-110 ${arena.ctaClass}`}
-                >
-                  <span>{arena.cta}</span>
-                  <span>→</span>
-                </Link>
-                <button
-                  type="button"
+                  variant="sweep"
+                  arrowBloom
+                  rollLabel={arena.cta}
+                  className={`flex-1 rounded-xl px-3.5 py-2.5 text-xs shadow-lg ${arena.ctaClass}`}
+                />
+                <TweakButton
+                  variant="glass"
+                  magnetic={false}
+                  status={sharingGame === arena.slug ? "loading" : "idle"}
+                  loadingLabel="..."
                   disabled={sharingGame !== null}
                   onClick={() => void handleQuickShareLink(arena.slug)}
                   title={t.playLink.generateBtn}
-                  className="cursor-pointer rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3 py-2.5 text-xs font-black text-cyan-200 transition hover:bg-cyan-500/25 disabled:opacity-50"
+                  className="rounded-xl border-cyan-400/40 bg-cyan-500/15 px-3 py-2.5 text-xs font-black text-cyan-200 hover:bg-cyan-500/25"
                 >
-                  {sharingGame === arena.slug ? "..." : t.playLink.shareBtnShort}
-                </button>
+                  {t.playLink.shareBtnShort}
+                </TweakButton>
                 {arena.leaderboardHref && (
                   <Link
                     href={arena.leaderboardHref}
                     title={t.common.leaderboard}
-                    className="inline-flex items-center justify-center rounded-xl border border-slate-700/80 bg-slate-900/90 px-2.5 py-2.5 text-xs font-bold text-amber-300 transition hover:bg-slate-800"
+                    className="tk-glass-press inline-flex items-center justify-center rounded-xl border border-slate-700/80 bg-slate-900/90 px-2.5 py-2.5 text-xs font-bold text-amber-300 hover:border-amber-400/45 hover:bg-slate-800"
                   >
                     🏆
                   </Link>
                 )}
               </div>
-            </div>
+            </SpotlightCard>
           ))}
         </div>
       </section>
@@ -839,22 +845,18 @@ export default function CasinoLobbyPage() {
       {/* ═══════════════════════════════════════════════════════════════════════ */}
       <section className="space-y-4">
         <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="mr-2 text-lg font-black text-white">{t.home.allCatalogTitle}</h2>
-            {categories.map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => setCategory(cat.id)}
-                className={`cursor-pointer rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                  category === cat.id
-                    ? "bg-emerald-400 text-slate-950 shadow-md"
-                    : "border border-slate-800 bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-white"
-                }`}
-              >
-                {cat.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="mr-1 text-lg font-black text-white">{t.home.allCatalogTitle}</h2>
+            <GlassSegmentedTabs
+              size="sm"
+              value={category}
+              onChange={setCategory}
+              options={categories.map((cat) => ({
+                id: cat.id,
+                label: cat.label,
+                accent: "emerald",
+              }))}
+            />
           </div>
 
           <div className="flex items-center gap-2">
@@ -865,29 +867,16 @@ export default function CasinoLobbyPage() {
               placeholder={t.lobby.searchPlaceholder}
               className="w-full rounded-xl border border-slate-800 bg-slate-900/90 px-3.5 py-2 text-xs text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none sm:w-56"
             />
-            <div className="hidden items-center rounded-xl border border-slate-800 bg-slate-950/75 p-0.5 sm:flex">
-              <button
-                type="button"
-                onClick={() => setCatalogMode("grid")}
-                className={`cursor-pointer rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition ${
-                  catalogMode === "grid"
-                    ? "bg-slate-800 text-white"
-                    : "text-slate-400 hover:text-white"
-                }`}
-              >
-                {t.home.viewGrid}
-              </button>
-              <button
-                type="button"
-                onClick={() => setCatalogMode("carousel")}
-                className={`cursor-pointer rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition ${
-                  catalogMode === "carousel"
-                    ? "bg-slate-800 text-white"
-                    : "text-slate-400 hover:text-white"
-                }`}
-              >
-                {t.home.viewCarousel}
-              </button>
+            <div className="hidden sm:block">
+              <GlassSegmentedTabs
+                size="sm"
+                value={catalogMode}
+                onChange={setCatalogMode}
+                options={[
+                  { id: "grid", label: t.home.viewGrid, accent: "cyan" },
+                  { id: "carousel", label: t.home.viewCarousel, accent: "cyan" },
+                ]}
+              />
             </div>
           </div>
         </div>
@@ -937,7 +926,7 @@ export default function CasinoLobbyPage() {
                 <Link
                   key={game.slug}
                   href={`/games/${game.slug}`}
-                  className={`group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-800/90 bg-gradient-to-br p-5 shadow-lg transition-all duration-300 hover:-translate-y-1 hover:border-emerald-400/55 hover:shadow-emerald-500/10 ${game.gradient}`}
+                  className={`tk-glass-press group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-800/90 bg-gradient-to-br p-5 shadow-lg hover:-translate-y-1 hover:border-emerald-400/55 hover:shadow-emerald-500/15 ${game.gradient}`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-white/10 bg-slate-950/75 p-1.5 transition-transform duration-300 group-hover:scale-110">

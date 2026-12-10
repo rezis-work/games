@@ -9,6 +9,7 @@ import { NeonVaultLogo, NeonVaultMark } from "./BrandLogo";
 import { useCasino } from "./CasinoProvider";
 import { GameIcon } from "./GameIcon";
 import { usePwa } from "./PwaInstallPrompt";
+import { TweakButton } from "./TweakUi";
 
 interface ArenaNavItem {
   readonly href: string;
@@ -273,7 +274,7 @@ export function Navbar() {
         >
           <Link
             href="/"
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+            className={`tk-dock-item inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold ${
               pathname === "/"
                 ? "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/40 shadow-[0_0_16px_rgba(16,185,129,0.18)]"
                 : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
@@ -299,7 +300,7 @@ export function Navbar() {
 
           <Link
             href="/sports"
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+            className={`tk-dock-item inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold ${
               pathname === "/sports"
                 ? "bg-gradient-to-r from-emerald-500/25 to-lime-500/20 text-emerald-200 ring-1 ring-emerald-400/50 shadow-[0_0_16px_rgba(16,185,129,0.2)]"
                 : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
@@ -317,7 +318,7 @@ export function Navbar() {
               <Link
                 key={arena.href}
                 href={arena.href}
-                className={`group inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2 py-1.5 text-xs font-bold transition ${
+                className={`tk-dock-item group inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2 py-1.5 text-xs font-bold ${
                   active
                     ? arena.activePill
                     : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
@@ -400,7 +401,7 @@ export function Navbar() {
             </button>
 
             {arenasOpen && (
-              <div className="absolute left-1/2 top-full z-50 mt-2.5 w-[340px] max-w-[calc(100vw-1.5rem)] -translate-x-1/2 rounded-2xl border border-white/10 bg-[#0b1222]/95 p-2 shadow-2xl shadow-black/70 backdrop-blur-xl">
+              <div className="animate-tk-menu absolute left-1/2 top-full z-50 mt-2.5 w-[340px] max-w-[calc(100vw-1.5rem)] -translate-x-1/2 rounded-2xl border border-white/15 bg-[#0b1222]/95 p-2 shadow-2xl shadow-black/75 backdrop-blur-xl">
                 <div className="grid grid-cols-2 gap-1.5">
                   {arenas.map((arena) => {
                     const active = pathname === arena.href;
@@ -408,10 +409,10 @@ export function Navbar() {
                       <Link
                         key={arena.href}
                         href={arena.href}
-                        className={`flex items-center gap-2.5 rounded-xl p-2.5 transition ${
+                        className={`tk-glass-press flex items-center gap-2.5 rounded-xl p-2.5 ${
                           active
                             ? arena.activePill
-                            : "bg-white/[0.03] text-slate-200 hover:bg-white/[0.08]"
+                            : "border border-transparent bg-white/[0.03] text-slate-200 hover:border-white/15 hover:bg-white/[0.08]"
                         }`}
                       >
                         <GameIcon slug={arena.slug} className="h-8 w-8 shrink-0" />
@@ -500,7 +501,7 @@ export function Navbar() {
                   <button
                     type="button"
                     onClick={() => void claimFaucet()}
-                    className="cursor-pointer bg-gradient-to-r from-emerald-500 to-teal-400 px-2.5 py-1.5 text-[11px] font-black text-slate-950 transition hover:brightness-110 sm:px-3 sm:text-xs"
+                    className="tk-sweep-btn cursor-pointer bg-gradient-to-r from-emerald-500 to-teal-400 px-2.5 py-1.5 text-[11px] font-black text-slate-950 sm:px-3 sm:text-xs"
                   >
                     {t.common.faucetClaim}
                   </button>
@@ -520,10 +521,10 @@ export function Navbar() {
                   onClick={() => setProfileOpen((v) => !v)}
                   aria-expanded={profileOpen}
                   aria-label="Account menu"
-                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-1.5 py-1 transition sm:px-2 ${
+                  className={`tk-glass-press inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-1.5 py-1 sm:px-2 ${
                     profileOpen
                       ? "border-emerald-400/50 bg-slate-800/90 text-white"
-                      : "border-white/[0.09] bg-slate-900/80 text-slate-200 hover:border-white/20 hover:bg-slate-800/80"
+                      : "border-white/[0.09] bg-slate-900/80 text-slate-200 hover:border-white/25 hover:bg-slate-800/80"
                   }`}
                 >
                   <span className="relative flex h-6 w-6 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-400 to-cyan-500 text-[11px] font-black text-slate-950 shadow-inner">
@@ -548,7 +549,7 @@ export function Navbar() {
                 </button>
 
                 {profileOpen && (
-                  <div className="absolute right-0 top-full z-50 mt-2 w-60 overflow-hidden rounded-2xl border border-white/10 bg-[#0b1222]/95 p-1.5 shadow-2xl shadow-black/75 backdrop-blur-xl">
+                  <div className="animate-tk-menu absolute right-0 top-full z-50 mt-2 w-60 overflow-hidden rounded-2xl border border-white/15 bg-[#0b1222]/95 p-1.5 shadow-2xl shadow-black/75 backdrop-blur-xl">
                     {/* User Identity Summary */}
                     <div className="mb-1 rounded-xl bg-white/[0.04] px-3 py-2.5">
                       <div className="flex items-center justify-between gap-2">
@@ -638,21 +639,21 @@ export function Navbar() {
               >
                 {locale === "en" ? "🇬🇪" : "🇬🇧"}
               </button>
-              <button
-                type="button"
+              <TweakButton
+                variant="electric"
                 onClick={() => void loginAsGuest()}
-                className="cursor-pointer rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 px-3 py-1.5 text-[11px] font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:brightness-110 sm:px-3.5 sm:py-2 sm:text-xs"
+                className="rounded-xl px-3 py-1.5 text-[11px] sm:px-3.5 sm:py-2 sm:text-xs"
               >
                 <span className="sm:hidden">{t.common.instantPlayShort}</span>
                 <span className="hidden sm:inline">{t.common.instantPlay}</span>
-              </button>
-              <button
-                type="button"
+              </TweakButton>
+              <TweakButton
+                variant="glass"
                 onClick={() => setAuthModalOpen(true)}
-                className="cursor-pointer rounded-xl border border-white/10 bg-slate-900/80 px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-slate-800 sm:px-3.5 sm:py-2 sm:text-xs"
+                className="rounded-xl px-2.5 py-1.5 text-[11px] sm:px-3.5 sm:py-2 sm:text-xs"
               >
                 {t.common.signIn}
-              </button>
+              </TweakButton>
             </>
           )}
         </div>

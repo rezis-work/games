@@ -20,6 +20,7 @@ import { SportsBetDetailModal } from "./SportsBetDetailModal";
 import { SportsCommunityPanel } from "./SportsCommunityPanel";
 import { SportsLiveTvPanel } from "./SportsLiveTvPanel";
 import { SportsMatchModal } from "./SportsMatchModal";
+import { GlassSegmentedTabs, TweakButton } from "./TweakUi";
 
 type BoardTab =
   | "upcoming"
@@ -682,34 +683,34 @@ export function SportsbookClient() {
           </div>
 
           {user ? (
-            <button
-              type="button"
-              disabled={placing || parsedStakeMinor < 100 || parsedStakeMinor > balance}
+            <TweakButton
+              variant="electric"
+              status={placing ? "loading" : "idle"}
+              loadingLabel={t.sports.placingBet}
+              disabled={parsedStakeMinor < 100 || parsedStakeMinor > balance}
               onClick={() => void handlePlaceBet()}
-              className="w-full cursor-pointer rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 py-3 text-xs font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-emerald-500/25 transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
+              className="w-full rounded-xl py-3 text-xs uppercase tracking-wider"
             >
-              {placing
-                ? t.sports.placingBet
-                : `${t.sports.placeBet} • ${formatMoney(parsedStakeMinor)}`}
-            </button>
+              {`${t.sports.placeBet} • ${formatMoney(parsedStakeMinor)}`}
+            </TweakButton>
           ) : (
             <div className="space-y-2">
               <p className="text-center text-[11px] text-slate-400">{t.sports.signInToBet}</p>
               <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
+                <TweakButton
+                  variant="electric"
                   onClick={() => void loginAsGuest()}
-                  className="cursor-pointer rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950 hover:bg-emerald-400"
+                  className="rounded-xl py-2.5 text-xs"
                 >
                   {t.common.instantPlayShort}
-                </button>
-                <button
-                  type="button"
+                </TweakButton>
+                <TweakButton
+                  variant="glass"
                   onClick={() => setAuthModalOpen(true)}
-                  className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 py-2.5 text-xs font-bold text-white hover:bg-slate-800"
+                  className="rounded-xl py-2.5 text-xs"
                 >
                   {t.common.signIn}
-                </button>
+                </TweakButton>
               </div>
             </div>
           )}
@@ -759,14 +760,16 @@ export function SportsbookClient() {
               </div>
             </div>
             {user && (
-              <button
-                type="button"
-                disabled={syncing}
+              <TweakButton
+                variant="glass"
+                status={syncing ? "loading" : "idle"}
+                loadingLabel={t.sports.syncing}
                 onClick={() => void handleManualSync()}
-                className="cursor-pointer rounded-2xl border border-emerald-400/30 bg-emerald-500/15 px-3.5 py-2.5 text-xs font-black text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-50"
+                className="rounded-2xl border-emerald-400/35 bg-emerald-500/15 px-3.5 py-2.5 text-xs font-black text-emerald-200 hover:bg-emerald-500/25"
               >
-                🔄 {syncing ? t.sports.syncing : t.sports.refreshBtn}
-              </button>
+                <span className="tk-sync-icon">🔄</span>
+                <span>{t.sports.refreshBtn}</span>
+              </TweakButton>
             )}
           </div>
         </div>
@@ -816,70 +819,59 @@ export function SportsbookClient() {
         <div className="min-w-0 space-y-4">
           {/* Status Tabs + Search */}
           <div className="flex flex-col gap-3 rounded-2xl border border-white/[0.07] bg-[#0c1324] p-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  { id: "upcoming", label: t.sports.upcomingTab, badge: counts.upcoming },
-                  { id: "live", label: t.sports.liveTab, badge: counts.live, isLive: true },
-                  { id: "finished", label: t.sports.resultsTab, badge: counts.finished },
-                  {
-                    id: "ai",
-                    label: locale === "ka" ? "✨ AI პროგნოზები" : "✨ AI Predictor",
-                    badge:
-                      aiSummaryCounts.active > 0
-                        ? aiSummaryCounts.active
-                        : aiSummaryCounts.completed,
-                    isAi: true,
-                  },
-                  {
-                    id: "tv",
-                    label: locale === "ka" ? "📺 ლაივ TV" : "📺 Live TV",
-                    badge: 0,
-                  },
-                  { id: "bets", label: t.sports.myBetsTab, badge: betStats.pendingCount },
-                  {
-                    id: "all-bets",
-                    label: locale === "ka" ? "🎟️ ყველა ბილეთი" : "🎟️ All Bets",
-                    badge: 0,
-                  },
-                  {
-                    id: "leaderboard",
-                    label: locale === "ka" ? "🏆 რეიტინგი" : "🏆 Leaderboard",
-                    badge: 0,
-                  },
-                ] as const
-              ).map((item) => {
-                const active = tab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setTab(item.id)}
-                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-black transition ${
-                      active
-                        ? "bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20"
-                        : "bg-slate-900/90 text-slate-300 hover:bg-slate-800 hover:text-white"
-                    }`}
-                  >
-                    {"isLive" in item && item.isLive && item.badge > 0 && (
-                      <span
-                        className={`h-2 w-2 rounded-full ${active ? "bg-rose-700" : "animate-pulse bg-rose-500"}`}
-                      />
-                    )}
-                    <span>{item.label}</span>
-                    {item.badge > 0 && (
-                      <span
-                        className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-black ${
-                          active ? "bg-slate-950/20 text-slate-950" : "bg-white/10 text-slate-200"
-                        }`}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+            <GlassSegmentedTabs
+              value={tab}
+              onChange={setTab}
+              options={[
+                {
+                  id: "upcoming",
+                  label: t.sports.upcomingTab,
+                  badge: counts.upcoming,
+                  accent: "emerald",
+                },
+                {
+                  id: "live",
+                  label: t.sports.liveTab,
+                  badge: counts.live,
+                  badgePulse: counts.live > 0,
+                  accent: "rose",
+                },
+                {
+                  id: "finished",
+                  label: t.sports.resultsTab,
+                  badge: counts.finished,
+                  accent: "cyan",
+                },
+                {
+                  id: "ai",
+                  label: locale === "ka" ? "✨ AI პროგნოზები" : "✨ AI Predictor",
+                  badge:
+                    aiSummaryCounts.active > 0 ? aiSummaryCounts.active : aiSummaryCounts.completed,
+                  accent: "violet",
+                },
+                {
+                  id: "tv",
+                  label: locale === "ka" ? "📺 ლაივ TV" : "📺 Live TV",
+                  accent: "cyan",
+                },
+                {
+                  id: "bets",
+                  label: t.sports.myBetsTab,
+                  badge: betStats.pendingCount,
+                  accent: "emerald",
+                },
+                {
+                  id: "all-bets",
+                  label: locale === "ka" ? "🎟️ ყველა ბილეთი" : "🎟️ All Bets",
+                  accent: "cyan",
+                },
+                {
+                  id: "leaderboard",
+                  label: locale === "ka" ? "🏆 რეიტინგი" : "🏆 Leaderboard",
+                  accent: "emerald",
+                },
+              ]}
+            />
 
             {isFixtureTab ? (
               <input
@@ -1395,7 +1387,7 @@ export function SportsbookClient() {
                                             e.stopPropagation();
                                             setSelectedAiPrediction(aiPred);
                                           }}
-                                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-violet-400/45 bg-violet-500/20 px-1.5 py-0.5 text-[9px] font-black text-violet-200 transition hover:bg-violet-500/35"
+                                          className="tk-spark-btn inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[9px] font-black text-violet-100"
                                         >
                                           <span>
                                             ✨ AI:{" "}
@@ -1437,7 +1429,7 @@ export function SportsbookClient() {
                                           e.stopPropagation();
                                           void handleQuickPredictPl(ev.id, false);
                                         }}
-                                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-violet-400/35 bg-violet-500/10 px-1.5 py-0.5 text-[9px] font-bold text-violet-200 transition hover:bg-violet-500/25 disabled:opacity-50"
+                                        className="tk-spark-btn inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[9px] font-bold text-violet-100 disabled:opacity-50"
                                       >
                                         <span>
                                           {aiQueueingEventId === ev.id
@@ -1511,8 +1503,9 @@ export function SportsbookClient() {
                                       key={btn.sel}
                                       type="button"
                                       disabled={!ev.canBet}
+                                      data-selected={picked ? "true" : undefined}
                                       onClick={() => togglePick(ev, "h2h", btn.sel, btn.price)}
-                                      className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border py-2 transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                                      className={`tk-bracket-btn flex cursor-pointer flex-col items-center justify-center rounded-xl border py-2 disabled:cursor-not-allowed disabled:opacity-45 ${
                                         picked
                                           ? "border-emerald-300 bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/30"
                                           : "border-white/[0.08] bg-slate-900/90 text-white hover:border-emerald-400/50 hover:bg-slate-800"

@@ -5,6 +5,7 @@ import { useI18n } from "@/lib/i18n";
 import { type FormEvent, useState } from "react";
 import { NeonVaultMark } from "./BrandLogo";
 import { useCasino } from "./CasinoProvider";
+import { GlassSegmentedTabs, TweakButton } from "./TweakUi";
 
 export function AuthModal() {
   const { authModalOpen, setAuthModalOpen, setSession, loginAsGuest } = useCasino();
@@ -52,7 +53,7 @@ export function AuthModal() {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] backdrop-blur-sm">
-      <div className="w-full max-w-md rounded-2xl border border-slate-700/80 bg-[#0f172a] p-6 shadow-2xl">
+      <div className="animate-tk-menu w-full max-w-md rounded-2xl border border-white/15 bg-[#0d1527]/95 p-6 shadow-2xl shadow-black/75 backdrop-blur-xl">
         <div className="mb-5 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <NeonVaultMark className="h-10 w-10 shrink-0 drop-shadow-[0_0_12px_rgba(16,185,129,0.4)]" />
@@ -64,47 +65,34 @@ export function AuthModal() {
           <button
             type="button"
             onClick={() => setAuthModalOpen(false)}
-            className="cursor-pointer rounded-lg px-2.5 py-1 text-sm text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="tk-glass-press cursor-pointer rounded-lg border border-white/10 px-2.5 py-1 text-sm text-slate-400 hover:text-white"
           >
             ✕
           </button>
         </div>
 
-        <button
-          type="button"
-          disabled={busy}
+        <TweakButton
+          variant="electric"
+          status={busy ? "loading" : "idle"}
+          loadingLabel={t.auth.pleaseWait}
           onClick={() => void handleGuest()}
-          className="mb-5 w-full cursor-pointer rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 py-3 text-sm font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:brightness-110 disabled:opacity-50"
+          className="mb-5 w-full rounded-xl py-3 text-sm uppercase tracking-wider"
         >
           {t.auth.guestCta}
-        </button>
+        </TweakButton>
 
-        <div className="mb-4 flex rounded-xl bg-slate-900 p-1">
-          <button
-            type="button"
-            onClick={() => {
-              setMode("login");
-              setError(null);
-            }}
-            className={`flex-1 cursor-pointer rounded-lg py-1.5 text-xs font-bold transition ${
-              mode === "login" ? "bg-slate-700 text-white" : "text-slate-400 hover:text-white"
-            }`}
-          >
-            {t.auth.signInTab}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode("register");
-              setError(null);
-            }}
-            className={`flex-1 cursor-pointer rounded-lg py-1.5 text-xs font-bold transition ${
-              mode === "register" ? "bg-slate-700 text-white" : "text-slate-400 hover:text-white"
-            }`}
-          >
-            {t.auth.registerTab}
-          </button>
-        </div>
+        <GlassSegmentedTabs
+          value={mode}
+          onChange={(next) => {
+            setMode(next);
+            setError(null);
+          }}
+          className="mb-4 flex w-full [&>button]:flex-1 [&>button]:justify-center"
+          options={[
+            { id: "login", label: t.auth.signInTab, accent: "emerald" },
+            { id: "register", label: t.auth.registerTab, accent: "cyan" },
+          ]}
+        />
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
           {mode === "login" ? (
@@ -181,17 +169,15 @@ export function AuthModal() {
             </div>
           )}
 
-          <button
+          <TweakButton
             type="submit"
-            disabled={busy}
-            className="w-full cursor-pointer rounded-xl bg-slate-100 py-2.5 text-sm font-black text-slate-950 transition hover:bg-white disabled:opacity-50"
+            variant="spark"
+            status={busy ? "loading" : "idle"}
+            loadingLabel={t.auth.pleaseWait}
+            className="w-full rounded-xl py-2.5 text-sm"
           >
-            {busy
-              ? t.auth.pleaseWait
-              : mode === "login"
-                ? t.auth.signInTab
-                : t.auth.createAccountBonus}
-          </button>
+            {mode === "login" ? t.auth.signInTab : t.auth.createAccountBonus}
+          </TweakButton>
         </form>
       </div>
     </div>

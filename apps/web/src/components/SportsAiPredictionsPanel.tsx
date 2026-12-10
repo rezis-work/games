@@ -17,6 +17,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useCasino } from "./CasinoProvider";
 import { SportsAiLearningPanel } from "./SportsAiLearningPanel";
 import { SportsAiPredictionModal } from "./SportsAiPredictionModal";
+import { CipherText, GlassSegmentedTabs, SpotlightCard, TweakButton } from "./TweakUi";
 
 const STAGE_LABEL_EN: Record<PredictionStage, string> = {
   queued: "Queued in background",
@@ -327,16 +328,16 @@ export function SportsAiPredictionsPanel({
   return (
     <div className="space-y-5">
       {/* Intelligence Command Hero */}
-      <div className="relative overflow-hidden rounded-3xl border border-violet-400/30 bg-gradient-to-br from-[#0e1026] via-[#091224] to-[#071a1c] p-5 shadow-xl">
+      <SpotlightCard className="relative overflow-hidden rounded-3xl border border-violet-400/30 bg-gradient-to-br from-[#0e1026] via-[#091224] to-[#071a1c] p-5 shadow-xl">
         <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-violet-500/15 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-20 left-10 h-56 w-56 rounded-full bg-cyan-500/10 blur-3xl" />
 
-        <div className="relative flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+        <div className="relative z-10 flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/40 bg-violet-500/20 px-3 py-1 text-[11px] font-black uppercase tracking-wider text-violet-200">
-                <span>✨</span>
-                <span>{summary?.model ?? "gpt-6-luna"}</span>
+                <span className="tk-spark-icon">✨</span>
+                <CipherText text={summary?.model ?? "gpt-6-luna"} />
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/30 bg-cyan-500/15 px-3 py-1 text-[11px] font-bold text-cyan-200">
                 <span>
@@ -409,71 +410,69 @@ export function SportsAiPredictionsPanel({
               )}
             </p>
             {/* Competition Filter Pills */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              {(
-                [
-                  { id: "ALL", labelEn: "🌍 All (PL + UCL)", labelKa: "🌍 ყველა (PL + UCL)" },
-                  { id: "CL", labelEn: "🇪🇺 Champions League", labelKa: "🇪🇺 ჩემპიონთა ლიგა" },
-                  { id: "PL", labelEn: "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League", labelKa: "🏴󠁧󠁢󠁥󠁮󠁧󠁿 პრემიერ ლიგა" },
-                ] as const
-              ).map((lg) => (
-                <button
-                  key={lg.id}
-                  type="button"
-                  onClick={() => {
-                    setLeagueScope(lg.id);
-                    setPage(1);
-                    setNewsPage(1);
-                  }}
-                  className={`rounded-xl border px-3 py-1.5 text-xs font-black transition ${
-                    leagueScope === lg.id
-                      ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200 shadow"
-                      : "border-white/10 bg-slate-950/60 text-slate-300 hover:bg-slate-900 hover:text-white"
-                  }`}
-                >
-                  {isKa ? lg.labelKa : lg.labelEn}
-                </button>
-              ))}
+            <div className="pt-1">
+              <GlassSegmentedTabs
+                size="sm"
+                value={leagueScope}
+                onChange={(next) => {
+                  setLeagueScope(next);
+                  setPage(1);
+                  setNewsPage(1);
+                }}
+                options={[
+                  {
+                    id: "ALL",
+                    label: isKa ? "🌍 ყველა (PL + UCL)" : "🌍 All (PL + UCL)",
+                    accent: "emerald",
+                  },
+                  {
+                    id: "CL",
+                    label: isKa ? "🇪🇺 ჩემპიონთა ლიგა" : "🇪🇺 Champions League",
+                    accent: "violet",
+                  },
+                  {
+                    id: "PL",
+                    label: isKa ? "🏴󠁧󠁢󠁥󠁮󠁧󠁿 პრემიერ ლიგა" : "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League",
+                    accent: "cyan",
+                  },
+                ]}
+              />
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              disabled={batchLoading}
+            <TweakButton
+              variant="spark"
+              status={batchLoading ? "loading" : "idle"}
+              loadingLabel={isKa ? "ემატება რიგში…" : "Queueing Jobs…"}
               onClick={handleGenerateAll}
-              className="rounded-2xl bg-gradient-to-r from-violet-500 via-cyan-500 to-emerald-500 px-4 py-2.5 text-xs font-black text-slate-950 shadow-lg shadow-violet-500/25 transition hover:brightness-110 disabled:opacity-50 sm:text-sm"
+              className="rounded-2xl px-4 py-2.5 text-xs sm:text-sm"
             >
-              {batchLoading
-                ? isKa
-                  ? "ემატება რიგში…"
-                  : "Queueing Jobs…"
-                : leagueScope === "CL"
+              <span className="tk-spark-icon">✨</span>
+              <span>
+                {leagueScope === "CL"
                   ? isKa
-                    ? "✨ ჩემპიონთა ლიგის ანალიზი"
-                    : "✨ Analyze Champions League"
+                    ? "ჩემპიონთა ლიგის ანალიზი"
+                    : "Analyze Champions League"
                   : leagueScope === "PL"
                     ? isKa
-                      ? "✨ პრემიერ ლიგის ანალიზი"
-                      : "✨ Analyze Premier League"
+                      ? "პრემიერ ლიგის ანალიზი"
+                      : "Analyze Premier League"
                     : isKa
-                      ? "✨ ყველა მატჩის AI ანალიზი"
-                      : "✨ Analyze PL & Champions League"}
-            </button>
-            <button
-              type="button"
-              disabled={syncingNews}
+                      ? "ყველა მატჩის AI ანალიზი"
+                      : "Analyze PL & Champions League"}
+              </span>
+            </TweakButton>
+            <TweakButton
+              variant="glass"
+              status={syncingNews ? "loading" : "idle"}
+              loadingLabel={isKa ? "მიმდინარეობს სინქრონიზაცია…" : "Syncing & Indexing…"}
               onClick={handleSyncNews}
-              className="rounded-2xl border border-cyan-400/35 bg-cyan-500/10 px-4 py-2.5 text-xs font-bold text-cyan-200 transition hover:bg-cyan-500/20 disabled:opacity-50"
+              className="rounded-2xl border-cyan-400/35 bg-cyan-500/10 px-4 py-2.5 text-xs font-bold text-cyan-200 hover:bg-cyan-500/20"
             >
-              {syncingNews
-                ? isKa
-                  ? "მიმდინარეობს სინქრონიზაცია…"
-                  : "Syncing & Indexing…"
-                : isKa
-                  ? "📰 სიახლეების და Qdrant-ის განახლება"
-                  : "📰 Sync News & Qdrant"}
-            </button>
+              <span className="tk-sync-icon">📰</span>
+              <span>{isKa ? "სიახლეების და Qdrant-ის განახლება" : "Sync News & Qdrant"}</span>
+            </TweakButton>
           </div>
         </div>
 
@@ -530,7 +529,7 @@ export function SportsAiPredictionsPanel({
             </p>
           </div>
         </div>
-      </div>
+      </SpotlightCard>
 
       {/* Notices & Errors */}
       {bannerMsg && (
@@ -593,42 +592,31 @@ export function SportsAiPredictionsPanel({
 
       {/* Sub-navigation: Predictions Table vs Self-Learning Audit vs News Radar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap rounded-2xl border border-white/10 bg-slate-900/80 p-1">
-          <button
-            type="button"
-            onClick={() => setSubTab("predictions")}
-            className={`rounded-xl px-3.5 py-2 text-xs font-black transition ${
-              subTab === "predictions"
-                ? "bg-gradient-to-r from-violet-500/30 to-cyan-500/30 text-white shadow"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            📊 {isKa ? "პროგნოზების ცხრილი" : "Predictions Table"} ({summary?.totalPredictions ?? 0}
-            )
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab("learning")}
-            className={`rounded-xl px-3.5 py-2 text-xs font-black transition ${
-              subTab === "learning"
-                ? "bg-gradient-to-r from-emerald-500/30 to-violet-500/30 text-white shadow"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            🧠 {isKa ? "თვითსწავლება და აუდიტი" : "Self-Learning & Audit"}
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab("news")}
-            className={`rounded-xl px-3.5 py-2 text-xs font-black transition ${
-              subTab === "news"
-                ? "bg-gradient-to-r from-cyan-500/30 to-emerald-500/30 text-white shadow"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            📰 {isKa ? "სიახლეები და ტრავმები" : "News & Injury Radar"}
-          </button>
-        </div>
+        <GlassSegmentedTabs
+          value={subTab}
+          onChange={setSubTab}
+          options={[
+            {
+              id: "predictions",
+              icon: "📊",
+              label: isKa ? "პროგნოზების ცხრილი" : "Predictions Table",
+              badge: summary?.totalPredictions ?? 0,
+              accent: "violet",
+            },
+            {
+              id: "learning",
+              icon: "🧠",
+              label: isKa ? "თვითსწავლება და აუდიტი" : "Self-Learning & Audit",
+              accent: "emerald",
+            },
+            {
+              id: "news",
+              icon: "📰",
+              label: isKa ? "სიახლეები და ტრავმები" : "News & Injury Radar",
+              accent: "cyan",
+            },
+          ]}
+        />
 
         {subTab === "predictions" ? (
           <div className="flex flex-wrap items-center gap-2">
@@ -1230,20 +1218,16 @@ export function SportsAiPredictionsPanel({
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={busy}
+                      <TweakButton
+                        variant="spark"
+                        status={busy ? "loading" : "idle"}
+                        loadingLabel={isKa ? "ემატება რიგში…" : "Queueing Job…"}
                         onClick={() => handleGenerateOne(fx.id, false)}
-                        className="w-full rounded-xl border border-violet-400/40 bg-violet-500/15 py-2 text-xs font-black text-violet-100 transition hover:bg-violet-500/25 disabled:opacity-50"
+                        className="w-full rounded-xl py-2 text-xs"
                       >
-                        {busy
-                          ? isKa
-                            ? "ემატება რიგში…"
-                            : "Queueing Job…"
-                          : isKa
-                            ? "✨ პროგნოზი GPT-6 Luna-თი"
-                            : "✨ Predict with GPT-6 Luna"}
-                      </button>
+                        <span className="tk-spark-icon">✨</span>
+                        <span>{isKa ? "პროგნოზი GPT-6 Luna-თი" : "Predict with GPT-6 Luna"}</span>
+                      </TweakButton>
                     </div>
                   );
                 })}

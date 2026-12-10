@@ -3,10 +3,10 @@
 import { type CreatePlayLinkResponse, type PlayLinkGame, playLinksApi } from "@/lib/apiTransport";
 import { useI18n } from "@/lib/i18n";
 import { formatMoney } from "@casino/game-sdk";
-import Link from "next/link";
 import { useState } from "react";
 import { useCasino } from "./CasinoProvider";
 import { GameIcon } from "./GameIcon";
+import { CopySlipButton, SpotlightCard, TweakButton, TweakLink } from "./TweakUi";
 
 const ALL_LINK_GAMES: readonly PlayLinkGame[] = [
   "checkers",
@@ -147,7 +147,7 @@ export function QuickPlayLinkCard({
   };
 
   return (
-    <div
+    <SpotlightCard
       id="play-link-hub"
       className={`relative overflow-hidden rounded-3xl border border-cyan-400/35 bg-gradient-to-br from-[#0b1f33] via-[#10172b] to-[#0a1f1c] shadow-2xl ${
         compact ? "p-4 sm:p-5" : "p-6 sm:p-7"
@@ -156,7 +156,7 @@ export function QuickPlayLinkCard({
       <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-cyan-400/15 blur-3xl animate-nv-aurora" />
       <div className="pointer-events-none absolute -bottom-20 left-1/4 h-48 w-48 rounded-full bg-emerald-500/10 blur-3xl" />
 
-      <div className="relative space-y-4">
+      <div className="relative z-10 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/40 bg-cyan-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-cyan-200">
@@ -171,14 +171,15 @@ export function QuickPlayLinkCard({
             <p className="max-w-2xl text-xs leading-relaxed text-slate-300">{t.playLink.hubDesc}</p>
           </div>
           {!created && fixedGame && (
-            <button
-              type="button"
-              disabled={creating}
+            <TweakButton
+              variant="electric"
+              status={creating ? "loading" : "idle"}
+              loadingLabel={t.playLink.generatingBtn}
               onClick={() => void handleGenerate(fixedGame)}
-              className="shrink-0 cursor-pointer rounded-xl bg-gradient-to-r from-cyan-400 via-emerald-400 to-teal-300 px-4 py-2.5 text-xs font-black text-slate-950 shadow-lg shadow-cyan-500/25 transition hover:brightness-110 disabled:opacity-60"
+              className="shrink-0 rounded-xl px-4 py-2.5 text-xs"
             >
-              {creating ? t.playLink.generatingBtn : t.playLink.generateBtn}
-            </button>
+              {t.playLink.generateBtn}
+            </TweakButton>
           )}
         </div>
 
@@ -195,14 +196,15 @@ export function QuickPlayLinkCard({
                   <button
                     key={g}
                     type="button"
+                    data-selected={isSel ? "true" : undefined}
                     onClick={() => {
                       setSelectedGame(g);
                       if (created && created.game !== g) setCreated(null);
                     }}
-                    className={`flex cursor-pointer items-center gap-2 rounded-2xl border px-3 py-2.5 text-left transition ${
+                    className={`tk-bracket-btn tk-glass-press flex cursor-pointer items-center gap-2 rounded-2xl border px-3 py-2.5 text-left ${
                       isSel
-                        ? "border-cyan-400 bg-cyan-500/20 text-white shadow-lg shadow-cyan-500/15"
-                        : "border-slate-800 bg-slate-950/65 text-slate-300 hover:border-slate-700 hover:bg-slate-900"
+                        ? "border-cyan-400/80 bg-cyan-500/20 text-white shadow-lg shadow-cyan-500/20"
+                        : "border-slate-800 bg-slate-950/65 text-slate-300 hover:border-cyan-400/40 hover:bg-slate-900"
                     }`}
                   >
                     <GameIcon slug={g} className="h-7 w-7 shrink-0" />
@@ -229,14 +231,15 @@ export function QuickPlayLinkCard({
                 <span className="font-mono font-bold text-emerald-400">{formatMoney(wager)}</span> •
                 0% Rake
               </div>
-              <button
-                type="button"
-                disabled={creating}
+              <TweakButton
+                variant="electric"
+                status={creating ? "loading" : "idle"}
+                loadingLabel={t.playLink.generatingBtn}
                 onClick={() => void handleGenerate()}
-                className="cursor-pointer rounded-xl bg-gradient-to-r from-cyan-400 via-emerald-400 to-teal-300 px-5 py-3 text-xs font-black text-slate-950 shadow-lg shadow-cyan-500/25 transition hover:scale-[1.02] hover:brightness-110 disabled:opacity-60"
+                className="rounded-xl px-5 py-3 text-xs"
               >
-                {creating ? t.playLink.generatingBtn : t.playLink.generateBtn}
-              </button>
+                {t.playLink.generateBtn}
+              </TweakButton>
             </div>
           )
         ) : (
@@ -266,32 +269,33 @@ export function QuickPlayLinkCard({
                 className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 font-mono text-xs font-bold text-cyan-200 focus:border-cyan-400 focus:outline-none"
               />
               <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
+                <CopySlipButton
+                  copied={copied}
+                  label={t.playLink.copyLink}
+                  copiedLabel={t.playLink.copied}
                   onClick={() => void handleCopy()}
-                  className="cursor-pointer rounded-xl bg-emerald-400 px-4 py-2.5 text-xs font-black text-slate-950 shadow-md transition hover:bg-emerald-300"
-                >
-                  {copied ? t.playLink.copied : t.playLink.copyLink}
-                </button>
-                <button
-                  type="button"
+                />
+                <TweakButton
+                  variant="glass"
                   onClick={() => void handleNativeShare()}
-                  className="cursor-pointer rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3.5 py-2.5 text-xs font-black text-cyan-200 transition hover:bg-cyan-500/25"
+                  className="rounded-xl border-cyan-400/40 bg-cyan-500/15 px-3.5 py-2.5 text-xs font-black text-cyan-200 hover:bg-cyan-500/25"
                 >
                   {t.playLink.shareNative}
-                </button>
-                <Link
+                </TweakButton>
+                <TweakLink
                   href={created.roomPath}
-                  className="inline-flex items-center rounded-xl border border-amber-400/45 bg-amber-500/15 px-4 py-2.5 text-xs font-black text-amber-200 transition hover:bg-amber-500/25"
+                  variant="glass"
+                  arrowBloom
+                  className="rounded-xl border-amber-400/45 bg-amber-500/15 px-4 py-2.5 text-xs font-black text-amber-200 hover:bg-amber-500/25"
                 >
                   {t.playLink.openRoom}
-                </Link>
+                </TweakLink>
               </div>
             </div>
           </div>
         )}
       </div>
-    </div>
+    </SpotlightCard>
   );
 }
 
@@ -328,13 +332,13 @@ export function WaitingShareLinkBar({
           onFocus={(e) => e.currentTarget.select()}
           className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-[11px] font-bold text-cyan-200"
         />
-        <button
-          type="button"
+        <CopySlipButton
+          copied={copied}
+          label={t.playLink.copyLink}
+          copiedLabel={t.playLink.copied}
           onClick={() => void handleCopy()}
-          className="shrink-0 cursor-pointer rounded-xl bg-cyan-400 px-4 py-2 text-xs font-black text-slate-950 hover:bg-cyan-300"
-        >
-          {copied ? t.playLink.copied : t.playLink.copyLink}
-        </button>
+          className="shrink-0 py-2"
+        />
       </div>
     </div>
   );

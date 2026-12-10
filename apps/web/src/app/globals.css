@@ -234,3 +234,492 @@ body {
 .animate-wb-bounce {
   animation: wb-win-bounce 0.55s ease-in-out both;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   NEON VAULT × TWEAKIT MOTION & MICRO-INTERACTION DESIGN SYSTEM
+   Inspired by tweakit.ai/en/?category=buttons:
+   Glass Press (#10), Electric Arc (#23), Rim Light (#38), Bracket Lock-on (#42),
+   Spark Generate (#50), Copy Slip (#53), Agentic Glass (#58), Labelroll (#64),
+   Arrowbloom (#65), Cipherbutton (#67), Magnetic Action (#70)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+@property --nv-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes tk-rotate-angle {
+  to {
+    --nv-angle: 360deg;
+  }
+}
+
+@keyframes tk-sheen-sweep {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+  }
+  100% {
+    transform: translateX(260%) skewX(-22deg);
+  }
+}
+
+@keyframes tk-electric-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.35), 0 6px 22px -4px rgba(16, 185, 129, 0.38), 0 0
+      28px -8px rgba(34, 211, 238, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 1px rgba(103, 232, 249, 0.7), 0 8px 30px -2px rgba(16, 185, 129, 0.55), 0 0
+      40px -4px rgba(139, 92, 246, 0.5);
+  }
+}
+
+@keyframes tk-ripple-expand {
+  0% {
+    transform: translate(-50%, -50%) scale(0);
+    opacity: 0.6;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(3.4);
+    opacity: 0;
+  }
+}
+
+@keyframes tk-check-pop {
+  0% {
+    transform: scale(0.4) rotate(-18deg);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.16) rotate(4deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes tk-menu-spring {
+  0% {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.95);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(1px) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes tk-spark-twinkle {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 0.9;
+  }
+  50% {
+    transform: scale(1.24) rotate(14deg);
+    opacity: 1;
+  }
+}
+
+/* Global tactile spring press for all interactive buttons */
+button:not(:disabled) {
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+button:not(:disabled):active {
+  transform: scale(0.965);
+}
+
+/* #10 Glass Press + #38 Rim Light + #61 Glass Button */
+.tk-glass-press {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 0 rgba(255, 255, 255, 0.04),
+    0 6px 20px -6px rgba(0, 0, 0, 0.55);
+  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 240ms ease, border-color
+    220ms ease, background-color 220ms ease;
+}
+
+.tk-glass-press::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: 0;
+  background: radial-gradient(
+    120px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(255, 255, 255, 0.18),
+    rgba(56, 189, 248, 0.06) 45%,
+    transparent 75%
+  );
+  transition: opacity 220ms ease;
+  pointer-events: none;
+}
+
+.tk-glass-press:hover:not(:disabled) {
+  transform: translateY(-1px) scale(1.022);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 0 rgba(56, 189, 248, 0.12),
+    0 10px 28px -6px rgba(0, 0, 0, 0.65),
+    0 0 18px -6px rgba(56, 189, 248, 0.28);
+}
+
+.tk-glass-press:hover:not(:disabled)::before {
+  opacity: 1;
+}
+
+.tk-glass-press:active:not(:disabled) {
+  transform: scale(0.955) !important;
+  transition-duration: 90ms;
+}
+
+/* #50 Spark Generate + #58 Agentic Liquid Glass (rotating luminous conic border) */
+.tk-spark-btn {
+  --nv-angle: 0deg;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1.5px solid transparent;
+  background: linear-gradient(135deg, rgba(14, 18, 42, 0.96), rgba(9, 20, 38, 0.94)) padding-box,
+    conic-gradient(from var(--nv-angle), #22d3ee, #8b5cf6, #f472b6, #34d399, #22d3ee) border-box;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 8px 26px -6px rgba(139, 92, 246, 0.45), 0 0
+    22px -8px rgba(34, 211, 238, 0.4);
+  animation: tk-rotate-angle 4.2s linear infinite;
+  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 240ms ease, filter 200ms
+    ease;
+}
+
+.tk-spark-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.22) 50%,
+    transparent 80%
+  );
+  transform: translateX(-140%) skewX(-22deg);
+}
+
+.tk-spark-btn:hover:not(:disabled) {
+  transform: translateY(-1.5px) scale(1.028);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 12px 34px -4px rgba(139, 92, 246, 0.65), 0
+    0 34px -6px rgba(34, 211, 238, 0.6);
+}
+
+.tk-spark-btn:hover:not(:disabled)::after {
+  animation: tk-sheen-sweep 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tk-spark-btn[data-loading="true"] {
+  animation-duration: 1.35s;
+}
+
+.tk-spark-btn:active:not(:disabled) {
+  transform: scale(0.955) !important;
+}
+
+.tk-spark-icon {
+  display: inline-block;
+  animation: tk-spark-twinkle 2.8s ease-in-out infinite;
+}
+
+/* #23 Electric Arc + #59 Sweep Beam (Primary High-Voltage CTAs) */
+.tk-electric-btn {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 8px 24px -4px rgba(16, 185, 129, 0.42);
+  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 240ms ease, filter 200ms
+    ease;
+}
+
+.tk-electric-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    110px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(255, 255, 255, 0.45),
+    rgba(165, 243, 252, 0.2) 40%,
+    transparent 72%
+  );
+  transition: opacity 200ms ease;
+}
+
+.tk-electric-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    112deg,
+    transparent 18%,
+    rgba(255, 255, 255, 0.45) 50%,
+    transparent 82%
+  );
+  transform: translateX(-140%) skewX(-22deg);
+}
+
+.tk-electric-btn:hover:not(:disabled) {
+  transform: translateY(-1.5px) scale(1.028);
+  filter: brightness(1.06);
+  animation: tk-electric-pulse 2.2s ease-in-out infinite;
+}
+
+.tk-electric-btn:hover:not(:disabled)::before {
+  opacity: 1;
+}
+
+.tk-electric-btn:hover:not(:disabled)::after {
+  animation: tk-sheen-sweep 0.78s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tk-electric-btn:active:not(:disabled) {
+  transform: scale(0.955) !important;
+  filter: brightness(1.18);
+  transition-duration: 75ms;
+}
+
+/* Luminous diagonal sweep for gradient CTAs */
+.tk-sweep-btn {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1), filter 200ms ease, box-shadow 220ms
+    ease;
+}
+
+.tk-sweep-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.38) 50%,
+    transparent 80%
+  );
+  transform: translateX(-140%) skewX(-22deg);
+}
+
+.tk-sweep-btn:hover:not(:disabled) {
+  transform: translateY(-1px) scale(1.024);
+  filter: brightness(1.08);
+}
+
+.tk-sweep-btn:hover:not(:disabled)::after {
+  animation: tk-sheen-sweep 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tk-sweep-btn:active:not(:disabled) {
+  transform: scale(0.96) !important;
+}
+
+/* #42 Bracket Lock-on (Tactical Sportsbook Odds & Picks) */
+.tk-bracket-btn {
+  position: relative;
+  overflow: visible;
+  transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 180ms ease,
+    background-color 180ms ease, box-shadow 200ms ease;
+}
+
+.tk-bracket-btn::before,
+.tk-bracket-btn::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  width: 8px;
+  height: 8px;
+  opacity: 0;
+  transition: opacity 180ms ease, transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.tk-bracket-btn::before {
+  top: -2px;
+  left: -2px;
+  border-top: 2px solid #34d399;
+  border-left: 2px solid #34d399;
+  border-top-left-radius: 5px;
+  transform: translate(-3px, -3px);
+}
+
+.tk-bracket-btn::after {
+  bottom: -2px;
+  right: -2px;
+  border-bottom: 2px solid #22d3ee;
+  border-right: 2px solid #22d3ee;
+  border-bottom-right-radius: 5px;
+  transform: translate(3px, 3px);
+}
+
+.tk-bracket-btn:hover:not(:disabled),
+.tk-bracket-btn[data-selected="true"] {
+  transform: translateY(-1px) scale(1.025);
+}
+
+.tk-bracket-btn:hover:not(:disabled)::before,
+.tk-bracket-btn:hover:not(:disabled)::after,
+.tk-bracket-btn[data-selected="true"]::before,
+.tk-bracket-btn[data-selected="true"]::after {
+  opacity: 1;
+  transform: translate(0, 0);
+}
+
+.tk-bracket-btn:active:not(:disabled) {
+  transform: scale(0.95) !important;
+}
+
+/* #64 Labelroll (Dual-layer vertical rolling label on hover) */
+.tk-label-roll {
+  position: relative;
+  display: inline-flex;
+  overflow: hidden;
+  line-height: 1.2;
+}
+
+.tk-label-roll > span:first-child {
+  display: inline-block;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tk-label-roll > span:last-child {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform: translateY(115%);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.group:hover .tk-label-roll > span:first-child,
+button:hover .tk-label-roll > span:first-child,
+a:hover .tk-label-roll > span:first-child {
+  transform: translateY(-115%);
+}
+
+.group:hover .tk-label-roll > span:last-child,
+button:hover .tk-label-roll > span:last-child,
+a:hover .tk-label-roll > span:last-child {
+  transform: translateY(0%);
+}
+
+/* #2 Lens Dock magnification for Navbar items */
+.tk-dock-item {
+  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 180ms ease, color
+    180ms ease, box-shadow 220ms ease;
+}
+
+.tk-dock-item:hover {
+  transform: translateY(-1.5px) scale(1.045);
+}
+
+.tk-dock-item:active {
+  transform: scale(0.96);
+}
+
+/* Cursor-tracking Refractive Spotlight Card */
+.tk-card-spotlight {
+  position: relative;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), border-color 240ms ease, box-shadow
+    280ms ease;
+}
+
+.tk-card-spotlight::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    360px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(255, 255, 255, 0.085),
+    rgba(52, 211, 153, 0.04) 40%,
+    transparent 70%
+  );
+  transition: opacity 260ms ease;
+  z-index: 1;
+}
+
+.tk-card-spotlight:hover::before {
+  opacity: 1;
+}
+
+/* #22 Ripple Pond click burst */
+.tk-ripple-wave {
+  position: absolute;
+  width: 60px;
+  height: 60px;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.55) 0%,
+    rgba(56, 189, 248, 0.15) 60%,
+    transparent 100%
+  );
+  animation: tk-ripple-expand 580ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  z-index: 20;
+}
+
+/* Spring animations for popovers & morphing checkmarks */
+.animate-tk-menu {
+  animation: tk-menu-spring 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-tk-check {
+  animation: tk-check-pop 340ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+/* #33 Sync Spin helper */
+.tk-sync-icon {
+  display: inline-block;
+  transition: transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+button:hover:not(:disabled) .tk-sync-icon {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tk-spark-btn,
+  .tk-electric-btn,
+  .tk-spark-icon,
+  .tk-ripple-wave,
+  .animate-tk-menu,
+  .animate-tk-check {
+    animation: none !important;
+  }
+  .tk-glass-press:hover,
+  .tk-spark-btn:hover,
+  .tk-electric-btn:hover,
+  .tk-sweep-btn:hover,
+  .tk-dock-item:hover,
+  .tk-bracket-btn:hover,
+  button:not(:disabled):active {
+    transform: none !important;
+  }
+}

@@ -10,6 +10,7 @@ import { useI18n } from "@/lib/i18n";
 import { formatMoney } from "@casino/game-sdk";
 import { useCallback, useEffect, useState } from "react";
 import { useCasino } from "./CasinoProvider";
+import { GlassSegmentedTabs, SpotlightCard, TweakButton } from "./TweakUi";
 
 const MISTAKE_LABELS: Record<MistakeCategory, { en: string; ka: string; emoji: string }> = {
   none: { en: "Clean Hit (No Mistake)", ka: "ზუსტი პროგნოზი", emoji: "✅" },
@@ -213,9 +214,9 @@ export function SportsAiLearningPanel({ leagueScope }: SportsAiLearningPanelProp
   return (
     <div className="space-y-5">
       {/* Top Self-Learning Command Banner */}
-      <div className="relative overflow-hidden rounded-3xl border border-emerald-400/30 bg-gradient-to-br from-[#071c19] via-[#0a1326] to-[#150e28] p-5 shadow-xl">
+      <SpotlightCard className="relative overflow-hidden rounded-3xl border border-emerald-400/30 bg-gradient-to-br from-[#071c19] via-[#0a1326] to-[#150e28] p-5 shadow-xl">
         <div className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-emerald-500/15 blur-3xl" />
-        <div className="relative flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+        <div className="relative z-10 flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/20 px-3 py-1 text-[11px] font-black text-emerald-200">
@@ -263,20 +264,16 @@ export function SportsAiLearningPanel({ leagueScope }: SportsAiLearningPanelProp
           </div>
 
           <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">
-            <button
-              type="button"
-              disabled={runningAudit || cron?.running}
+            <TweakButton
+              variant="spark"
+              status={runningAudit || cron?.running ? "loading" : "idle"}
+              loadingLabel={isKa ? "მიმდინარეობს აუდიტი…" : "Auditing Matches…"}
               onClick={handleRunAudit}
-              className="rounded-2xl bg-gradient-to-r from-emerald-400 via-cyan-400 to-violet-400 px-4 py-2.5 text-xs font-black text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:brightness-110 disabled:opacity-50"
+              className="rounded-2xl px-4 py-2.5 text-xs"
             >
-              {runningAudit || cron?.running
-                ? isKa
-                  ? "მიმდინარეობს აუდიტი…"
-                  : "Auditing Matches…"
-                : isKa
-                  ? "🧠 შეამოწმე და ისწავლე ახლა"
-                  : "🧠 Run Self-Review Now"}
-            </button>
+              <span className="tk-spark-icon">🧠</span>
+              <span>{isKa ? "შეამოწმე და ისწავლე ახლა" : "Run Self-Review Now"}</span>
+            </TweakButton>
             {cron?.lastRunAt && (
               <span className="text-[10px] text-slate-400">
                 {isKa ? "ბოლო აუდიტი: " : "Last audit: "}
@@ -381,7 +378,7 @@ export function SportsAiLearningPanel({ leagueScope }: SportsAiLearningPanelProp
             </div>
           </div>
         </div>
-      </div>
+      </SpotlightCard>
 
       {banner && (
         <div className="rounded-2xl border border-emerald-400/35 bg-emerald-500/15 px-4 py-2.5 text-xs font-semibold text-emerald-200">
@@ -580,31 +577,19 @@ export function SportsAiLearningPanel({ leagueScope }: SportsAiLearningPanelProp
               ? `დასრულებული მატჩების AI აუდიტი (${data?.pagination.totalItems ?? 0})`
               : `Match-by-Match Post-Mortem Audit Log (${data?.pagination.totalItems ?? 0})`}
           </h4>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { id: "all", en: "All", ka: "ყველა" },
-                { id: "won", en: "✅ Green Only", ka: "✅ მწვანე" },
-                { id: "lost", en: "❌ Red Only", ka: "❌ წითელი" },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => {
-                  setResultFilter(opt.id);
-                  setPage(1);
-                }}
-                className={`rounded-xl border px-3 py-1.5 text-[11px] font-bold transition ${
-                  resultFilter === opt.id
-                    ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
-                    : "border-white/10 bg-slate-900/70 text-slate-400 hover:text-white"
-                }`}
-              >
-                {isKa ? opt.ka : opt.en}
-              </button>
-            ))}
-          </div>
+          <GlassSegmentedTabs
+            size="sm"
+            value={resultFilter}
+            onChange={(next) => {
+              setResultFilter(next);
+              setPage(1);
+            }}
+            options={[
+              { id: "all", label: isKa ? "ყველა" : "All", accent: "cyan" },
+              { id: "won", label: isKa ? "✅ მწვანე" : "✅ Green Only", accent: "emerald" },
+              { id: "lost", label: isKa ? "❌ წითელი" : "❌ Red Only", accent: "rose" },
+            ]}
+          />
         </div>
 
         {postmortems.length === 0 ? (

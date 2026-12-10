@@ -265,7 +265,7 @@ export function GameNavigatorBar({ mode, currentSlug, categoryLabel }: GameNavig
         <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
           <Link
             href="/"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5 text-[11px] font-bold text-slate-200 transition hover:border-emerald-400/50 hover:bg-slate-800 hover:text-white"
+            className="tk-glass-press inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5 text-[11px] font-bold text-slate-200 hover:border-emerald-400/50 hover:text-white"
           >
             <span>←</span>
             <span>{t.gameStage.lobbyLink}</span>
@@ -290,7 +290,7 @@ export function GameNavigatorBar({ mode, currentSlug, categoryLabel }: GameNavig
                     <Link
                       key={item.slug}
                       href={item.href}
-                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                      className={`tk-dock-item inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold ${
                         active
                           ? item.activeClass
                           : "border-slate-800/90 bg-slate-900/70 text-slate-300 hover:border-slate-600 hover:bg-slate-800/90 hover:text-white"
@@ -378,11 +378,11 @@ export function GameNavigatorBar({ mode, currentSlug, categoryLabel }: GameNavig
           <button
             type="button"
             onClick={() => setSwitcherOpen(true)}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-gradient-to-r from-emerald-500/15 via-cyan-500/15 to-amber-500/15 px-3 py-1.5 text-[11px] font-black text-emerald-200 transition hover:border-emerald-400/65 hover:brightness-110"
+            className="tk-spark-btn inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-black text-emerald-100"
           >
             <span>🎮</span>
             <span>{t.gameStage.switchGame}</span>
-            <kbd className="hidden rounded border border-white/15 bg-slate-950/70 px-1.5 py-0.5 font-mono text-[9px] font-bold text-slate-400 sm:inline">
+            <kbd className="hidden rounded border border-white/15 bg-slate-950/70 px-1.5 py-0.5 font-mono text-[9px] font-bold text-slate-300 sm:inline">
               /
             </kbd>
           </button>
@@ -402,7 +402,7 @@ export function GameNavigatorBar({ mode, currentSlug, categoryLabel }: GameNavig
             onClick={() => setSwitcherOpen(false)}
             className="fixed inset-0 cursor-default bg-slate-950/80 backdrop-blur-md"
           />
-          <div className="nv-fade-slide relative z-10 w-full max-w-2xl overflow-hidden rounded-3xl border border-emerald-400/35 bg-[#0a1020] shadow-2xl shadow-emerald-500/10">
+          <div className="animate-tk-menu relative z-10 w-full max-w-2xl overflow-hidden rounded-3xl border border-emerald-400/35 bg-[#0a1020] shadow-2xl shadow-emerald-500/15">
             {/* Modal Header + Live Search */}
             <div className="border-b border-white/[0.08] bg-gradient-to-r from-emerald-950/40 via-[#0d1528] to-amber-950/30 p-4 sm:p-5">
               <div className="flex items-center justify-between gap-3">
