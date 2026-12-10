@@ -360,12 +360,14 @@ export function registerSportsAiRoutes(
 
   // Trigger manual Self-Improvement Post-Mortem Cron Audit right now
   app.post("/api/sports/football/predictions/learning/run", async (request, reply) => {
-    const body = (request.body as { async?: boolean; maxMatches?: number } | null) ?? {};
+    const body =
+      (request.body as { async?: boolean; maxMatches?: number; force?: boolean } | null) ?? {};
     const maxMatches = Math.max(1, Math.min(16, Number(body.maxMatches) || 12));
+    const force = Boolean(body.force);
 
     if (body.async) {
       const pendingReviews = await selfImprovementWorker.countPendingReviews();
-      const trig = selfImprovementWorker.triggerBackgroundCycle({ maxMatches });
+      const trig = selfImprovementWorker.triggerBackgroundCycle({ maxMatches, force });
       return reply.code(202).send({
         ok: true,
         async: true,
@@ -378,7 +380,7 @@ export function registerSportsAiRoutes(
     }
 
     await evaluateFinishedPredictions(db).catch(() => {});
-    const res = await selfImprovementWorker.runCycle({ maxMatches });
+    const res = await selfImprovementWorker.runCycle({ maxMatches, force });
     return reply.send({
       ok: true,
       async: false,

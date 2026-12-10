@@ -70,7 +70,7 @@ const postMortemSchema = z.object({
         ruleKa: z.string().min(8).max(320),
         appliesTo: z.string().min(2).max(80),
         weight: z.enum(["high", "medium", "low"]),
-        market: z.string().max(32).optional(),
+        market: z.string().max(32).nullable(),
       }),
     )
     .min(1)
@@ -152,7 +152,7 @@ function buildDeterministicPostMortem(params: {
           ruleKa: `გააგრძელე ${pred.recommendedMarket ?? "მაღალი ღირებულების"} ბაზრების პრიორიტეტიზაცია, როცა AI უპირატესობა და ფორმა თანხვედრაშია.`,
           appliesTo: event.leagueCode === "CL" ? "Champions League" : "Premier League",
           weight: "medium",
-          market: pred.recommendedMarket ?? undefined,
+          market: pred.recommendedMarket ?? null,
         },
       ],
       calibrationAdjustment: {
@@ -191,7 +191,7 @@ function buildDeterministicPostMortem(params: {
           ruleKa: `გააგრძელე DNB და ორმაგი შანსის დაზღვევა თანაბარ ${event.leagueCode} მატჩებში, სადაც ფრის რისკი მაღალია.`,
           appliesTo: `${home} / ${away} (${event.leagueCode})`,
           weight: "medium",
-          market: pred.recommendedMarket ?? undefined,
+          market: pred.recommendedMarket ?? null,
         },
       ],
       calibrationAdjustment: {
@@ -250,7 +250,7 @@ function buildDeterministicPostMortem(params: {
           "შეამცირე გადაჭარბებული თავდაჯერებულობა და გამოიყენე ორმაგი შანსი (1X/X2) ან DNB მსგავს დაძაბულ მატჩებში.",
         appliesTo: `${home} / ${away} (${event.leagueCode})`,
         weight: "high",
-        market: pred.recommendedMarket ?? undefined,
+        market: pred.recommendedMarket ?? null,
       },
     ],
     calibrationAdjustment: {
@@ -449,6 +449,14 @@ Strict rules:
     }
   }
 
+  const normalizedLessons: AiLearnedLesson[] = auditOutput.lessonsLearned.map((l) => ({
+    rule: l.rule,
+    ruleKa: l.ruleKa,
+    appliesTo: l.appliesTo,
+    weight: l.weight,
+    ...(l.market ? { market: l.market } : {}),
+  }));
+
   const now = new Date();
   const [inserted] = await db
     .insert(sportsAiPostmortems)
@@ -482,7 +490,7 @@ Strict rules:
       whatWentRightKaJson: auditOutput.whatWentRightKa,
       whatWentWrongJson: auditOutput.whatWentWrong,
       whatWentWrongKaJson: auditOutput.whatWentWrongKa,
-      lessonsLearnedJson: auditOutput.lessonsLearned,
+      lessonsLearnedJson: normalizedLessons,
       calibrationAdjustmentJson: auditOutput.calibrationAdjustment,
       updatedAt: now,
     })
@@ -502,7 +510,7 @@ Strict rules:
         whatWentRightKaJson: auditOutput.whatWentRightKa,
         whatWentWrongJson: auditOutput.whatWentWrong,
         whatWentWrongKaJson: auditOutput.whatWentWrongKa,
-        lessonsLearnedJson: auditOutput.lessonsLearned,
+        lessonsLearnedJson: normalizedLessons,
         calibrationAdjustmentJson: auditOutput.calibrationAdjustment,
         updatedAt: now,
       },
@@ -519,7 +527,7 @@ Strict rules:
       mistakeCategory: auditOutput.mistakeCategory,
       verdictSummary: auditOutput.verdictSummary,
       verdictSummaryKa: auditOutput.verdictSummaryKa,
-      lessons: auditOutput.lessonsLearned,
+      lessons: normalizedLessons,
       logger,
     });
   }
@@ -678,7 +686,10 @@ export async function rebuildAiPlaybooks(db: CasinoDatabase): Promise<{
           }მოდელი ავტომატურად ითვალისწინებს ${activeRules.length} აქტიურ გაკვეთილს ყოველ ახალ პროგნოზში.`
         : "AI თვითსწავლების მეხსიერება მზადაა — დასრულებული მატჩების შემდეგ ავტომატურად შეფასდება მწვანე/წითელი შედეგები და ჩაიწერება გაკვეთილები.";
 
-    const changed = !existing || existing.matchesReviewed !== rows.length;
+    const changed =
+      !existing ||
+      existing.matchesReviewed !== rows.length ||
+      existing.promptDirective !== promptDirective;
     const nextVersion = existing ? (changed ? existing.version + 1 : existing.version) : 1;
     if (scope.key === "global") globalVersion = nextVersion;
 
@@ -950,14 +961,17 @@ export class SelfImprovementCronWorker {
   }
 
   /** Fires runCycle() in the background immediately (avoids HTTP proxy timeouts on large batches) */
-  triggerBackgroundCycle(options?: { maxMatches?: number }): {
+  triggerBackgroundCycle(options?: { maxMatches?: number; force?: boolean }): {
     readonly started: boolean;
     readonly skippedAlreadyRunning: boolean;
   } {
     if (this.running) {
       return { started: false, skippedAlreadyRunning: true };
     }
-    void this.runCycle({ maxMatches: options?.maxMatches ?? 12 }).catch((err) => {
+    void this.runCycle({
+      maxMatches: options?.maxMatches ?? 12,
+      force: options?.force ?? false,
+    }).catch((err) => {
       this.logger?.warn({ err }, "Background self-improvement cycle failed");
     });
     return { started: true, skippedAlreadyRunning: false };
@@ -985,7 +999,7 @@ export class SelfImprovementCronWorker {
   }
 
   /** Triggers a self-improvement post-mortem audit cycle (safe to call from cron or manual API trigger) */
-  async runCycle(options?: { maxMatches?: number }): Promise<{
+  async runCycle(options?: { maxMatches?: number; force?: boolean }): Promise<{
     readonly reviewedCount: number;
     readonly skippedAlreadyRunning: boolean;
     readonly playbookVersion: number;
@@ -1035,7 +1049,9 @@ export class SelfImprovementCronWorker {
       const reviewedIds = new Set(existingPms.map((p) => p.predictionId));
 
       // Also prioritize matches that users actually placed bets on from AI suggestions!
-      const unreviewed = finishedRows.filter((r) => !reviewedIds.has(r.pred.id));
+      const unreviewed = options?.force
+        ? [...finishedRows]
+        : finishedRows.filter((r) => !reviewedIds.has(r.pred.id));
       let reviewedCount = 0;
 
       if (unreviewed.length > 0) {
