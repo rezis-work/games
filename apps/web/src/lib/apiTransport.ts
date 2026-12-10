@@ -2211,15 +2211,18 @@ export const sportsApi = {
       `/api/sports/football/predictions/learning${qs ? `?${qs}` : ""}`,
     );
   },
-  runSelfImprovement: () =>
+  runSelfImprovement: (options?: { async?: boolean; maxMatches?: number }) =>
     apiFetch<{
       ok: boolean;
+      async?: boolean;
+      started?: boolean;
+      pendingReviews?: number;
       reviewedCount: number;
       skippedAlreadyRunning: boolean;
       playbookVersion: number;
     }>("/api/sports/football/predictions/learning/run", {
       method: "POST",
-      body: JSON.stringify({}),
+      body: JSON.stringify(options ?? {}),
     }),
 };
 

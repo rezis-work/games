@@ -259,37 +259,39 @@ export function registerSportsAiRoutes(
     const mistakeFilter = (q.mistake ?? "all").toLowerCase();
     const pageSize = Math.max(1, Math.min(30, Number(q.pageSize) || 10));
 
-    const [playbookRows, pmRows, followedLegRows, pendingReviews] = await Promise.all([
-      db.select().from(sportsAiPlaybook).where(eq(sportsAiPlaybook.key, playbookKey)).limit(1),
-      db
-        .select({
-          pm: sportsAiPostmortems,
-          event: sportsEvents,
-        })
-        .from(sportsAiPostmortems)
-        .innerJoin(sportsEvents, eq(sportsAiPostmortems.eventId, sportsEvents.id))
-        .where(inArray(sportsEvents.leagueCode, targetLeagues))
-        .orderBy(desc(sportsAiPostmortems.createdAt))
-        .limit(200),
-      db
-        .select({
-          legStatus: sportsBetLegs.status,
-          betId: sportsBetLegs.betId,
-          betStatus: sportsBets.status,
-          betStake: sportsBets.stake,
-          betPayout: sportsBets.payout,
-        })
-        .from(sportsBetLegs)
-        .innerJoin(sportsBets, eq(sportsBetLegs.betId, sportsBets.id))
-        .innerJoin(sportsEvents, eq(sportsBetLegs.eventId, sportsEvents.id))
-        .where(
-          and(
-            isNotNull(sportsBetLegs.aiPredictionId),
-            inArray(sportsEvents.leagueCode, targetLeagues),
+    const [playbookRows, pmRows, followedLegRows, pendingReviews, cronBaseStatus] =
+      await Promise.all([
+        db.select().from(sportsAiPlaybook).where(eq(sportsAiPlaybook.key, playbookKey)).limit(1),
+        db
+          .select({
+            pm: sportsAiPostmortems,
+            event: sportsEvents,
+          })
+          .from(sportsAiPostmortems)
+          .innerJoin(sportsEvents, eq(sportsAiPostmortems.eventId, sportsEvents.id))
+          .where(inArray(sportsEvents.leagueCode, targetLeagues))
+          .orderBy(desc(sportsAiPostmortems.createdAt))
+          .limit(200),
+        db
+          .select({
+            legStatus: sportsBetLegs.status,
+            betId: sportsBetLegs.betId,
+            betStatus: sportsBets.status,
+            betStake: sportsBets.stake,
+            betPayout: sportsBets.payout,
+          })
+          .from(sportsBetLegs)
+          .innerJoin(sportsBets, eq(sportsBetLegs.betId, sportsBets.id))
+          .innerJoin(sportsEvents, eq(sportsBetLegs.eventId, sportsEvents.id))
+          .where(
+            and(
+              isNotNull(sportsBetLegs.aiPredictionId),
+              inArray(sportsEvents.leagueCode, targetLeagues),
+            ),
           ),
-        ),
-      selfImprovementWorker.countPendingReviews(),
-    ]);
+        selfImprovementWorker.countPendingReviews(),
+        selfImprovementWorker.getStatusAsync(),
+      ]);
 
     let totalLegs = 0;
     let wonLegs = 0;
@@ -350,18 +352,37 @@ export function registerSportsAiRoutes(
       postmortems,
       pagination: { page, pageSize, totalItems, totalPages },
       cronStatus: {
-        ...selfImprovementWorker.getStatus(),
+        ...cronBaseStatus,
         pendingReviews,
       },
     });
   });
 
   // Trigger manual Self-Improvement Post-Mortem Cron Audit right now
-  app.post("/api/sports/football/predictions/learning/run", async (_request, reply) => {
+  app.post("/api/sports/football/predictions/learning/run", async (request, reply) => {
+    const body = (request.body as { async?: boolean; maxMatches?: number } | null) ?? {};
+    const maxMatches = Math.max(1, Math.min(16, Number(body.maxMatches) || 12));
+
+    if (body.async) {
+      const pendingReviews = await selfImprovementWorker.countPendingReviews();
+      const trig = selfImprovementWorker.triggerBackgroundCycle({ maxMatches });
+      return reply.code(202).send({
+        ok: true,
+        async: true,
+        started: trig.started,
+        skippedAlreadyRunning: trig.skippedAlreadyRunning,
+        pendingReviews,
+        reviewedCount: 0,
+        playbookVersion: 0,
+      });
+    }
+
     await evaluateFinishedPredictions(db).catch(() => {});
-    const res = await selfImprovementWorker.runCycle({ maxMatches: 8 });
+    const res = await selfImprovementWorker.runCycle({ maxMatches });
     return reply.send({
       ok: true,
+      async: false,
+      started: !res.skippedAlreadyRunning,
       ...res,
     });
   });

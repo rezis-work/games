@@ -25,6 +25,7 @@ import { fetchSportsMatchDetails } from "../espn.js";
 import { formatPickLabelKa } from "./graph.js";
 import { canonicalizeClubName } from "./news.js";
 import { indexAiPostmortemLessonInQdrant } from "./qdrant.js";
+import { evaluateFinishedPredictions } from "./queue.js";
 import type {
   AiCalibrationAdjustment,
   AiLearnedLesson,
@@ -37,6 +38,8 @@ import type {
 } from "./types.js";
 
 const SELF_IMPROVE_CRON_MS = 24 * 60 * 60 * 1000; // once per day (24h)
+const SELF_IMPROVE_CHECK_INTERVAL_MS = 60 * 60 * 1000; // lightweight DB check every 60m (0 LLM cost unless >=24h elapsed)
+const SELF_IMPROVE_CONCURRENCY = 3; // audit 3 finished matches in parallel (~3x faster)
 
 const MISTAKE_CATEGORIES = [
   "none",
@@ -159,6 +162,45 @@ function buildDeterministicPostMortem(params: {
         fatigueWeightDelta: 0,
         note: "Model calibration held steady on a winning pick.",
         noteKa: "მოდელის კალიბრაცია სტაბილურია წარმატებული პროგნოზის ფონზე.",
+      },
+    };
+  }
+
+  if (pickResult === "void") {
+    return {
+      mistakeCategory: outcomeCorrect ? "none" : "draw_underestimated",
+      verdictSummary: `VOID push: ${pred.recommendedLabel ?? "DNB pick"} refunded stake as ${home} vs ${away} finished ${actualScore} (projected ${predictedScore}).`,
+      verdictSummaryKa: `დაბრუნებული ფსონი (VOID): ${pred.recommendedLabel ?? "DNB არჩევანი"} ფრეზე დაბრუნდა — მატჩი ${home} vs ${away} დასრულდა ${actualScore} (პროგნოზი: ${predictedScore}).`,
+      whatWentRight: [
+        "Draw No Bet (DNB) protection successfully prevented a bankroll loss when the match ended level.",
+      ],
+      whatWentRightKa: [
+        "ფრის გარეშე (DNB) არჩევანმა წარმატებით დაიცვა ბანკროლი წაგებისგან ფრედ დასრულებულ მატჩში.",
+      ],
+      whatWentWrong: outcomeCorrect
+        ? []
+        : [
+            `Underestimated draw likelihood (${pred.drawProb ?? "?"}%) in a tight ${actualScore} match.`,
+          ],
+      whatWentWrongKa: outcomeCorrect
+        ? []
+        : [`ფრის ალბათობა (${pred.drawProb ?? "?"}%) ოდნავ შეუფასებელი იყო ${actualScore} მატჩში.`],
+      lessonsLearned: [
+        {
+          rule: `Continue using DNB/Double Chance protection in balanced ${event.leagueCode} fixtures where draw risk exceeds 26%.`,
+          ruleKa: `გააგრძელე DNB და ორმაგი შანსის დაზღვევა თანაბარ ${event.leagueCode} მატჩებში, სადაც ფრის რისკი მაღალია.`,
+          appliesTo: `${home} / ${away} (${event.leagueCode})`,
+          weight: "medium",
+          market: pred.recommendedMarket ?? undefined,
+        },
+      ],
+      calibrationAdjustment: {
+        confidenceBiasDelta: 0,
+        goalsBiasDelta: 0,
+        drawBiasDelta: outcomeCorrect ? 0 : 2,
+        fatigueWeightDelta: 0,
+        note: "DNB push preserved stake; minor draw probability calibration bump.",
+        noteKa: "DNB დაზღვევამ თანხა დააბრუნა; ფრის ალბათობა ოდნავ გაიზარდა.",
       },
     };
   }
@@ -296,12 +338,16 @@ export async function reviewFinishedPrediction(
   let userPayoutTotal = 0;
   for (const fl of followedLegs) {
     userStakeTotal += fl.stake;
-    if (fl.legStatus === "won" || fl.betStatus === "won") {
+    const effectiveStatus = fl.legStatus !== "pending" ? fl.legStatus : fl.betStatus;
+    if (effectiveStatus === "won") {
       userBetsWon++;
-      userPayoutTotal += fl.payout;
-    } else if (fl.legStatus === "lost" || fl.betStatus === "lost") {
+      if (fl.betStatus === "won") {
+        userPayoutTotal += fl.payout;
+      }
+    } else if (effectiveStatus === "lost") {
       userBetsLost++;
     }
+    // VOID (e.g. Draw No Bet push) and pending legs are neither won nor lost
   }
 
   const brierScore = computeThreeWayBrierScore(
@@ -376,6 +422,7 @@ export async function reviewFinishedPrediction(
 Your job is to audit a finished prediction, figure out EXACTLY why it went GREEN (won) or RED (lost), identify any modeling mistake (fatigue underestimated, overconfident favorite, missed injury impact, draw underestimated, goals over/underestimated, wrong market choice, red card/tactical misread), and extract concrete actionable rules so the AI model makes sharper predictions next time.
 Strict rules:
 - If pickResult === "won" and outcomeCorrect === true, set mistakeCategory = "none" (unless there was a lucky escape worth noting).
+- If pickResult === "void" (e.g. Draw No Bet push on a draw), recognize that stake was refunded safely; use "none" or "draw_underestimated" if draw probability was too low.
 - If pickResult === "lost", pick the single most accurate mistakeCategory (never "none") and give brutally honest, specific lessonsLearned rules!
 - Provide BOTH English fields AND fluent, natural Georgian (ქართული) fields (*Ka) for every user-facing explanation & rule!`,
           ),
@@ -788,9 +835,15 @@ export function toPostmortemView(
   };
 }
 
-/** Background Self-Improvement Cron Worker: audits finished predictions once per day (24h) and updates Playbook */
+/**
+ * Background Self-Improvement Cron Worker:
+ * Persistently enforces a once-per-day (24h) audit cadence that survives Fly.io deploys/restarts.
+ * Checks DB once per hour (zero LLM cost) and runs an audit batch only when pending finished
+ * matches exist AND >=24h have elapsed since the previous audit (or no audit has ever run).
+ */
 export class SelfImprovementCronWorker {
   private timer: ReturnType<typeof setInterval> | null = null;
+  private bootTimer: ReturnType<typeof setTimeout> | null = null;
   private running = false;
   private lastRunAt: Date | null = null;
   private nextRunAt: Date | null = null;
@@ -805,13 +858,21 @@ export class SelfImprovementCronWorker {
   start(): void {
     if (this.timer) return;
     this.nextRunAt = new Date(Date.now() + SELF_IMPROVE_CRON_MS);
+    // Lightweight hourly DB check — ensures deploys/restarts never push the daily audit out forever
     this.timer = setInterval(() => {
-      this.nextRunAt = new Date(Date.now() + SELF_IMPROVE_CRON_MS);
-      void this.runCycle({ maxMatches: 12 }).catch((err) => {
-        this.logger?.warn({ err }, "Self-improvement daily cron cycle failed");
+      void this.maybeRunDailyScheduledCycle().catch((err) => {
+        this.logger?.warn({ err }, "Self-improvement daily check failed");
       });
-    }, SELF_IMPROVE_CRON_MS);
+    }, SELF_IMPROVE_CHECK_INTERVAL_MS);
     this.timer.unref();
+
+    // 45s after boot: catch up ONLY if >=24h have passed since last audit (and finished matches exist)
+    this.bootTimer = setTimeout(() => {
+      void this.maybeRunDailyScheduledCycle().catch((err) => {
+        this.logger?.warn({ err }, "Self-improvement startup daily check failed");
+      });
+    }, 45_000);
+    this.bootTimer.unref();
   }
 
   stop(): void {
@@ -819,6 +880,37 @@ export class SelfImprovementCronWorker {
       clearInterval(this.timer);
       this.timer = null;
     }
+    if (this.bootTimer) {
+      clearTimeout(this.bootTimer);
+      this.bootTimer = null;
+    }
+  }
+
+  private async getLastPersistedAuditAt(): Promise<Date | null> {
+    const [latest] = await this.db
+      .select({ createdAt: sportsAiPostmortems.createdAt })
+      .from(sportsAiPostmortems)
+      .orderBy(desc(sportsAiPostmortems.createdAt))
+      .limit(1);
+    return latest?.createdAt ?? null;
+  }
+
+  /** Runs a daily audit cycle ONLY if pending finished matches exist and >=24h passed since last audit */
+  async maybeRunDailyScheduledCycle(): Promise<boolean> {
+    if (this.running) return false;
+    await evaluateFinishedPredictions(this.db).catch(() => {});
+    const pending = await this.countPendingReviews();
+    if (pending === 0) return false;
+
+    const lastPersisted = this.lastRunAt ?? (await this.getLastPersistedAuditAt());
+    if (lastPersisted && Date.now() - lastPersisted.getTime() < SELF_IMPROVE_CRON_MS) {
+      this.lastRunAt = lastPersisted;
+      this.nextRunAt = new Date(lastPersisted.getTime() + SELF_IMPROVE_CRON_MS);
+      return false;
+    }
+
+    await this.runCycle({ maxMatches: 12 });
+    return true;
   }
 
   getStatus(): {
@@ -835,6 +927,40 @@ export class SelfImprovementCronWorker {
       lastRunAt: this.lastRunAt ? this.lastRunAt.toISOString() : null,
       nextRunAt: this.nextRunAt ? this.nextRunAt.toISOString() : null,
     };
+  }
+
+  async getStatusAsync(): Promise<{
+    readonly enabled: boolean;
+    readonly running: boolean;
+    readonly intervalMinutes: number;
+    readonly lastRunAt: string | null;
+    readonly nextRunAt: string | null;
+  }> {
+    const persistedLast = this.lastRunAt ?? (await this.getLastPersistedAuditAt());
+    const computedNext = persistedLast
+      ? new Date(persistedLast.getTime() + SELF_IMPROVE_CRON_MS)
+      : this.nextRunAt;
+    return {
+      enabled: this.timer !== null,
+      running: this.running,
+      intervalMinutes: Math.round(SELF_IMPROVE_CRON_MS / 60_000),
+      lastRunAt: persistedLast ? persistedLast.toISOString() : null,
+      nextRunAt: computedNext ? computedNext.toISOString() : null,
+    };
+  }
+
+  /** Fires runCycle() in the background immediately (avoids HTTP proxy timeouts on large batches) */
+  triggerBackgroundCycle(options?: { maxMatches?: number }): {
+    readonly started: boolean;
+    readonly skippedAlreadyRunning: boolean;
+  } {
+    if (this.running) {
+      return { started: false, skippedAlreadyRunning: true };
+    }
+    void this.runCycle({ maxMatches: options?.maxMatches ?? 12 }).catch((err) => {
+      this.logger?.warn({ err }, "Background self-improvement cycle failed");
+    });
+    return { started: true, skippedAlreadyRunning: false };
   }
 
   async countPendingReviews(): Promise<number> {
@@ -869,9 +995,12 @@ export class SelfImprovementCronWorker {
     }
     this.running = true;
     this.lastRunAt = new Date();
+    this.nextRunAt = new Date(this.lastRunAt.getTime() + SELF_IMPROVE_CRON_MS);
 
     try {
-      const maxMatches = Math.max(1, Math.min(12, options?.maxMatches ?? 6));
+      await evaluateFinishedPredictions(this.db).catch(() => {});
+
+      const maxMatches = Math.max(1, Math.min(16, options?.maxMatches ?? 8));
       const finishedRows = await this.db
         .select({
           pred: sportsAiPredictions,
@@ -930,15 +1059,33 @@ export class SelfImprovementCronWorker {
           return b.event.commenceTime.getTime() - a.event.commenceTime.getTime();
         });
 
-        for (const item of unreviewed.slice(0, maxMatches)) {
-          const pm = await reviewFinishedPrediction(
-            this.db,
-            this.config,
-            item.pred,
-            item.event,
-            this.logger,
+        // Process in parallel chunks of SELF_IMPROVE_CONCURRENCY (3) and stream live progress after each chunk
+        const targets = unreviewed.slice(0, maxMatches);
+        for (let i = 0; i < targets.length; i += SELF_IMPROVE_CONCURRENCY) {
+          const chunk = targets.slice(i, i + SELF_IMPROVE_CONCURRENCY);
+          const settled = await Promise.allSettled(
+            chunk.map((item) =>
+              reviewFinishedPrediction(this.db, this.config, item.pred, item.event, this.logger),
+            ),
           );
-          if (pm) reviewedCount++;
+          let chunkAdded = 0;
+          for (const res of settled) {
+            if (res.status === "fulfilled" && res.value) {
+              reviewedCount++;
+              chunkAdded++;
+            } else if (res.status === "rejected") {
+              this.logger?.warn({ err: res.reason }, "Single post-mortem audit failed in batch");
+            }
+          }
+          if (chunkAdded > 0 && i + SELF_IMPROVE_CONCURRENCY < targets.length) {
+            const interimPb = await rebuildAiPlaybooks(this.db);
+            this.hub.broadcastAll({
+              type: "sports:ai_improved",
+              reviewedCount: chunkAdded,
+              playbookVersion: interimPb.globalVersion,
+              matchesReviewed: interimPb.matchesReviewed,
+            });
+          }
         }
       }
 

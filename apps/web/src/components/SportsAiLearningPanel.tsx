@@ -156,17 +156,38 @@ export function SportsAiLearningPanel({ leagueScope }: SportsAiLearningPanelProp
     });
   }, [subscribeRealtime, loadLearning]);
 
+  // Live 3s polling while a background self-improvement audit batch is actively running
+  const isCronRunning = Boolean(data?.cronStatus.running);
+  useEffect(() => {
+    if (!isCronRunning) return;
+    const id = window.setInterval(() => {
+      void loadLearning();
+    }, 3000);
+    return () => window.clearInterval(id);
+  }, [isCronRunning, loadLearning]);
+
   const handleRunAudit = async () => {
     setRunningAudit(true);
     setError(null);
     setBanner(null);
     try {
-      const res = await sportsApi.runSelfImprovement();
+      const res = await sportsApi.runSelfImprovement({ async: true, maxMatches: 12 });
       if (res.skippedAlreadyRunning) {
         setBanner(
           isKa
-            ? "AI აუდიტი უკვე მიმდინარეობს ფონურ რეჟიმში — შედეგი მალე განახლდება."
-            : "Self-improvement audit is already running in the background.",
+            ? "AI აუდიტი უკვე მიმდინარეობს ფონურ რეჟიმში — შედეგი ავტომატურად გამოჩნდება."
+            : "Self-improvement audit is already running in the background — results stream in live.",
+        );
+      } else if (res.async && res.started) {
+        const count = res.pendingReviews ?? 0;
+        setBanner(
+          count > 0
+            ? isKa
+              ? `დაიწყო ${count} დასრულებული მატჩის ფონური AI აუდიტი — შედეგები ლაივში გამოჩნდება!`
+              : `Background AI audit started for ${count} finished match${count === 1 ? "" : "es"} — updating live!`
+            : isKa
+              ? "ყველა დასრულებული AI პროგნოზი უკვე შეფასებულია."
+              : "All finished AI predictions are already audited.",
         );
       } else if (res.reviewedCount > 0) {
         setBanner(
@@ -609,6 +630,7 @@ export function SportsAiLearningPanel({ leagueScope }: SportsAiLearningPanelProp
           <div className="space-y-3">
             {postmortems.map((pm: SportsAiPostmortemView) => {
               const isGreen = pm.pickResult === "won";
+              const isVoid = pm.pickResult === "void";
               const mistakeMeta =
                 MISTAKE_LABELS[pm.mistakeCategory] ?? MISTAKE_LABELS.tactical_misread;
               const rights =
@@ -625,7 +647,9 @@ export function SportsAiLearningPanel({ leagueScope }: SportsAiLearningPanelProp
                   className={`rounded-2xl border p-4 ${
                     isGreen
                       ? "border-emerald-400/30 bg-emerald-950/15"
-                      : "border-rose-400/30 bg-rose-950/15"
+                      : isVoid
+                        ? "border-amber-400/30 bg-amber-950/15"
+                        : "border-rose-400/30 bg-rose-950/15"
                   }`}
                 >
                   {/* Card Header */}
@@ -635,16 +659,22 @@ export function SportsAiLearningPanel({ leagueScope }: SportsAiLearningPanelProp
                         className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
                           isGreen
                             ? "bg-emerald-500/25 text-emerald-200"
-                            : "bg-rose-500/25 text-rose-200"
+                            : isVoid
+                              ? "bg-amber-500/25 text-amber-200"
+                              : "bg-rose-500/25 text-rose-200"
                         }`}
                       >
                         {isGreen
                           ? isKa
                             ? "✅ მწვანე (გავიდა)"
                             : "✅ GREEN (HIT)"
-                          : isKa
-                            ? "❌ წითელი (ვერ გავიდა)"
-                            : "❌ RED (MISS)"}
+                          : isVoid
+                            ? isKa
+                              ? "⚪ დაბრუნდა (VOID)"
+                              : "⚪ VOID (PUSH)"
+                            : isKa
+                              ? "❌ წითელი (ვერ გავიდა)"
+                              : "❌ RED (MISS)"}
                       </span>
                       <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-slate-200">
                         {pm.leagueCode === "CL" ? "🇪🇺 UCL" : "🏴󠁧󠁢󠁥󠁮󠁧󠁿 PL"}
